@@ -47,11 +47,20 @@ use IXP\Models\IPv6Address;
 class IpAddressPresenter
 {
     /**
+     * Relations toArray() reads to name who holds an address.
+     *
+     * Eager load them when presenting a list, so that it costs a fixed number of queries
+     * however many of its addresses are in use.
+     *
+     * @var string
+     */
+    public const string HOLDER_RELATIONS = 'vlanInterface.virtualInterface.customer';
+
+    /**
      * The address as the provisioning API reports it.
      *
-     * Reads $m->vlanInterface->virtualInterface->customer: eager load
-     * `vlanInterface.virtualInterface.customer` when presenting a list, or this is three
-     * queries per address in use.
+     * Reads $m->vlanInterface->virtualInterface->customer: eager load HOLDER_RELATIONS when
+     * presenting a list, or this is three queries per address in use.
      *
      * @param  IPv4Address|IPv6Address  $m
      *

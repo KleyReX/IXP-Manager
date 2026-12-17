@@ -120,6 +120,32 @@ final class AddressNetwork
     }
 
     /**
+     * Whether an address lies between two others of its family, both included.
+     *
+     * Compared on the packed form, which orders as the numeric form does. An address of the
+     * other family, or none at all, lies nowhere.
+     *
+     * @param  string  $address
+     * @param  string  $first
+     * @param  string  $last
+     *
+     * @return bool
+     */
+    public static function between( string $address, string $first, string $last ): bool
+    {
+        $packed = @inet_pton( $address );
+        $lower  = @inet_pton( $first );
+        $upper  = @inet_pton( $last );
+
+        if( $packed === false || $lower === false || $upper === false ) {
+            return false;
+        }
+
+        return strlen( $lower ) === strlen( $packed ) && strlen( $upper ) === strlen( $packed )
+            && strcmp( $lower, $packed ) <= 0 && strcmp( $packed, $upper ) <= 0;
+    }
+
+    /**
      * The SQL condition which a stored address of the family must meet to be read as one.
      *
      * MySQL's INET_ATON() reads far more than an address: `10.1` is 10.0.0.1 to it, and text it
@@ -133,6 +159,33 @@ final class AddressNetwork
     public static function readableSql( bool $ipv6 ): string
     {
         return $ipv6 ? 'IS_IPV6(address)' : 'IS_IPV4(address)';
+    }
+
+    /**
+     * The SQL expression which turns a stored address of the family into its packed form, in
+     * upper case hex - what strtoupper( bin2hex( inet_pton() ) ) makes of the same address in
+     * PHP (packedHex()). Comparing MySQL's INET6_NTOA() with PHP's inet_ntop() instead would
+     * compare two notations again.
+     *
+     * @param  bool  $ipv6
+     *
+     * @return string
+     */
+    public static function packedHexSql( bool $ipv6 ): string
+    {
+        return $ipv6 ? 'HEX(INET6_ATON(address))' : "LPAD(HEX(INET_ATON(address)), 8, '0')";
+    }
+
+    /**
+     * An address in the form packedHexSql() gives, or null if it is not an address.
+     *
+     * @param  string  $address
+     *
+     * @return string|null
+     */
+    public static function packedHex( string $address ): ?string
+    {
+        return ( $packed = @inet_pton( $address ) ) === false ? null : strtoupper( bin2hex( $packed ) );
     }
 
     /**

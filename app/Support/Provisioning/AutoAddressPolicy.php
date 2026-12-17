@@ -107,10 +107,14 @@ final class AutoAddressPolicy
      */
     public static function for( Vlan $vlan, bool $ipv6 ): self
     {
+        // read first, so that a broken entry costs no query; listed last, so that reasonFor()
+        // names what an address is before what the installation says of it
+        $configured = self::configured( $ipv6 );
+
         return new self( $ipv6, array_merge(
-            self::configured( $ipv6 ),
             self::networkAddresses( $vlan, $ipv6 ),
             self::storedMoreThanOnce( $vlan, $ipv6 ),
+            $configured,
         ) );
     }
 
@@ -183,17 +187,41 @@ final class AutoAddressPolicy
     }
 
     /**
-     * The network, broadcast and subnet-router anycast addresses of the VLAN's networks.
+     * Why `"auto"` never hands out a readable address of the family, or null if it may.
+     *
+     * The same test as apply(), in PHP: for an address which is not in the pool yet.
+     *
+     * @param  string  $address
+     *
+     * @return string|null
+     */
+    public function reasonFor( string $address ): ?string
+    {
+        foreach( $this->exclude as $range ) {
+            if( AddressNetwork::between( $address, $range[ 'first' ], $range[ 'last' ] ) ) {
+                return $range[ 'reason' ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The networks of the family the VLAN's network information names, each with its first and
+     * last address.
+     *
+     * A row which is not a network - an address that cannot be read, a prefix length out of
+     * range - is left out and logged. A host address in a row is masked to its network.
      *
      * @param  Vlan  $vlan
      * @param  bool  $ipv6
      *
-     * @return list<array{first:string,last:string,reason:string}>
+     * @return list<array{cidr:string,first:string,last:string,length:int}>
      */
-    private static function networkAddresses( Vlan $vlan, bool $ipv6 ): array
+    public static function networks( Vlan $vlan, bool $ipv6 ): array
     {
-        $max     = $ipv6 ? 128 : 32;
-        $exclude = [];
+        $max      = $ipv6 ? 128 : 32;
+        $networks = [];
 
         $rows = NetworkInfo::where( 'vlanid', $vlan->id )
             ->where( 'protocol', $ipv6 ? 6 : 4 )
@@ -211,13 +239,35 @@ final class AutoAddressPolicy
             }
 
             $parsed = Network::parse( "{$network}/{$length}" );
-            $cidr   = $parsed->getCIDR();
-            $first  = (string)$parsed->getNetwork();
+
+            $networks[] = [
+                'cidr'   => $parsed->getCIDR(),
+                'first'  => (string)$parsed->getNetwork(),
+                'last'   => (string)$parsed->getBroadcast(),
+                'length' => $length,
+            ];
+        }
+
+        return $networks;
+    }
+
+    /**
+     * The network, broadcast and subnet-router anycast addresses of the VLAN's networks.
+     *
+     * @param  Vlan  $vlan
+     * @param  bool  $ipv6
+     *
+     * @return list<array{first:string,last:string,reason:string}>
+     */
+    private static function networkAddresses( Vlan $vlan, bool $ipv6 ): array
+    {
+        $exclude = [];
+
+        foreach( self::networks( $vlan, $ipv6 ) as $network ) {
+            [ 'cidr' => $cidr, 'first' => $first, 'last' => $last, 'length' => $length ] = $network;
 
             if( !$ipv6 && $length <= 30 ) {
                 $exclude[] = [ 'first' => $first, 'last' => $first, 'reason' => "network address of {$cidr}" ];
-
-                $last      = (string)$parsed->getBroadcast();
                 $exclude[] = [ 'first' => $last, 'last' => $last, 'reason' => "broadcast address of {$cidr}" ];
             } else if( $ipv6 && $length <= 126 ) {
                 $exclude[] = [ 'first' => $first, 'last' => $first, 'reason' => "subnet-router anycast address of {$cidr}" ];
@@ -230,8 +280,7 @@ final class AutoAddressPolicy
     /**
      * The addresses which the VLAN's pool holds more than once, in different notations.
      *
-     * Grouped by the numeric value, as raw bytes in hex: comparing MySQL's INET6_NTOA() with
-     * PHP's inet_ntop() would compare two notations again.
+     * Grouped by the numeric value, as the packed address in hex (AddressNetwork::packedHexSql()).
      *
      * @param  Vlan  $vlan
      * @param  bool  $ipv6
@@ -242,12 +291,11 @@ final class AutoAddressPolicy
     {
         /** @var class-string<IPv4Address|IPv6Address> $model */
         $model   = $ipv6 ? IPv6Address::class : IPv4Address::class;
-        $hex     = $ipv6 ? 'HEX(INET6_ATON(address))' : "LPAD(HEX(INET_ATON(address)), 8, '0')";
         $exclude = [];
 
         $values = $model::where( 'vlanid', $vlan->id )
             ->whereRaw( AddressNetwork::readableSql( $ipv6 ) )
-            ->selectRaw( "{$hex} AS numeric_address" )
+            ->selectRaw( AddressNetwork::packedHexSql( $ipv6 ) . ' AS numeric_address' )
             ->groupBy( 'numeric_address' )
             ->havingRaw( 'COUNT(*) > 1' )
             ->pluck( 'numeric_address' );

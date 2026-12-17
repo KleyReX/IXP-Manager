@@ -147,3 +147,7 @@ Route::get(  'rack',                        'RackController@index'          )->n
 Route::get(  'rack/{cabinet}',              'RackController@show'           )->name( 'api-v4-provisioning@rack-show'           );
 Route::get(  'vendor',                      'VendorController@index'        )->name( 'api-v4-provisioning@vendors'             );
 
+
+
+// ---- address pools ------------------------------------------------------
+Route::post( 'vlan/{vlan}/address', 'IpController@store' )->name( 'api-v4-provisioning@vlan-address-store' );

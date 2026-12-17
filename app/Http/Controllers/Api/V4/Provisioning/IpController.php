@@ -22,20 +22,26 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Closure;
+use Auth, Closure, DB, Log;
 
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 use IXP\Http\Controllers\Api\V4\Controller;
 
+use IXP\Http\Requests\Api\V4\Provisioning\StoreIpAddresses;
+
 use IXP\Models\IPv4Address;
 use IXP\Models\IPv6Address;
 use IXP\Models\Vlan;
 
 use IXP\Support\Provisioning\AddressNetwork;
+use IXP\Support\Provisioning\AddressPool;
 use IXP\Support\Provisioning\AutoAddressConfigurationException;
+use IXP\Support\Provisioning\DryRunRollback;
 use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\Presenters\IpAddressPresenter;
 use IXP\Support\Provisioning\Presenters\VlanPresenter;
@@ -43,7 +49,8 @@ use IXP\Support\Provisioning\Presenters\VlanPresenter;
 /**
  * Provisioning API - IP Controller
  *
- * Reports which addresses in a VLAN's pool are free, and who holds the ones which are not.
+ * Reports which addresses in a VLAN's pool are free, and who holds the ones which are not,
+ * and adds addresses to a pool.
  *
  * Note there is deliberately no "reserve an address" endpoint. An address held by nothing but
  * a promise is a leak waiting to happen: if the caller then fails, the address stays out of
@@ -59,16 +66,6 @@ use IXP\Support\Provisioning\Presenters\VlanPresenter;
  */
 class IpController extends Controller
 {
-    /**
-     * Relations IpAddressPresenter reads to name who holds an address.
-     *
-     * Eager loaded, so that a listing costs a fixed number of queries per protocol however many
-     * of its addresses are in use.
-     *
-     * @var string
-     */
-    private const string HOLDER_RELATIONS = 'vlanInterface.virtualInterface.customer';
-
     /**
      * List the addresses of a VLAN, marking each as free or in use.
      *
@@ -162,6 +159,145 @@ class IpController extends Controller
     }
 
     /**
+     * Add the addresses of a network to a VLAN's pool - the web UI's "Add IP addresses" form.
+     *
+     * The addresses are the web UI's for the same form (AddressPool::generate()). By default,
+     * as in the web form, nothing is added if the pool holds any of them already: 409 with
+     * `reason: addresses_exist`, naming them. With `skip` only those missing are added, so the
+     * request can be repeated; when none is missing the answer is 200 with nothing added. Unlike
+     * the web form an address held in another notation counts as held (AddressPool).
+     *
+     * The VLAN row is locked first, as every request which allocates "auto" in it locks it: a
+     * pool fill and an allocation in the same VLAN do not interleave. The web form takes no lock,
+     * so an address it adds at the same instant reaches the unique key first - 409 with
+     * `reason: concurrent_insert`, nothing added, and the addresses the pool now holds.
+     *
+     * `dry_run` performs the request and rolls it back (DryRunRollback): the same answer,
+     * refusals included, with null ids for the addresses which would be added, and no log.
+     *
+     * The web form's decimal mode without overflow never reaches the last address of the network
+     * (AddressPool::leftOutByDecimal()). Where it generates nothing at all - a single address -
+     * that is a 422 rather than a 200 which looks as if the address were in place; a decimal last
+     * address it leaves out is a warning.
+     *
+     * @param  StoreIpAddresses  $r
+     * @param  Vlan              $vlan
+     *
+     * @return JsonResponse
+     *
+     * @throws \IPTools\Exception\IpException
+     */
+    public function store( StoreIpAddresses $r, Vlan $vlan ): JsonResponse
+    {
+        $network   = $r->network();
+        $ipv6      = $network[ 'protocol' ] === 6;
+        $skip      = $r->boolean( 'skip' );
+        $dryRun    = $r->boolean( 'dry_run' );
+        $addresses = AddressPool::generate( $network, $r->boolean( 'decimal' ), $r->boolean( 'overflow' ) );
+        $proto     = $ipv6 ? 'IPv6' : 'IPv4';
+        $notes     = [];
+
+        if( !$addresses ) {
+            throw ValidationException::withMessages( [
+                'decimal' => "In decimal mode the web form generates no address of {$network['first']}/{$network['length']}: it takes only "
+                    . 'addresses whose last group is decimal, and without overflow not the last address of the network. Send it without decimal.',
+            ] );
+        }
+
+        if( ( $leftOut = AddressPool::leftOutByDecimal( $network, $r->boolean( 'decimal' ), $r->boolean( 'overflow' ), $addresses ) ) !== null ) {
+            $notes[] = "In decimal mode without overflow the web form does not consider the last address of the network, {$leftOut} "
+                . '- it was not added although its last group is decimal. Add it on its own without decimal if it is wanted.';
+        }
+
+        try {
+            $outcome = DB::transaction( function() use ( $vlan, $ipv6, $skip, $dryRun, $addresses, $notes ) {
+                Vlan::whereKey( $vlan->id )->lockForUpdate()->value( 'id' );
+
+                $preexisting = AddressPool::holding( $vlan, $ipv6, $addresses );
+
+                if( !$skip && $preexisting->isNotEmpty() ) {
+                    return [ 'conflict' => true, 'preexisting' => self::present( $preexisting ) ];
+                }
+
+                $added = AddressPool::add( $vlan, $ipv6, $addresses );
+
+                $outcome = [
+                    'conflict'      => false,
+                    'added'         => self::present( $added, !$dryRun ),
+                    'preexisting'   => self::present( $preexisting ),
+                    'warnings'      => array_merge( $notes, AddressPool::warnings( $vlan, $ipv6, array_values( array_map(
+                        fn( IPv4Address|IPv6Address $ip ): string => (string)$ip->address, $added->all()
+                    ) ) ) ),
+                ];
+
+                if( $dryRun ) {
+                    throw new DryRunRollback( $outcome );
+                }
+
+                return $outcome;
+            }, attempts: 3 );
+        } catch( DryRunRollback $preview ) {
+            $outcome = $preview->outcome;
+        } catch( UniqueConstraintViolationException ) {
+            return response()->json( [
+                'message'       => "Another request added some of these {$proto} addresses to the pool of VLAN {$vlan->name} "
+                    . "(id {$vlan->id}) at the same time. Nothing was added. Repeat with skip=true to add those still missing.",
+                'reason'        => 'concurrent_insert',
+                'preexisting'   => self::present( AddressPool::holding( $vlan, $ipv6, $addresses ) ),
+            ], 409 );
+        }
+
+        if( $outcome[ 'conflict' ] ) {
+            $held = array_column( $outcome[ 'preexisting' ], 'address' );
+
+            return response()->json( [
+                'message'       => count( $held ) . ' of the ' . count( $addresses ) . " {$proto} addresses are in the pool of VLAN "
+                    . "{$vlan->name} (id {$vlan->id}) already: " . implode( ', ', array_slice( $held, 0, AddressPool::EXAMPLES ) )
+                    . ( count( $held ) > AddressPool::EXAMPLES ? ' and ' . ( count( $held ) - AddressPool::EXAMPLES ) . ' more' : '' )
+                    . '. Nothing was added. Send skip=true to add only those missing.',
+                'reason'        => 'addresses_exist',
+                'preexisting'   => $outcome[ 'preexisting' ],
+            ], 409 );
+        }
+
+        $added = $outcome[ 'added' ];
+
+        if( !$dryRun && $added ) {
+            Log::notice( 'Provisioning API: added ' . count( $added ) . " {$proto} address(es) ({$added[0]['address']}"
+                . ( count( $added ) > 1 ? ' to ' . $added[ count( $added ) - 1 ][ 'address' ] : '' ) . ") to the pool of VLAN "
+                . "{$vlan->name} (id {$vlan->id}) as " . Auth::user()->username );
+        }
+
+        return response()->json( [
+            'vlan'          => VlanPresenter::toArray( $vlan ),
+            'protocol'      => $network[ 'protocol' ],
+            'dry_run'       => $dryRun,
+            'added'         => $added,
+            'preexisting'   => $outcome[ 'preexisting' ],
+            'warnings'      => $outcome[ 'warnings' ],
+        ], !$dryRun && $added ? 201 : 200 );
+    }
+
+    /**
+     * Rows of a pool as the API reports them; without their ids for those a dry run added.
+     *
+     * @param  Collection<int,IPv4Address>|Collection<int,IPv6Address>  $rows
+     * @param  bool                                                     $withIds
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function present( Collection $rows, bool $withIds = true ): array
+    {
+        $out = [];
+
+        foreach( $rows as $ip ) {
+            $out[] = array_merge( IpAddressPresenter::toArray( $ip ), $withIds ? [] : [ 'id' => null ] );
+        }
+
+        return $out;
+    }
+
+    /**
      * Build the address list for one protocol.
      *
      * The network filter compares the numeric forms (INET_ATON / INET6_ATON) against the first
@@ -192,7 +328,7 @@ class IpController extends Controller
         $query->when( $network, fn( $q ) => $q->whereRaw(
                 "{$orderFn}(address) BETWEEN {$orderFn}(?) AND {$orderFn}(?)", [ $network[ 'first' ], $network[ 'last' ] ]
             ) )
-            ->with( self::HOLDER_RELATIONS );
+            ->with( IpAddressPresenter::HOLDER_RELATIONS );
 
         $total = ( clone $query )->count();
 

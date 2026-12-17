@@ -40,9 +40,9 @@ use IXP\Models\VlanInterface;
  *
  * Free means: the address row exists in the pool for this VLAN and no VlanInterface points at
  * it. Addresses are added to a pool ahead of time, by an operator in the web UI's IP address
- * pages (IpAddressController::store(), which adds a whole network at once) - IXP Manager has no
- * command for it - so allocation never mints a new address: it only claims an existing,
- * unclaimed one.
+ * pages (IpAddressController::store(), which adds a whole network at once) or with POST
+ * vlan/{vlan}/address (AddressPool, which adds what the web form adds) - so allocation never
+ * mints a new address: it only claims an existing, unclaimed one.
  *
  * "auto" takes the numerically lowest free address it may hand out (eligible()): a row which
  * does not hold a readable address of the family, the network's own addresses the web adds along
