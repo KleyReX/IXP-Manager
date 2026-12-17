@@ -259,7 +259,9 @@ class OffboardingWebhookTest extends TestCase
 
     /**
      * The teardown writes the reseller's side of a fanout link: its fanout port becomes a peering
-     * port. A receiver hears of that port too, with the change of type.
+     * port. A receiver hears of that port too, with the change of type - but not of the reseller's
+     * connection, whose copy of the port's type is now out of date: a blind spot the webhook
+     * documentation names.
      */
     public function testTheResellersFanoutPortIsAnnounced(): void
     {
@@ -283,5 +285,8 @@ class OffboardingWebhookTest extends TestCase
         $this->assertContains( '/type', $this->changedPaths( $events[ 0 ] ) );
         $this->assertSame( (int)$fanout->virtualinterfaceid, $events[ 0 ][ 'data' ][ 'connection' ] );
         $this->assertNotNull( PhysicalInterface::find( $fanout->id ) );
+
+        $this->assertSame( [], array_filter( $this->envelopes(), fn( array $e ) =>
+            $e[ 'resource' ][ 'type' ] === 'connection' && $e[ 'resource' ][ 'id' ] === (int)$fanout->virtualinterfaceid ) );
     }
 }

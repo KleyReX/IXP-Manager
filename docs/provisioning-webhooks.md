@@ -380,8 +380,8 @@ endpoints. A change of roles alone is a `contact.updated`
 A connection is the virtual interface with its physical interfaces, VLAN interfaces, their
 addresses and configured MACs. From the web UI (the wizard, virtual, physical and VLAN interface
 forms, MAC addresses - also members' own, where allowed -, patch panel ports setting an
-interface's status), and the provisioning API's connection, physical interface, VLAN interface
-and MAC endpoints and onboarding. An address assigned or released is
+interface's status), and the provisioning API's connection, physical interface, VLAN interface and
+MAC endpoints, onboarding and offboarding. An address assigned or released is
 `/vlan_interfaces/{id}/ipv4address`; a MAC added or removed is
 `/vlan_interfaces/{id}/mac_addresses/{mac id}`.
 
@@ -423,7 +423,10 @@ and MAC endpoints and onboarding. An address assigned or released is
 `connection.created` carries the whole connection - including the address the API allocated for
 `"ipv4address": "auto"` - and empty `changes`. `connection.deleted` carries the connection as it
 was before the deletion, MACs included, and comes with a `switch_port.updated` for every port it
-freed. Connections of core bundles and reseller fanout connections are connections too.
+freed - from `DELETE /connection/{vi}` and from an offboarding alike, one per connection. Where
+the deletion ends a reseller fanout link, the reseller's fanout port, made a peering port, gets a
+`switch_port.updated` as well; the reseller's connection is not sent again (see *Blind spots*).
+Connections of core bundles and reseller fanout connections are connections too.
 
 ### switch_port.*
 
@@ -598,9 +601,11 @@ What is **not** reported, or not completely:
 - **Copies of other resources' fields** are refreshed only when their own resource changes: a
   member renamed does not re-send its connections (whose MACs carry `member_name`), a switch
   renamed or deactivated does not re-send its ports (`switch_name`, `free`), a member tag
-  renamed or made internal does not re-send the members which carry it (`tags`), and a patch
-  panel port allocated, released or set to another state does not send the switch port cabled to
-  it (`free`).
+  renamed or made internal does not re-send the members which carry it (`tags`), a switch port
+  whose type changes does not re-send the connection on it (`switchport_type`) - a reseller's
+  fanout port made a peering port when the link to it is removed, for one -, and a patch panel
+  port allocated, released or set to another state does not send the switch port cabled to it
+  (`free`).
 - **Values computed from the date** - `is_current`, `has_left` - change at midnight without a
   write and so without an event.
 - **Deliveries to an endpoint removed from the configuration** stay pending until they are older
