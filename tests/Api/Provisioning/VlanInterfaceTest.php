@@ -32,6 +32,7 @@ use IXP\Http\Requests\Api\V4\Provisioning\UpdateVlanInterface;
 
 use IXP\Models\{
     IPv4Address,
+    IPv6Address,
     Layer2Address,
     VirtualInterface,
     Vlan,
@@ -146,6 +147,26 @@ class VlanInterfaceTest extends TestCase
             ->assertJsonPath( 'vlan_interface.ipv4address', $wanted->address )
             ->assertJsonPath( 'vlan_interface.ipv6address', null )
             ->assertJsonPath( 'vlan_interface.ipv6enabled', false );
+    }
+
+    /**
+     * A pool row stored in another notation is the one assigned: no second row of the address is
+     * created. setIp() looks the address up by its text, so it must be given the stored form.
+     */
+    public function testAnAddressStoredInAnotherNotationIsAssignedAsStored(): void
+    {
+        $vi           = $this->createConnection( 'vlitnota' );
+        $row          = new IPv6Address;
+        $row->vlanid  = 2;
+        $row->address = '2001:0db8:0002:0000::0f0f';
+        $row->save();
+
+        $before = IPv6Address::where( 'vlanid', 2 )->count();
+
+        $vli = $this->createVlanInterface( $vi, [ 'ipv6address' => '2001:db8:2::f0f' ] );
+
+        $this->assertSame( $row->id, (int)$vli->ipv6addressid );
+        $this->assertSame( $before, IPv6Address::where( 'vlanid', 2 )->count(), 'a second row of the address was created' );
     }
 
     /**
@@ -610,6 +631,32 @@ class VlanInterfaceTest extends TestCase
             ->assertOk()
             ->assertJsonPath( 'changed', [] )
             ->assertJsonPath( 'vlan_interface.ipv6address', $vli->ipv6address->address );
+    }
+
+    /**
+     * An interface whose address the pool holds in two notations keeps the row it holds when a
+     * PATCH names the address in the other notation: the same address, so nothing changes.
+     * Regression test: the interface was moved to the other row.
+     */
+    public function testNamingTheCurrentAddressInAnotherNotationKeepsItsRow(): void
+    {
+        $vli       = VlanInterface::findOrFail( 1 );
+        $canonical = inet_ntop( inet_pton( $vli->ipv6address->address ) );
+
+        $twin          = new IPv6Address;
+        $twin->vlanid  = $vli->vlanid;
+        $twin->address = implode( ':', str_split( bin2hex( inet_pton( $canonical ) ), 4 ) );
+        $twin->save();
+
+        $vli->ipv6addressid = $twin->id;
+        $vli->save();
+
+        $this->patchVlanInterface( $vli, [ 'ipv6address' => $canonical ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [] )
+            ->assertJsonPath( 'vlan_interface.ipv6address', $twin->address );
+
+        $this->assertSame( $twin->id, (int)$vli->fresh()->ipv6addressid );
     }
 
     public function testAnExplicitNullClears(): void

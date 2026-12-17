@@ -305,6 +305,26 @@ class IpAllocatorTest extends TestCase
     }
 
     /**
+     * Of two rows of one address, the one the interface holds is the one it keeps - naming the
+     * address, in either notation, is not a request to move to the other row. Here it holds the
+     * row in the other notation, which the preference for the canonical one would pass over.
+     */
+    public function testExplicitClaimPrefersTheTwinTheInterfaceHolds(): void
+    {
+        $vli       = $this->dualStackInterface();
+        $canonical = inet_ntop( inet_pton( $vli->ipv6address->address ) );
+
+        [ $twin ] = $this->storeInPool( $vli->vlan, true, implode( ':', str_split( bin2hex( inet_pton( $canonical ) ), 4 ) ) );
+
+        $vli->ipv6addressid = $twin;
+        $vli->save();
+
+        DB::transaction( function() use ( $vli, $canonical, $twin ) {
+            $this->assertSame( $twin, $this->allocator()->claim( $vli->vlan, $canonical, true, $vli )->id );
+        } );
+    }
+
+    /**
      * Of two free rows of one address, the canonical one is taken.
      */
     public function testExplicitClaimPrefersTheCanonicalOfTwoFreeTwins(): void

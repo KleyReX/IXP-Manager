@@ -238,8 +238,8 @@ class IpAllocator
      * the one asked for - `2001:0db8::1` for `2001:db8::1` - and one address may have rows in
      * several: the web's setIp() adds a row for the notation an operator typed when no row has
      * that text. Rows are therefore found by their numeric value, and the address is free only
-     * if no row of it is held by another interface. Of several rows, the one in canonical
-     * notation is returned, else the oldest.
+     * if no row of it is held by another interface. Of several rows, the one `$except` holds is
+     * returned, else the one in canonical notation, else the oldest.
      *
      * The row is returned as stored. Callers hand its `address` to setIp(), which looks the row
      * up by its text: the canonical form would not find a row stored in another notation, and
@@ -282,14 +282,23 @@ class IpAllocator
             );
         }
 
+        $heldByExcept = null;
+
         foreach( $rows as $row ) {
-            if( ( $holder = $row->vlanInterface ) && !( $except && (int)$holder->id === (int)$except->id ) ) {
+            if( !( $holder = $row->vlanInterface ) ) {
+                continue;
+            }
+
+            if( !$except || (int)$holder->id !== (int)$except->id ) {
                 throw new IpAllocationException( "{$proto} address {$address} is already assigned to another VLAN interface"
                     . ( $rows->count() > 1 ? " (stored as {$row->address})." : '.' ) );
             }
+
+            $heldByExcept = $row;
         }
 
-        return $rows->first( fn( IPv4Address|IPv6Address $row ): bool => $row->address === $normalised )
+        return $heldByExcept
+            ?? $rows->first( fn( IPv4Address|IPv6Address $row ): bool => $row->address === $normalised )
             ?? $rows->firstOrFail();
     }
 }

@@ -1670,6 +1670,8 @@ Addresses:
 
 - **The current address, or `"auto"` for a family which has one, changes nothing.** `"auto"`
   asks for an address, not a different one, so a retried PATCH does not walk through the pool.
+  The current address may be written in any notation; where the pool holds it in several, the
+  interface keeps the row it holds.
 - **An explicit other address renumbers.** It must be in the VLAN's pool and free; the old
   address returns to the pool (the address record stays — it belongs to the VLAN).
 - **Disabling a family keeps its address reserved**, as the web form does. Send

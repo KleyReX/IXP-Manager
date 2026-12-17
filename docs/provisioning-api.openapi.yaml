@@ -4367,9 +4367,10 @@ paths:
         lock.
 
         Addresses: the current address, or `"auto"` for a family which has one, changes nothing;
-        another explicit address renumbers and returns the old one to the pool. Disabling a
-        family keeps its address reserved, as the web does - send the address as `null` as well
-        to release it.
+        the current address may be written in any notation, and where the pool holds it in
+        several the interface keeps the row it holds. Another explicit address renumbers and
+        returns the old one to the pool. Disabling a family keeps its address reserved, as the
+        web does - send the address as `null` as well to release it.
 
         Moving to another VLAN (`vlanid`): every family holding an address must be sent a new
         one, `"auto"` or `null`; the interface's MACs must not be configured on another
