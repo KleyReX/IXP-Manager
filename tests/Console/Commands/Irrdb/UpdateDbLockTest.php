@@ -110,6 +110,28 @@ class UpdateDbLockTest extends TestCase
         $this->assertTrue( UpdateDb::lockFor( Customer::whereKeyNot( $this->customer->id )->firstOrFail(), 'prefix' )->get() );
     }
 
+    public function testLockCanBeReleasedElsewhereByItsOwnerOnly(): void
+    {
+        // e.g. taken by a web request which queues the update ...
+        $this->assertTrue( UpdateDb::lockFor( $this->customer, 'prefix', 'run-1' )->get() );
+
+        // ... and released by the queue worker which ran it, which knows the customer's id only:
+        $this->assertFalse( UpdateDb::lockFor( $this->customer->id, 'prefix', 'run-2' )->release() );
+        $this->assertFalse( UpdateDb::lockFor( $this->customer->id, 'prefix' )->get() );
+
+        $this->assertTrue( UpdateDb::lockFor( $this->customer->id, 'prefix', 'run-1' )->release() );
+        $this->assertTrue( UpdateDb::lockFor( $this->customer, 'prefix' )->get() );
+    }
+
+    public function testLocksSupportedReportsWhetherLockForCanLock(): void
+    {
+        $this->assertTrue( UpdateDb::locksSupported() );
+
+        config( [ 'cache.stores.irrdb-lock-test' => [ 'driver' => 'null' ], 'cache.default' => 'irrdb-lock-test' ] );
+
+        $this->assertFalse( UpdateDb::locksSupported() );
+    }
+
     public function testPrefixUpdateSkipsCustomerWhileAnotherUpdateIsRunning(): void
     {
         // e.g. the web UI's UpdateIrrdb job is updating this customer's prefixes right now

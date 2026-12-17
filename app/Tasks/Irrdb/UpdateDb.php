@@ -141,22 +141,48 @@ abstract class UpdateDb
      * other's inserts. It is a cache lock as it has to work across processes (scheduler,
      * web request, queue worker).
      *
-     * @param Customer  $c
-     * @param string    $type   'prefix' or 'asn'
+     * A lock taken in one process can be released in another - by a queued job, say - by
+     * getting it there again with the same owner.
+     *
+     * @param Customer|int  $c      The customer or its id
+     * @param string        $type   'prefix' or 'asn'
+     * @param string|null   $owner  The lock's owner; null for a random one
      *
      * @return Lock|null Null if the cache store cannot provide locks - update without a lock then.
      */
-    public static function lockFor( Customer $c, string $type ): ?Lock
+    public static function lockFor( Customer|int $c, string $type, ?string $owner = null ): ?Lock
     {
-        $store = Cache::getStore();
+        $store = self::lockProvider();
 
-        if( !$store instanceof LockProvider || $store instanceof NullStore ) {
+        if( $store === null ) {
             Log::warning( "IRRDB {$type} update: the cache store (" . config( 'cache.default' ) . ") does not support locks, "
                 . "concurrent updates of the same customer are not prevented" );
             return null;
         }
 
-        return $store->lock( 'irrdb:update:' . $type . ':' . $c->id, self::LOCK_SECONDS );
+        return $store->lock( 'irrdb:update:' . $type . ':' . ( $c instanceof Customer ? $c->id : $c ), self::LOCK_SECONDS, $owner );
+    }
+
+    /**
+     * Whether the cache store can provide the update locks of lockFor().
+     *
+     * @return bool
+     */
+    public static function locksSupported(): bool
+    {
+        return self::lockProvider() !== null;
+    }
+
+    /**
+     * The cache store, if it can provide locks.
+     *
+     * @return LockProvider|null
+     */
+    private static function lockProvider(): ?LockProvider
+    {
+        $store = Cache::getStore();
+
+        return $store instanceof LockProvider && !$store instanceof NullStore ? $store : null;
     }
 
     /**
