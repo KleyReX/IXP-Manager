@@ -26,10 +26,13 @@ use Throwable;
 
 use Illuminate\Support\Str;
 
+use Symfony\Component\Console\Formatter\OutputFormatter;
+
 use IXP\Console\Commands\Command;
 
 use IXP\Services\Webhooks\{
     Deliverer,
+    Endpoint,
     Endpoints,
     Envelope,
     Recorder
@@ -100,7 +103,7 @@ class Ping extends Command
         try {
             $response = $deliverer->send( $endpoint, $id, Envelope::PING, $body );
         } catch( Throwable $e ) {
-            $this->error( 'No response: ' . class_basename( $e ) . ': ' . $e->getMessage() );
+            $this->error( 'No response: ' . OutputFormatter::escape( Endpoint::redact( class_basename( $e ) . ': ' . $e->getMessage() ) ) );
             return self::FAILURE;
         }
 
@@ -108,8 +111,8 @@ class Ping extends Command
 
         $this->line( "HTTP {$response->status()} after {$ms} ms" );
 
-        if( $this->isVerbosityVerbose() && ( $text = trim( Str::limit( (string)$response->body(), 500 ) ) ) !== '' ) {
-            $this->line( $text );
+        if( $this->isVerbosityVerbose() && ( $text = Str::limit( Endpoint::redact( substr( (string)$response->body(), 0, 2000 ) ), 500 ) ) !== '' ) {
+            $this->line( OutputFormatter::escape( $text ) );
         }
 
         if( !$response->successful() ) {

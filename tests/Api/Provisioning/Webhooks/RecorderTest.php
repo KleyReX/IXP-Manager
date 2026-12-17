@@ -22,9 +22,13 @@ namespace Tests\Api\Provisioning\Webhooks;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use RuntimeException;
+use PDOException, RuntimeException;
 
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\{
+    DB,
+    Log
+};
 
 use IXP\Models\{
     Contact,
@@ -302,6 +306,37 @@ class RecorderTest extends TestCase
 
         $this->assertSame( 0, DB::table( Recorder::TABLE )->count() );
         $this->assertGreaterThan( 1, $locks, 'the flush lock was held for the whole backlog' );
+    }
+
+    /**
+     * A database error's message is the statement with its values filled in - here the event's
+     * payload, personal data included. The log line names the error, not the values.
+     */
+    public function testALoggedDatabaseErrorCarriesNoValues(): void
+    {
+        $this->enableWebhooks( [], [ 'deliver_after_response' => false ] );
+
+        Contact::findOrFail( 2 )->update( [ 'email' => 'erika.private@example.net' ] );
+
+        DB::connection()->beforeExecuting( function( string $sql, array $bindings ) {
+            if( str_starts_with( $sql, 'update `webhook_events` set `payload`' ) ) {
+                $pdo = new PDOException( 'SQLSTATE[HY000]: General error: 2006 MySQL server has gone away' );
+                $pdo->errorInfo = [ 'HY000', 2006, 'MySQL server has gone away' ];
+
+                throw new QueryException( 'mysql', $sql, $bindings, $pdo );
+            }
+        } );
+
+        Log::spy();
+
+        $this->assertSame( 0, $this->flushWebhooks() );
+
+        Log::shouldHaveReceived( 'error' )->once()->withArgs( fn( string $message ) =>
+            str_contains( $message, 'dropped the change of contact 2' )
+            && str_contains( $message, 'QueryException: SQLSTATE[HY000] error 2006' )
+            && !str_contains( $message, 'erika.private' )
+            && !str_contains( $message, 'webhook_events' )
+        );
     }
 
     /**

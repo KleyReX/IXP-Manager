@@ -81,7 +81,7 @@ class Deliver extends Command
             $swept = 0;
 
             Log::error( 'Webhooks: could not record the events left behind by unfinished units of work; '
-                . 'the next run tries again: ' . get_class( $e ) . ': ' . $e->getMessage() );
+                . 'the next run tries again: ' . Recorder::describe( $e ) );
         }
 
         if( $swept && $this->isVerbosityNormal() ) {

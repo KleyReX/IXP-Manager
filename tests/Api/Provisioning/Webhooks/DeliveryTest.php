@@ -423,6 +423,55 @@ class DeliveryTest extends TestCase
     }
 
     /**
+     * A connection error names the full URL, which may carry a token: the error kept with the
+     * delivery - and shown by webhooks:status - names the host only.
+     */
+    public function testTheLastErrorNamesTheHostOnly(): void
+    {
+        $this->enable( [ 'url' => self::URL . '?token=s3cr3t' ], [], false );
+
+        Http::fake( [ self::URL . '*' => Http::failedConnection() ] );
+
+        $this->recordEvent();
+        $this->deliverWebhooks();
+
+        $error = WebhookDelivery::firstOrFail()->last_error;
+
+        $this->assertStringStartsWith( 'ConnectionException: cURL error 6: Could not resolve host: orders.example.test', $error );
+        $this->assertStringContainsString( 'for orders.example.test', $error );
+        $this->assertStringNotContainsString( 's3cr3t', $error );
+        $this->assertStringNotContainsString( '/ixp-manager/webhooks', $error );
+    }
+
+    /**
+     * What the receiver answers is kept as plain text: no control characters that could rewrite
+     * a terminal or a monitoring system's output, no URL beyond its host - and webhooks:status
+     * shows console markup as it is, rather than interpreting it.
+     */
+    public function testTheReceiversAnswerIsKeptAsPlainText(): void
+    {
+        $this->enable( [], [], false );
+
+        Http::fake( [ self::URL => Http::response(
+            "\e[2J\e[31m<error>forged</error>\x07\r\nsee https://orders.example.test/ixp-manager/webhooks?token=s3cr3t \xff", 500
+        ) ] );
+
+        $this->recordEvent();
+        $this->deliverWebhooks();
+
+        $error = WebhookDelivery::firstOrFail()->last_error;
+
+        $this->assertDoesNotMatchRegularExpression( '/[\x00-\x1f\x7f]/', $error );
+        $this->assertTrue( mb_check_encoding( $error, 'UTF-8' ) );
+        $this->assertStringNotContainsString( 's3cr3t', $error );
+        $this->assertStringStartsWith( 'HTTP 500: [2J[31m<error>forged</error> see orders.example.test', $error );
+
+        $this->artisan( 'webhooks:status' )
+            ->expectsOutputToContain( 'last error: HTTP 500: [2J[31m<error>forged</error>' )
+            ->assertSuccessful();
+    }
+
+    /**
      * A delivery another process has claimed is left to it - until the claim expires.
      */
     public function testAClaimedDeliveryIsNotSentTwice(): void

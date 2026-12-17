@@ -511,8 +511,11 @@ Monitor `webhooks:status --check`: dead letters are not sent again by themselves
 
 Failed attempts are logged as warnings, dead letters and recording failures as errors - with
 the event id, type, endpoint name, host and HTTP status; never the body, a secret or the full
-URL. Payloads carry personal data (contacts, users, billing details): the receiver needs a
-processing basis and retention rules of its own.
+URL, nor the statement and values of a database error. The last error kept with a delivery, which
+`webhooks:status` shows, is the start of the receiver's answer or the connection error, with
+every URL cut down to its host and control characters removed. Payloads carry personal data
+(contacts, users, billing details): the receiver needs a processing basis and retention rules of
+its own.
 
 ## Blind spots
 

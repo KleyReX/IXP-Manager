@@ -109,7 +109,7 @@ final class MassDeleteWatcher
                 throw $e;
             }
 
-            Log::error( 'Webhooks: could not resolve the rows of a mass delete: ' . $e->getMessage() );
+            Log::error( 'Webhooks: could not resolve the rows of a mass delete: ' . Recorder::describe( $e ) );
             return;
         }
 

@@ -292,6 +292,21 @@ class CommandsTest extends TestCase
     }
 
     /**
+     * The error of a failed ping names the host, not the full URL with its token.
+     */
+    public function testPingShowsTheHostOnly(): void
+    {
+        $this->enable( [ 'url' => self::URL . '?token=s3cr3t' ], [], false );
+
+        Http::fake( [ self::URL . '*' => Http::failedConnection() ] );
+
+        $this->artisan( 'webhooks:ping' )
+            ->expectsOutputToContain( 'No response: ConnectionException: cURL error 6: Could not resolve host: orders.example.test' )
+            ->doesntExpectOutputToContain( 's3cr3t' )
+            ->assertFailed();
+    }
+
+    /**
      * Old events go once nothing is left to deliver; an event still waiting is kept.
      */
     public function testPrune(): void

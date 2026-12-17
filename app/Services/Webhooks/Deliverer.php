@@ -73,7 +73,9 @@ use IXP\Models\{
  * receiver accepts again ends that.
  *
  * The body is sent exactly as stored; only the timestamp and the signatures are made per attempt.
- * TLS certificates are verified. Bodies are never logged, and neither are secrets or full URLs.
+ * TLS certificates are verified. Bodies are never logged, and neither are secrets or full URLs:
+ * the last error kept with a delivery - the start of the receiver's answer, or the error of the
+ * connection - has every URL cut down to its host and no control characters (Endpoint::redact()).
  *
  * @author     KleyReX
  * @category   IXP
@@ -298,7 +300,7 @@ final class Deliverer
         } catch( StrayRequestException $e ) {
             throw $e;
         } catch( Throwable $e ) {
-            return $this->failure( $endpoint, $d, $event, null, Str::limit( class_basename( $e ) . ': ' . $e->getMessage(), 900 ), null, false );
+            return $this->failure( $endpoint, $d, $event, null, Str::limit( Endpoint::redact( class_basename( $e ) . ': ' . $e->getMessage() ), 900 ), null, false );
         }
 
         if( $response->successful() ) {
@@ -315,7 +317,7 @@ final class Deliverer
         }
 
         $status   = $response->status();
-        $body     = trim( Str::limit( preg_replace( '/\s+/', ' ', (string)$response->body() ), 200 ) );
+        $body     = Str::limit( Endpoint::redact( substr( (string)$response->body(), 0, 1000 ) ), 200 );
         $rejected = in_array( $status, self::PERMANENT, true );
         $held     = $rejected && $this->rejectsEverything( $endpoint );
 

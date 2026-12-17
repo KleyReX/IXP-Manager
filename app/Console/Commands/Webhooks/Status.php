@@ -24,12 +24,15 @@ namespace IXP\Console\Commands\Webhooks;
 
 use Illuminate\Support\Facades\DB;
 
+use Symfony\Component\Console\Formatter\OutputFormatter;
+
 use IXP\Console\Commands\Command;
 
 use IXP\Models\WebhookDelivery;
 
 use IXP\Services\Webhooks\{
     Deliverer,
+    Endpoint,
     Endpoints,
     Recorder
 };
@@ -121,7 +124,7 @@ class Status extends Command
                 $this->line( "  oldest undelivered: delivery {$head->id}, event #{$head->webhook_event_id} {$head->event->type}, waiting {$waiting} min, "
                     . "{$head->attempts} attempt(s)"
                     . ( $head->next_attempt_at ? ', next ' . $head->next_attempt_at->toDateTimeString() : '' )
-                    . ( $head->last_error ? ", last error: {$head->last_error}" : '' ) );
+                    . ( $head->last_error ? ', last error: ' . OutputFormatter::escape( Endpoint::redact( $head->last_error ) ) : '' ) );
 
                 if( $head->status === WebhookDelivery::STATUS_RETRYING && in_array( $head->last_http_status, Deliverer::PERMANENT, true ) ) {
                     $problems[] = "endpoint {$name}: the receiver rejects every event (HTTP {$head->last_http_status}), the queue is held - "

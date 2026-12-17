@@ -26,6 +26,7 @@ use Closure, RuntimeException, Throwable;
 
 use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Client\StrayRequestException;
 use Illuminate\Http\Request;
@@ -498,7 +499,7 @@ final class Recorder
         }
 
         Log::error( "Webhooks: could not record {$what}; no event will be sent for it: "
-            . get_class( $e ) . ': ' . $e->getMessage() );
+            . self::describe( $e ) );
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -542,7 +543,7 @@ final class Recorder
             // only ever thrown under Http::preventStrayRequests(), i.e. in tests: let them see it
             throw $e;
         } catch( Throwable $e ) {
-            Log::error( 'Webhooks: error at the end of a unit of work: ' . get_class( $e ) . ': ' . $e->getMessage() );
+            Log::error( 'Webhooks: error at the end of a unit of work: ' . self::describe( $e ) );
         } finally {
             $this->origin    = [];
             $this->inRequest = false;
@@ -593,7 +594,7 @@ final class Recorder
             return $this->emit( fn( Builder $q ) => $q->where( 'unit_id', $unit ) );
         } catch( Throwable $e ) {
             Log::error( "Webhooks: could not record the events of unit {$unit}; webhooks:deliver will retry: "
-                . get_class( $e ) . ': ' . $e->getMessage() );
+                . self::describe( $e ) );
 
             return 0;
         } finally {
@@ -667,7 +668,7 @@ final class Recorder
             return (int)( DB::connection()->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ self::unitLock( $unit ) ], false )->l ?? 0 ) === 1;
         } catch( Throwable $e ) {
             Log::warning( "Webhooks: could not mark unit {$unit} as running; its changes are recorded nonetheless: "
-                . get_class( $e ) . ': ' . $e->getMessage() );
+                . self::describe( $e ) );
 
             return false;
         }
@@ -691,7 +692,7 @@ final class Recorder
         try {
             DB::connection()->selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ self::unitLock( $unit ) ], false );
         } catch( Throwable $e ) {
-            Log::warning( "Webhooks: could not release the lock of unit {$unit}: " . get_class( $e ) . ': ' . $e->getMessage() );
+            Log::warning( "Webhooks: could not release the lock of unit {$unit}: " . self::describe( $e ) );
         }
     }
 
@@ -742,7 +743,7 @@ final class Recorder
                             }
 
                             Log::error( "Webhooks: dropped the change of {$row->resource_type} {$row->resource_id}: "
-                                . get_class( $e ) . ': ' . $e->getMessage() );
+                                . self::describe( $e ) );
                         }
                     }
 
@@ -875,6 +876,27 @@ final class Recorder
     public static function flushLock(): string
     {
         return self::FLUSH_LOCK . '_' . substr( sha1( (string)DB::connection()->getDatabaseName() ), 0, 16 );
+    }
+
+    /**
+     * An error as the webhook code logs it.
+     *
+     * A query exception's message is the SQL with its bindings filled in - snapshots and payloads,
+     * personal data - so only its class and error codes are logged.
+     *
+     * @param  Throwable  $e
+     *
+     * @return string
+     */
+    public static function describe( Throwable $e ): string
+    {
+        if( $e instanceof QueryException ) {
+            return get_class( $e ) . ': SQLSTATE[' . ( $e->errorInfo[ 0 ] ?? $e->getCode() ) . ']'
+                . ( isset( $e->errorInfo[ 1 ] ) ? ' error ' . $e->errorInfo[ 1 ] : '' )
+                . ' on connection ' . $e->getConnectionName() . ' (statement and values not logged)';
+        }
+
+        return get_class( $e ) . ': ' . $e->getMessage();
     }
 
     /**

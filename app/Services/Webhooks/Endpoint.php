@@ -121,6 +121,24 @@ final class Endpoint
     }
 
     /**
+     * A text about a request to a receiver - an error message, a piece of its response - made fit
+     * to be stored and shown: every URL cut down to its host (a connection error names the full
+     * URL, which may carry a token), invalid UTF-8 replaced, whitespace collapsed and control
+     * characters removed, so that it cannot rewrite a terminal or a monitoring system's output.
+     *
+     * @param  string  $text
+     *
+     * @return string
+     */
+    public static function redact( string $text ): string
+    {
+        $text = preg_replace_callback( '~\b[a-z][a-z0-9+.\-]*://[^\s"\'<>]+~iu',
+            fn( array $m ) => parse_url( $m[ 0 ], PHP_URL_HOST ) ?: '?', mb_scrub( $text, 'UTF-8' ) ) ?? '';
+
+        return trim( preg_replace( '/\p{Cc}/u', '', preg_replace( '/\s+/u', ' ', $text ) ?? '' ) ?? '' );
+    }
+
+    /**
      * Whether a type matches any of a list of globs.
      *
      * @param  array<int,string>  $globs
