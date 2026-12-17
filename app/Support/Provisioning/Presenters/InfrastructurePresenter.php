@@ -29,10 +29,11 @@ use IXP\Models\Vlan;
 /**
  * Provisioning API - infrastructure representation
  *
- * The first five fields name the infrastructure and list its VLANs. The rest are the
- * identifiers under which the exchange is known to PeeringDB and the IX-F database, which an
- * ordering system needs to match its own records against IXP Manager's, and whether the
- * infrastructure is left out of the IX-F export.
+ * The first five fields identify the infrastructure (id, name, shortname), say whether it is the
+ * primary one and list its VLANs. The rest are its country, the identifiers under which the
+ * exchange is known to PeeringDB and the IX-F database, which an ordering system needs to match
+ * its own records against IXP Manager's, and whether the infrastructure is left out of the IX-F
+ * export.
  *
  * `notes` is left out: free text for the operators, not reference data a caller acts on.
  *
