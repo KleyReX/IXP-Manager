@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Services\Webhooks;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -21,6 +18,10 @@ namespace IXP\Services\Webhooks;
  *
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
+
+declare(strict_types=1);
+
+namespace IXP\Services\Webhooks;
 
 use Closure, Throwable;
 

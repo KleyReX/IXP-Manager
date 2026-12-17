@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Console\Commands\Webhooks;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -21,6 +18,10 @@ namespace IXP\Console\Commands\Webhooks;
  *
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
+
+declare(strict_types=1);
+
+namespace IXP\Console\Commands\Webhooks;
 
 use Closure;
 

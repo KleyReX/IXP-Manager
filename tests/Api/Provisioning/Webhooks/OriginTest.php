@@ -1,7 +1,4 @@
 <?php
-
-namespace Tests\Api\Provisioning\Webhooks;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -21,6 +18,10 @@ namespace Tests\Api\Provisioning\Webhooks;
  *
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
+
+declare(strict_types=1);
+
+namespace Tests\Api\Provisioning\Webhooks;
 
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\DB;
