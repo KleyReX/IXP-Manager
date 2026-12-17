@@ -188,15 +188,14 @@ class ProvisioningReference extends Model
      *
      * A repeat is answered only if it is one: the same order, from the same user. A reference
      * which another order or another user recorded is refused rather than replayed - the caller
-     * would take that order's member for its own. A reference recorded before fingerprints were
-     * kept is compared by user only.
+     * would take that order's member for its own. A reference recorded without a fingerprint
+     * (`request_hash` is null) is compared by user only.
      *
      * The member is always there - without it there is nothing to replay and null is returned.
      * `user` and `connection` are present when the first call created them (or linked the user)
      * and they still exist. A caller retrying after a timeout never saw the first response, so the
-     * replay is its only way to learn those ids: there is no endpoint which lists a member's users.
-     *
-     * References recorded before user and connection were recorded carry the member only.
+     * replay is the quickest way to the user and the connection the order created: GET
+     * member/{cust}/user lists all of a member's users, but not which of them the order created.
      *
      * @param  string    $reference
      * @param  int|null  $owner        the id of the user whose key makes the request

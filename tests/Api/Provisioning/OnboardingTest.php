@@ -581,9 +581,10 @@ class OnboardingTest extends TestCase
      * A replay reports the user and the connection the first call created, not only the member.
      *
      * The case references exist for is a caller which timed out and never saw the first
-     * response. Without this it could not learn the id of the user it created at all: no
-     * endpoint lists a member's users. What the first call reported about its mail and warned
-     * about is not kept, and a replay does not pretend otherwise: it carries neither.
+     * response. The replay is the quickest way to the user it created: GET member/{cust}/user
+     * lists all of a member's users, but not which of them the order created. What the first
+     * call reported about its mail and warned about is not kept, and a replay does not pretend
+     * otherwise: it carries neither.
      */
     public function testRepeatedReferenceReplaysUserAndConnection(): void
     {
