@@ -9991,9 +9991,13 @@ components:
               datejoin:
                 type: [ string, 'null' ]
                 format: date
+                description: As in the member representation - `null` for `0000-00-00`.
               dateleave:
                 type: [ string, 'null' ]
                 format: date
+                description: |
+                  As in the member representation - `null` for `0000-00-00`, which counts as a
+                  leave date passed: `left` is true.
               left:
                 type: boolean
                 description: |

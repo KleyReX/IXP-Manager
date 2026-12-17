@@ -217,6 +217,23 @@ class DuplicateAsnTest extends TestCase
     }
 
     /**
+     * A date MySQL stored as 0000-00-00 is listed as null, as the member representation shows
+     * it. IXP Manager counts such a leave date as passed: the member has left, on no date.
+     */
+    public function testADateStoredAsZeroIsListedAsNull(): void
+    {
+        $held = $this->holder( 'zero', [ 'datejoin' => '0000-00-00', 'dateleave' => '0000-00-00' ] );
+
+        $this->create( $this->member( 'second', [ 'duplicate_asn' => 'refuse' ] ) )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'members.0.id', $held->id )
+            ->assertJsonPath( 'members.0.datejoin', null )
+            ->assertJsonPath( 'members.0.dateleave', null )
+            ->assertJsonPath( 'members.0.left', true )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, "Holder zero (id {$held->id}, left) already" ) );
+    }
+
+    /**
      * `allow_if_left` lets an AS number be used again once its member has left - on its leave
      * day already, as for the login.
      */

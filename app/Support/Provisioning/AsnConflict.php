@@ -26,6 +26,8 @@ use RuntimeException;
 
 use IXP\Models\Customer;
 
+use IXP\Support\Provisioning\Presenters\MemberPresenter;
+
 /**
  * A member refused by the rule for duplicate AS numbers (DuplicateAsn), or one whose AS number
  * another request is working on - answered with 409.
@@ -38,7 +40,8 @@ use IXP\Models\Customer;
  *
  * The members are listed with the fields a caller needs to decide between bringing one back
  * and creating a second member; GET member/{cust} has the rest. `left` is DuplicateAsn's "has
- * left": a leave date of today or earlier.
+ * left": a leave date of today or earlier. The dates are the member representation's - null for
+ * one MySQL stored as 0000-00-00, which counts as a leave date passed.
  *
  * @author     KleyReX
  * @category   IXP
@@ -89,14 +92,14 @@ final class AsnConflict extends RuntimeException
                 'type'      => $c->type === null ? null : (int)$c->type,
                 'status'    => $c->status === null ? null : (int)$c->status,
                 'autsys'    => (int)$c->autsys,
-                'datejoin'  => AsnGuard::date( $c->datejoin ),
-                'dateleave' => AsnGuard::date( $c->dateleave ),
+                'datejoin'  => MemberPresenter::date( $c->datejoin ),
+                'dateleave' => MemberPresenter::date( $c->dateleave ),
                 'left'      => AsnGuard::hasLeft( $c->dateleave ),
             ];
         }
 
         $names = array_map( fn( array $m ): string => "{$m['name']} (id {$m['id']}"
-            . ( $m[ 'left' ] ? ", left on {$m['dateleave']}" : '' ) . ')', $members );
+            . ( $m[ 'left' ] ? ', left' . ( $m[ 'dateleave' ] !== null ? " on {$m['dateleave']}" : '' ) : '' ) . ')', $members );
 
         $advice = $change
             ? 'Nothing was changed. To make the change all the same'
