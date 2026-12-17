@@ -1441,6 +1441,40 @@ which would lock the API out:
 Everything else about the owner may change. A second superuser's key, or the web UI, can do the
 rest. The owner's own member is protected in the same way — see *Changing a member*.
 
+### Password hashes in older change log rows
+
+IXP Manager's change log, the `log` table, records a user's and an app password's attributes on
+every change. It now records the password hash and an app password's salt as `(hidden)`; rows
+written before the upgrade hold them as they were. Deleting a user — here or in the web UI —
+copies the log rows that user wrote into the application log as they are (see *Deleting a user*).
+Nothing changes those rows on its own. To find them:
+
+```sql
+SELECT id, model, model_id, action, created_at
+  FROM log
+ WHERE model IN ( 'User', 'AppPassword' )
+   AND (    JSON_UNQUOTE( JSON_EXTRACT( models, '$.new.password' ) )     <> '(hidden)'
+         OR JSON_UNQUOTE( JSON_EXTRACT( models, '$.old.password' ) )     <> '(hidden)'
+         OR JSON_UNQUOTE( JSON_EXTRACT( models, '$.changed.password' ) ) <> '(hidden)'
+         OR JSON_UNQUOTE( JSON_EXTRACT( models, '$.new.salt' ) )         <> '(hidden)'
+         OR JSON_UNQUOTE( JSON_EXTRACT( models, '$.old.salt' ) )         <> '(hidden)'
+         OR JSON_UNQUOTE( JSON_EXTRACT( models, '$.changed.salt' ) )     <> '(hidden)' );
+```
+
+and to replace the values as the change log now records them, keeping everything else:
+
+```sql
+UPDATE log
+   SET models = JSON_REPLACE( models,
+         '$.new.password', '(hidden)', '$.old.password', '(hidden)', '$.changed.password', '(hidden)',
+         '$.new.salt',     '(hidden)', '$.old.salt',     '(hidden)', '$.changed.salt',     '(hidden)' )
+ WHERE model IN ( 'User', 'AppPassword' )
+   AND JSON_CONTAINS_PATH( models, 'one', '$.new.password', '$.old.password', '$.changed.password' );
+```
+
+Back up the table first, and run the cleanup before deleting users. Backups, and application logs
+written by an earlier deletion, keep the hashes; they are outside the database's reach.
+
 ## Connections
 
 ```http
@@ -3298,6 +3332,9 @@ than deadlocks.
   and the switch's settings stay with the web UI.
 - **No tags in `POST /member` or `POST /onboarding`.** A new member's tags are set afterwards
   with `PATCH /member/{cust}/tag`, which can be repeated without harm.
+- **No cleanup of older change log rows.** The password hashes and app password salts which rows
+  of the `log` table written before the upgrade hold stay there until an operator removes them;
+  no migration rewrites the table (see *Password hashes in older change log rows*).
 - **No cross-connect is allocated, changed or ceased, and no LoA is issued.** The patch panel
   endpoints only read; allocating a port to a member, its state changes and the LoA stay in the
   web UI, which also sends the emails that go with them. Which port suits an order is the
