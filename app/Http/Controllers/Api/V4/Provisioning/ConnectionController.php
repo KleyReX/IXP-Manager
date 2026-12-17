@@ -559,7 +559,8 @@ class ConnectionController extends Common
      * web does not check this - an operator picks both from lists - and the switch must belong
      * to an infrastructure there, so one without counts as a mismatch.
      *
-     * Static for the onboarding endpoint and the physical interface writes.
+     * Static for the onboarding endpoint, the physical interface writes and the VLAN interface
+     * writes.
      *
      * @param  Vlan        $vlan
      * @param  SwitchPort  $sp
@@ -591,6 +592,35 @@ class ConnectionController extends Common
     public static function connectionInfrastructureRejection( VirtualInterface $vi, SwitchPort $sp ): ?string
     {
         foreach( Vlan::whereIn( 'id', VlanInterface::where( 'virtualinterfaceid', $vi->id )->select( 'vlanid' ) )->get() as $vlan ) {
+            if( $error = self::infrastructureRejection( $vlan, $sp ) ) {
+                return $error;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Reject a VLAN on another infrastructure than one of a connection's switch ports - see
+     * infrastructureRejection(). For a VLAN interface added to the connection, or moved to
+     * another VLAN.
+     *
+     * @param  Vlan      $vlan
+     * @param  int|null  $viId  the connection; none, for a VLAN interface without one
+     *
+     * @return string|null
+     */
+    public static function vlanInfrastructureRejection( Vlan $vlan, ?int $viId ): ?string
+    {
+        // not where( ..., null ), which would ask for the physical interfaces of no connection
+        if( $viId === null ) {
+            return null;
+        }
+
+        $ports = SwitchPort::whereIn( 'id', PhysicalInterface::where( 'virtualinterfaceid', $viId )->select( 'switchportid' ) )
+            ->orderBy( 'id' )->get();
+
+        foreach( $ports as $sp ) {
             if( $error = self::infrastructureRejection( $vlan, $sp ) ) {
                 return $error;
             }

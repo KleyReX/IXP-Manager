@@ -42,6 +42,7 @@ use IXP\Support\Provisioning\IpAllocator;
 
 use Symfony\Component\Mailer\Exception\TransportException;
 
+use Tests\Api\Provisioning\Concerns\SecondVlan;
 use Tests\TestCase;
 
 /**
@@ -55,6 +56,7 @@ use Tests\TestCase;
  */
 class VlanInterfaceTest extends TestCase
 {
+    use SecondVlan;
     use VlanInterfaceFixtures;
 
     /**
@@ -65,9 +67,32 @@ class VlanInterfaceTest extends TestCase
         'id', 'virtualinterfaceid', 'ipv4addressid', 'ipv6addressid', 'created_at', 'updated_at',
     ];
 
+    /**
+     * Most tests give a connection in VLAN 1 a second VLAN interface in VLAN 2, or move one
+     * there - see SecondVlan.
+     */
+    public function setUp(): void
+    {
+        parent::setUp();
+
+        $this->moveVlan2BesideVlan1();
+    }
+
     private function withoutKeys( array $attributes, array $keys ): array
     {
         return array_diff_key( $attributes, array_flip( $keys ) );
+    }
+
+    /**
+     * A VLAN of infrastructure 2, which the CI data's switch 2 belongs to - VLAN 2 is beside
+     * VLAN 1 in these tests (setUp()). No address pool.
+     */
+    private function vlanOfAnotherInfrastructure(): Vlan
+    {
+        return Vlan::findOrFail( DB::table( 'vlan' )->insertGetId( [
+            'name' => 'Peering LAN 3', 'number' => 4, 'notes' => '', 'private' => 0, 'infrastructureid' => 2,
+            'peering_matrix' => 1, 'peering_manager' => 1, 'export_to_ixf' => 1,
+        ] ) );
     }
 
     // ------------------------------------------------------------------------------- create
@@ -411,6 +436,27 @@ class VlanInterfaceTest extends TestCase
             ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'core bundle' ) );
 
         $this->assertSame( 0, $vi->vlanInterfaces()->count() );
+    }
+
+    /**
+     * A VLAN of another infrastructure than the connection's port, which cannot carry it - as
+     * for a new connection, or a port added to one. Checked before the addresses: the VLAN has
+     * no pool for "auto".
+     */
+    public function testAVlanOfAnotherInfrastructureIsRefused(): void
+    {
+        $vi   = $this->createConnection( 'vlitinfra' );
+        $sp   = $vi->physicalInterfaces()->firstOrFail()->switchPort;
+        $vlan = $this->vlanOfAnotherInfrastructure();
+
+        $this->addVlanInterface( $vi, [ 'vlanid' => $vlan->id ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', "VLAN Peering LAN 3 belongs to infrastructure 2, switch port {$sp->name} to "
+                . "infrastructure 1 (switch {$sp->switcher->name}). A connection's VLANs and ports must be on the same "
+                . 'infrastructure.' );
+
+        $this->assertSame( 0, VlanInterface::where( 'vlanid', $vlan->id )->count() );
+        $this->assertSame( 1, $vi->vlanInterfaces()->count() );
     }
 
     public function testACustuserKeyIsRefused(): void
@@ -765,8 +811,26 @@ class VlanInterfaceTest extends TestCase
     }
 
     /**
-     * Neither the connection nor anything outside the edit form can be changed.
+     * Nor can it move to a VLAN of another infrastructure than the connection's port.
      */
+    public function testMovingToAVlanOfAnotherInfrastructureIsRefused(): void
+    {
+        $vi      = $this->createConnection( 'vlitmvinfra' );
+        $vli     = $vi->vlanInterfaces()->firstOrFail();
+        $address = $vli->ipv4addressid;
+        $vlan    = $this->vlanOfAnotherInfrastructure();
+
+        $this->patchVlanInterface( $vli, [ 'vlanid' => $vlan->id, 'ipv4address' => null, 'ipv4enabled' => false ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', fn( $m ) => str_starts_with( $m, 'VLAN Peering LAN 3 belongs to infrastructure 2, '
+                . 'switch port ' ) && str_ends_with( $m, "A connection's VLANs and ports must be on the same infrastructure." ) );
+
+        $this->assertSame( 1, (int)$vli->fresh()->vlanid );
+        $this->assertSame( $address, $vli->fresh()->ipv4addressid );
+    }
+
+    /**
+     * Neither the connection nor anything outside the edit form can be changed.
     public function testFieldsOutsideTheFormAreIgnored(): void
     {
         $vli   = VlanInterface::findOrFail( 1 );

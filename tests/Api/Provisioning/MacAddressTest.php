@@ -40,6 +40,7 @@ use IXP\Models\{
 
 use Symfony\Component\Mailer\Exception\TransportException;
 
+use Tests\Api\Provisioning\Concerns\SecondVlan;
 use Tests\TestCase;
 
 /**
@@ -56,6 +57,7 @@ use Tests\TestCase;
  */
 class MacAddressTest extends TestCase
 {
+    use SecondVlan;
     use VlanInterfaceFixtures;
 
     public function testAddingListingAndDeletingAMac(): void
@@ -256,6 +258,8 @@ class MacAddressTest extends TestCase
      */
     public function testAddingToAnInterfaceDeletedMeanwhileIsAConflict(): void
     {
+        $this->moveVlan2BesideVlan1();
+
         $vi  = $this->createConnection( 'mactgone' );
         $vli = $this->createVlanInterface( $vi );
 

@@ -1389,6 +1389,11 @@ then gets addresses of its own and appears twice in the port's switch configurat
 way there for an unattended caller is a create retried after a timeout, so the `422` names the
 interface that exists (`errors.vlanid`): a caller can carry on with it rather than guess.
 
+**The VLAN must belong to the infrastructure of the connection's ports**, as for a new
+connection or a port added to one: a port of one fabric cannot carry a VLAN of another. `422`
+otherwise, naming the port, or `409` if a request this one waited for gave the connection - one
+without a port until then - a port of another infrastructure. The web does not check it.
+
 A connection which belongs to a core bundle is refused with `409` — that is the exchange's
 backbone, not a member's port. `DELETE /connection/{vi}` refuses it likewise.
 
@@ -1468,7 +1473,9 @@ Addresses:
 web does not check. The old VLAN's addresses cannot come along: for every family which holds an
 address, send a new one, `"auto"` or `null`, or the `422` says so for that field. The MACs of the
 interface must not be configured on another interface of the new VLAN, since a MAC is unique
-within a VLAN (`errors.vlanid` names them). And a connection still has one interface per VLAN.
+within a VLAN (`errors.vlanid` names them). A connection still has one interface per VLAN, and
+the new VLAN must belong to the infrastructure of the connection's ports, as for a new VLAN
+interface (`422`).
 
 ```json
 { "vlanid": 1, "ipv4address": "auto", "ipv6address": "auto" }
@@ -2048,13 +2055,13 @@ written: retry the request.
 the interface, the VLAN, then the addresses — so that two of them queue rather than deadlock, and
 takes them before its first plain read: under MySQL's REPEATABLE READ that read fixes the snapshot
 every later check sees, which must include what a request it waited for committed. Creating a
-connection locks the VLAN right after the switch, for the same reason: two orders in one VLAN
-queue, and the second allocates from the addresses the first left free. The
-checks made during validation (one interface per VLAN, a MAC unique within a VLAN) are repeated
-under those locks; a request which lost a race to another one gets `409`, as does one whose change
-another request made impossible in between (an address gone, say), and nothing is written. A MAC's
-uniqueness within a VLAN exists only in that check — the schema enforces uniqueness per interface
-— so every MAC write locks the VLAN row and checks again before it inserts.
+connection locks the VLAN right after the switch, for the same reason: two orders in one VLAN queue,
+and the second allocates from the addresses the first left free. The checks made during validation
+(one interface per VLAN, a MAC unique within a VLAN) are repeated under those locks, and so is the
+infrastructure of the connection's ports; a request which lost a race to another one gets `409`, as
+does one whose change another request made impossible in between (an address gone, say), and nothing
+is written. A MAC's uniqueness within a VLAN exists only in that check — the schema enforces
+uniqueness per interface — so every MAC write locks the VLAN row and checks again before it inserts.
 
 **Contacts.** Group limits are checked under a row lock on the member — on a PATCH, the contact
 and the member it ends up with — so two requests through this API cannot both take the last place
@@ -2102,10 +2109,6 @@ the same moment queues rather than deadlocks.
 - **No duplicate endpoint for VLAN interfaces.** The web's "duplicate VLAN interface" is
   `POST /connection/{vi}/vlan-interface` plus `POST /vlan-interface/{vli}/mac` here — or, to move
   rather than copy, `PATCH` with `vlanid`.
-- **A VLAN interface's VLAN is not checked against the infrastructure of the connection's
-  switch.** Creating a connection, and adding or moving one of its ports, refuses a VLAN and a
-  port of different infrastructures; adding a VLAN interface, or moving one to another VLAN,
-  does not check it yet, and neither does the web.
 - **Reference data is not changed here.** No endpoint changes a VLAN, a switch, a facility, a
   rack or a vendor, and an IRRDB source can be found or created but not changed or deleted;
   those remain web UI operations.

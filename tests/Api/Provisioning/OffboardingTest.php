@@ -47,7 +47,10 @@ use IXP\Models\{
     VlanInterface
 };
 
-use Tests\Api\Provisioning\Concerns\ProvisionsConnections;
+use Tests\Api\Provisioning\Concerns\{
+    ProvisionsConnections,
+    SecondVlan
+};
 use Tests\TestCase;
 
 /**
@@ -70,6 +73,7 @@ use Tests\TestCase;
 class OffboardingTest extends TestCase
 {
     use ProvisionsConnections;
+    use SecondVlan;
 
     private const int INEX    = 1;
     private const int HEANET  = 2;
@@ -120,12 +124,14 @@ class OffboardingTest extends TestCase
     /**
      * A member with what an ordering system would have given it: a LAG of two ports on switch
      * 1 carrying VLAN 1 and VLAN 2, both dual stack, with three MACs between them, and a plain
-     * port on switch 2 in VLAN 1, IPv4 only.
+     * port on switch 1 as well, IPv4 only. VLAN 2 is put beside VLAN 1 for it (SecondVlan).
      *
      * @return array{0: Customer, 1: VirtualInterface, 2: VirtualInterface}
      */
     private function memberWithConnections( string $shortname ): array
     {
+        $this->moveVlan2BesideVlan1();
+
         $cust = $this->createMember( $shortname );
 
         $lag = $this->createConnection( $cust->id, $this->freePort( 1 ), [
@@ -156,7 +162,7 @@ class OffboardingTest extends TestCase
             $this->provisioning( 'POST', "vlan-interface/{$vlis[ $i ]->id}/mac", [ 'mac' => $mac ] )->assertStatus( 201 );
         }
 
-        $single = $this->createConnection( $cust->id, $this->freePort( 2 ) );
+        $single = $this->createConnection( $cust->id, $this->freePort( 1 ) );
 
         return [ $cust, $lag, $single ];
     }

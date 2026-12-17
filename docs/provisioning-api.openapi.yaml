@@ -3970,7 +3970,9 @@ paths:
 
         Stricter than the web: **a connection has one VLAN interface per VLAN.** The `422` names
         the interface which exists, so that a create retried after a timeout can be reconciled.
-        A connection which belongs to a core bundle is refused with `409`.
+        **The VLAN must belong to the infrastructure of the connection's switch ports**, as for a
+        new connection - `422` otherwise. A connection which belongs to a core bundle is refused
+        with `409`.
 
         `warnings` carries what the web UI would have shown without refusing: IRRDB filtering
         on a route server client whose member has no IRRDB source, and a second VLAN on a
@@ -4056,8 +4058,9 @@ paths:
         '409':
           description: |
             The connection belongs to a core bundle; or another request won a race - it added a
-            VLAN interface in the same VLAN to this connection, or took an address of this one,
-            between the checks and the insert. **Nothing was created.**
+            VLAN interface in the same VLAN to this connection, gave the connection a port of
+            another infrastructure than the VLAN's, or took an address of this one, between the
+            checks and the insert. **Nothing was created.**
           content:
             application/json:
               schema:
@@ -4077,8 +4080,9 @@ paths:
           description: |
             Either the payload failed validation (`message` **and** `errors`) - the web form's
             rules, an address which is neither an address nor `"auto"`, a second VLAN interface
-            in the same VLAN - or an address could not be used (`message` only, raised by
-            `IpAllocator`). Nothing was written.
+            in the same VLAN - or the VLAN belongs to another infrastructure than the
+            connection's ports, or an address could not be used (`message` only, raised by the
+            controller and by `IpAllocator`). Nothing was written.
 
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
@@ -4111,6 +4115,13 @@ paths:
                   summary: explicit address which is not in this VLAN's pool
                   value:
                     message: IPv4 address 203.0.113.251 is not in the address pool of VLAN Peering LAN 2 (id 2).
+                otherInfrastructure:
+                  summary: the VLAN belongs to another infrastructure than the connection's ports
+                  value:
+                    message: >-
+                      VLAN Peering LAN 2 belongs to infrastructure 2, switch port xe-0/0/9 to
+                      infrastructure 1 (switch swi1-fra). A connection's VLANs and ports must be
+                      on the same infrastructure.
                 poolExhausted:
                   summary: '"auto" with nothing left to allocate'
                   value:
@@ -4176,7 +4187,8 @@ paths:
 
         Moving to another VLAN (`vlanid`): every family holding an address must be sent a new
         one, `"auto"` or `null`; the interface's MACs must not be configured on another
-        interface of the new VLAN; the connection must not have an interface there already.
+        interface of the new VLAN; the connection must not have an interface there already; and
+        the new VLAN must belong to the infrastructure of the connection's switch ports.
         `virtualinterfaceid` cannot change and is ignored, like every field outside the form.
 
         `changed` lists the fields whose value changed, under the request's names
@@ -4257,8 +4269,9 @@ paths:
             Another request changed the interface, or took an address this change asked for,
             between the validation and the write, so that the change would now break an
             invariant (an enabled family without an address, an address outside the interface's
-            VLAN, a duplicate MAC in the VLAN, two interfaces of the connection in one VLAN).
-            **Nothing was changed.** Read the interface again and retry.
+            VLAN, a duplicate MAC in the VLAN, two interfaces of the connection in one VLAN, a VLAN
+            of another infrastructure than the connection's ports). **Nothing was changed.** Read
+            the interface again and retry.
           content:
             application/json:
               schema:
@@ -4271,8 +4284,9 @@ paths:
                   again and retry.
         '422':
           description: |
-            The completed record failed validation (`message` and `errors`), or an address could
-            not be used (`message` only). Nothing was written.
+            The completed record failed validation (`message` and `errors`), or the interface
+            moves to a VLAN of another infrastructure than the connection's ports, or an address
+            could not be used (`message` only). Nothing was written.
 
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
@@ -4307,6 +4321,13 @@ paths:
                   summary: an explicit address of another interface
                   value:
                     message: IPv4 address 10.2.0.12 is already assigned to another VLAN interface.
+                otherInfrastructure:
+                  summary: vlanid changed to a VLAN of another infrastructure than the connection's ports
+                  value:
+                    message: >-
+                      VLAN Peering LAN 2 belongs to infrastructure 2, switch port xe-0/0/9 to
+                      infrastructure 1 (switch swi1-fra). A connection's VLANs and ports must be
+                      on the same infrastructure.
         '429':
           $ref: '#/components/responses/TooManyRequests'
     delete:

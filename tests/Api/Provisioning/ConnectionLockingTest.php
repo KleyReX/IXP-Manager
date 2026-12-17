@@ -34,7 +34,8 @@ use IXP\Models\{
 
 use Tests\Api\Provisioning\Concerns\{
     ProvisionsConnections,
-    RecordsTransactionQueries
+    RecordsTransactionQueries,
+    SecondVlan
 };
 
 use Tests\TestCase;
@@ -58,6 +59,7 @@ class ConnectionLockingTest extends TestCase
 {
     use ProvisionsConnections;
     use RecordsTransactionQueries;
+    use SecondVlan;
 
     /**
      * The lock on the rows of switches, as LagBookkeeping takes it.
@@ -98,6 +100,13 @@ class ConnectionLockingTest extends TestCase
      * The lock on a VLAN interface's row.
      */
     private const string VLAN_INTERFACE_LOCK = '/^select .* from `vlaninterface` where `vlaninterface`.`id` = \? limit 1 for update$/';
+
+    /**
+     * The switch ports of a connection, as ConnectionController::vlanInfrastructureRejection()
+     * reads them.
+     */
+    private const string PORTS_OF = '/^select \* from `switchport` where `id` in \(select `switchportid` from '
+        . '`physicalinterface` where `virtualinterfaceid` = \?\) order by `id` asc$/';
 
     /**
      * lagSwitchRejection() for a port which is moving: the other ports' switches.
@@ -429,6 +438,8 @@ class ConnectionLockingTest extends TestCase
     {
         $vi = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
 
+        $this->moveVlan2BesideVlan1();
+
         $transactions = $this->transactionQueries(
             fn() => $this->provisioning( 'POST', "connection/{$vi->id}/vlan-interface", [
                 'vlanid'        => 2,
@@ -456,6 +467,8 @@ class ConnectionLockingTest extends TestCase
         $vi  = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
         $vli = $vi->vlanInterfaces()->firstOrFail();
 
+        $this->moveVlan2BesideVlan1();
+
         foreach( [ [ 'ipv4hostname' => 'renamed.example.com' ], [ 'vlanid' => 2, 'ipv4address' => 'auto' ] ] as $change ) {
             $transactions = $this->transactionQueries(
                 fn() => $this->provisioning( 'PATCH', "vlan-interface/{$vli->id}", $change )->assertOk()
@@ -468,5 +481,84 @@ class ConnectionLockingTest extends TestCase
         }
 
         $this->assertSame( 2, (int)$vli->fresh()->vlanid );
+    }
+
+    // ---- the infrastructure of a VLAN interface, under the connection's lock --------------------
+
+    /**
+     * A connection without a port - the web can leave one so - in VLAN 1, on infrastructure 1.
+     *
+     * @return VirtualInterface
+     */
+    private function connectionWithoutPort(): VirtualInterface
+    {
+        $vi = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
+
+        DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vi->id )->delete();
+
+        return $vi;
+    }
+
+    /**
+     * Give a connection a port on switch 1, infrastructure 1 - what the request this one waits
+     * for did.
+     *
+     * @param  VirtualInterface  $vi
+     *
+     * @return void
+     */
+    private function addPortOnSwitch1( VirtualInterface $vi ): void
+    {
+        PhysicalInterface::create( [
+            'switchportid'          => $this->freePort( self::SWITCH )->id,
+            'virtualinterfaceid'    => $vi->id,
+            'status'                => PhysicalInterface::STATUS_CONNECTED,
+            'speed'                 => 10000,
+            'duplex'                => 'full',
+        ] );
+    }
+
+    /**
+     * A VLAN interface in VLAN 2, infrastructure 2, for a connection without a port: nothing to
+     * refuse when checked. The request this one waited for gave the connection a port on
+     * infrastructure 1 - checked again under the lock, the VLAN does not fit it.
+     */
+    public function testAVlanInterfaceForAConnectionGivenAPortMeanwhileIsAConflict(): void
+    {
+        $vi = $this->connectionWithoutPort();
+
+        $this->interveneBeforeTransaction( self::PORTS_OF, 1, fn() => $this->addPortOnSwitch1( $vi ), $ran );
+
+        $this->provisioning( 'POST', "connection/{$vi->id}/vlan-interface", [
+            'vlanid'        => 2,
+            'ipv4enabled'   => true,
+            'ipv4address'   => 'auto',
+            'ipv4hostname'  => 'locking-test.example.com',
+            'ipv6enabled'   => false,
+        ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( $m ) => str_starts_with( $m, "Another request changed the physical interfaces of "
+                . "connection {$vi->id} while this one was being processed. VLAN Peering LAN 2 belongs to infrastructure 2" ) );
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertSame( [ 1 ], $vi->vlanInterfaces()->pluck( 'vlanid' )->map( fn( $id ) => (int)$id )->all() );
+    }
+
+    /**
+     * The same for a VLAN interface moved to VLAN 2.
+     */
+    public function testAMoveToAVlanWhichNoLongerFitsTheConnectionsPortsIsAConflict(): void
+    {
+        $vi  = $this->connectionWithoutPort();
+        $vli = $vi->vlanInterfaces()->firstOrFail();
+
+        $this->interveneBeforeTransaction( self::PORTS_OF, 1, fn() => $this->addPortOnSwitch1( $vi ), $ran );
+
+        $this->provisioning( 'PATCH', "vlan-interface/{$vli->id}", [ 'vlanid' => 2, 'ipv4address' => 'auto' ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'VLAN Peering LAN 2 belongs to infrastructure 2' ) );
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertSame( 1, (int)$vli->fresh()->vlanid );
     }
 }

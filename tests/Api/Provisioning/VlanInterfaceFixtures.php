@@ -40,8 +40,10 @@ use IXP\Models\{
  * Every test builds what it needs through the API itself - a member, then a connection in VLAN
  * 1 (the CI data's "Peering LAN 1"), then whatever VLAN interfaces and MACs it is about - so
  * that each test starts from the state an ordering system would have created. VLAN 2 ("Peering
- * LAN 2") has an IPv4 and an IPv6 pool as well; VLAN 3 ("Quarantine LAN 1") has none. The
- * database is rolled back after every test (RefreshDatabase).
+ * LAN 2") has an IPv4 and an IPv6 pool as well, on another infrastructure, which a test giving a
+ * connection a second VLAN interface there moves beside VLAN 1 first (SecondVlan); VLAN 3
+ * ("Quarantine LAN 1") has no pool. The database is rolled back after every test
+ * (RefreshDatabase).
  *
  * @author     KleyReX
  * @category   IXP
@@ -122,7 +124,8 @@ trait VlanInterfaceFixtures
     }
 
     /**
-     * The payload for a dual stack VLAN interface in VLAN 2.
+     * The payload for a dual stack VLAN interface in VLAN 2 - for a connection in VLAN 1, once
+     * SecondVlan has put VLAN 2 beside it.
      */
     protected function vliPayload( array $overrides = [] ): array
     {

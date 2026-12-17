@@ -123,6 +123,11 @@ class VlanInterfaceController extends Common
      * endpoint leaves them NULL as well. A caller who wants the web form's frozen copy sends
      * the numbers.
      *
+     * The VLAN must belong to the infrastructure of the connection's switch ports, as for a new
+     * connection or a port added to one (ConnectionController::infrastructureRejection()) - 422
+     * otherwise, or 409 when the ports changed while this request waited for the connection's
+     * lock. The web does not check it.
+     *
      * @param  StoreVlanInterface  $r
      * @param  VirtualInterface    $vi
      *
@@ -140,6 +145,10 @@ class VlanInterfaceController extends Common
         }
 
         $vlan = Vlan::findOrFail( $r->input( 'vlanid' ) );
+
+        if( $error = ConnectionController::vlanInfrastructureRejection( $vlan, $vi->id ) ) {
+            return response()->json( [ 'message' => $error ], 422 );
+        }
 
         try {
             $vli = DB::transaction( function() use ( $r, $vi, $vlan ) {
@@ -159,6 +168,9 @@ class VlanInterfaceController extends Common
                     throw new ConflictHttpException( 'Another request added a VLAN interface to this connection '
                         . 'while this one was being processed. ' . StoreVlanInterface::sameVlanMessage( $other ) );
                 }
+
+                // the ports, too: the physical interface writes lock the connection as well
+                self::assertSameInfrastructure( $vlan, $vi->id );
 
                 $validated = $r->validated();
                 $resolved  = $validated;
@@ -233,6 +245,9 @@ class VlanInterfaceController extends Common
      * if another request changed it in between such that this change would break them, that
      * is a conflict and nothing is written.
      *
+     * A move to another VLAN is refused, as a new VLAN interface is (store()), when the VLAN
+     * belongs to another infrastructure than the connection's switch ports.
+     *
      * The response names the fields which actually changed - request field names, so
      * `ipv4address` rather than the column `ipv4addressid` - and never the value of a secret.
      *
@@ -244,6 +259,11 @@ class VlanInterfaceController extends Common
     public function update( UpdateVlanInterface $r, VlanInterface $vli ): JsonResponse
     {
         $sent = $r->sent();
+
+        if( array_key_exists( 'vlanid', $sent ) && (int)$sent[ 'vlanid' ] !== (int)$vli->vlanid
+                && ( $error = ConnectionController::vlanInfrastructureRejection( Vlan::findOrFail( $sent[ 'vlanid' ] ), $vli->virtualinterfaceid ) ) ) {
+            return response()->json( [ 'message' => $error ], 422 );
+        }
 
         try {
             $vli = DB::transaction( function() use ( $vli, $sent ) {
@@ -394,7 +414,8 @@ class VlanInterfaceController extends Common
      * connection, a MAC unique within a VLAN - asked again now that nothing can change the
      * answer: the connection, the interface and the target VLAN are locked (update()), which
      * makes a MAC being added there wait (MacAddressController::store() takes the same lock),
-     * and the reads here come after the locks.
+     * and the reads here come after the locks. So is the one update() made before its
+     * transaction: the target VLAN on the infrastructure of the connection's ports.
      *
      * @param  VlanInterface  $vli
      * @param  Vlan           $to  locked
@@ -413,6 +434,33 @@ class VlanInterfaceController extends Common
         if( $macs = UpdateVlanInterface::macsTakenIn( $vli, $to->id ) ) {
             throw new ConflictHttpException( 'Another request changed the MAC addresses of VLAN ' . $to->name . ' while this '
                 . 'one was being processed. ' . UpdateVlanInterface::macsTakenMessage( $vli, $to, $macs ) );
+        }
+
+        self::assertSameInfrastructure( $to, $vli->virtualinterfaceid );
+    }
+
+    /**
+     * Refuse a VLAN on another infrastructure than a port of the connection, found under the
+     * connection's lock.
+     *
+     * store() and update() check this before their transaction and answer 422. Asked again here,
+     * under the connection's lock - which the physical interface writes take as well - with
+     * reads which come after it, a mismatch is one a request this one waited for has made: a
+     * port added to a connection which had none, say, which that request's own check against
+     * the connection's VLANs could not refuse.
+     *
+     * @param  Vlan      $vlan  locked
+     * @param  int|null  $viId  the connection, locked
+     *
+     * @return void
+     *
+     * @throws ConflictHttpException
+     */
+    private static function assertSameInfrastructure( Vlan $vlan, ?int $viId ): void
+    {
+        if( $error = ConnectionController::vlanInfrastructureRejection( $vlan, $viId ) ) {
+            throw new ConflictHttpException( "Another request changed the physical interfaces of connection {$viId} while "
+                . "this one was being processed. {$error}" );
         }
     }
 
