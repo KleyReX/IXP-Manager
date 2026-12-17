@@ -412,14 +412,16 @@ class Switcher extends Model
 
             if( !$sp ) {
                 // none existing port in database so we have found a new port
+                $sp = new SwitchPort( [
+                    'switchid'  => $this->id,
+                    'ifIndex'   => $index,
+                    'active'    => true,
+                    'type'      => SwitchPort::TYPE_UNSET,
+                ]);
+
                 // Do we need to save the object ?
                 if( !$nosave ){
-                    $sp = SwitchPort::create( [
-                        'switchid'  => $this->id,
-                        'ifIndex'   => $index,
-                        'active'    => true,
-                        'type'      => SwitchPort::TYPE_UNSET,
-                    ]);
+                    $sp->save();
                 }
 
                 if( is_array( $result ) ) {
