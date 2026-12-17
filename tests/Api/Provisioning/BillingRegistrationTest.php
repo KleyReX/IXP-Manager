@@ -355,20 +355,30 @@ class BillingRegistrationTest extends TestCase
     }
 
     /**
-     * Any other stored value is validated in full, as the web form - which posts it back -
-     * would validate it. The same rule as PATCH member/{cust}.
+     * No stored value the PATCH does not send is held against it - the same rule as PATCH
+     * member/{cust}. A billing telephone number written before upstream added IsPhone and max:25
+     * must not stop the registered name from being changed. What is sent is validated in full,
+     * a stored value sent back included.
      */
-    public function testAStoredInvalidValueIsValidated(): void
+    public function testAStoredValueTheRulesRefuseDoesNotBlockAChange(): void
     {
-        $cust = $this->createMember( 'provbilllegacy' );
+        $cust   = $this->createMember( 'provbilllegacy' );
+        $legacy = [ 'billingEmail' => 'not-an-address', 'billingTelephone' => '069/1234-0', 'billingFrequency' => 'WEEKLY' ];
 
-        DB::table( 'company_billing_detail' )->where( 'id', $cust->company_billing_details_id )
-            ->update( [ 'billingEmail' => 'not-an-address' ] );
+        DB::table( 'company_billing_detail' )->where( 'id', $cust->company_billing_details_id )->update( $legacy );
+
+        $this->patchDetails( $cust, [ 'registeredName' => 'Renamed GmbH' ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'registeredName' ] );
 
         $this->patchDetails( $cust, [ 'vatNumber' => 'DE1' ] )
-            ->assertStatus( 422 )->assertJsonValidationErrors( [ 'billingEmail' ] );
+            ->assertOk()->assertJsonPath( 'changed', [ 'vatNumber' ] );
 
-        $this->patchDetails( $cust, [ 'vatNumber' => 'DE1', 'billingEmail' => null ] )
+        $this->assertSame( $legacy, array_intersect_key( $this->rows( $cust )[ 1 ], $legacy ) );
+
+        $this->patchDetails( $cust, [ 'billingTelephone' => '069/1234-0' ] )
+            ->assertStatus( 422 )->assertJsonValidationErrors( [ 'billingTelephone' ] );
+
+        $this->patchDetails( $cust, [ 'vatNumber' => 'DE2', 'billingEmail' => null ] )
             ->assertOk()->assertJsonPath( 'changed', [ 'billingEmail', 'vatNumber' ] );
     }
 
@@ -480,7 +490,8 @@ class BillingRegistrationTest extends TestCase
 
     /**
      * The billing fields of such a member are not filled in from what is stored - the web form
-     * does not post them - so a stale value there cannot block a registration change.
+     * does not post them - and, as for any member, a stale value there cannot block a
+     * registration change.
      */
     public function testResellerModeDoesNotValidateTheBillingRecordOfAResoldMember(): void
     {
@@ -491,11 +502,13 @@ class BillingRegistrationTest extends TestCase
 
         config( [ 'ixp.reseller.enabled' => false ] );
         $this->patchDetails( $cust, [ 'companyNumber' => 'HRB 1' ] )
-            ->assertStatus( 422 )->assertJsonValidationErrors( [ 'billingEmail' ] );
+            ->assertOk()->assertJsonPath( 'changed', [ 'companyNumber' ] );
 
         config( [ 'ixp.reseller.enabled' => true ] );
-        $this->patchDetails( $cust, [ 'companyNumber' => 'HRB 1' ] )
+        $this->patchDetails( $cust, [ 'companyNumber' => 'HRB 2' ] )
             ->assertOk()->assertJsonPath( 'changed', [ 'companyNumber' ] );
+
+        $this->assertSame( 'stale-and-invalid', $this->rows( $cust )[ 1 ][ 'billingEmail' ] );
     }
 
     /**

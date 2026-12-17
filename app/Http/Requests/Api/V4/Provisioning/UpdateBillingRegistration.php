@@ -22,16 +22,17 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\Validator;
 
-use IXP\Http\Requests\Api\V4\Provisioning\Concerns\StripsInputKeys;
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\{
+    CompletesPatch,
+    StripsInputKeys
+};
 use IXP\Http\Requests\Customer\BillingInformation;
 
 use IXP\Models\Customer;
 
 use IXP\Support\Provisioning\Presenters\BillingRegistrationPresenter;
-
-use Webpatser\Countries\CountriesFacade as Countries;
 
 /**
  * Provisioning API - UpdateBillingRegistration request
@@ -49,14 +50,14 @@ use Webpatser\Countries\CountriesFacade as Countries;
  * PATCH semantics as in UpdateCustomer: the request is completed with the current value of
  * every field it does not mention, so that it is validated like the web form, which always
  * posts everything; a field sent as null is cleared; a field which is empty today and not sent
- * stays absent. Two refinements follow the web form's own behaviour:
+ * stays absent. A stored value the caller does not send is never a reason to refuse the change
+ * - a billing telephone number from before upstream added IsPhone, a country written as a name
+ * rather than an ISO 3166 code - so what the rules find wrong with a field which was not sent is
+ * dropped. Only the fields sent are written.
  *
- *   - A stored country which is not in the ISO 3166 list is not filled in. The web form does
- *     not prefill it either - it shows the select empty - and a PATCH must neither be refused
- *     over a legacy value the caller did not send nor clear it.
- *   - The billing fields of a member whose billing its reseller manages (see
- *     BillingRegistrationPresenter::billingManagedByReseller()) are not filled in. The web form
- *     has no billing section for such a member at all.
+ * The billing fields of a member whose billing its reseller manages (see
+ * BillingRegistrationPresenter::billingManagedByReseller()) are not filled in at all, following
+ * the web form, which has no billing section for such a member.
  *
  * The field names are the web form's. They are unique across the two records except for the
  * notes: `notes` is the registration record's, `billingNotes` the billing record's `notes`
@@ -70,6 +71,7 @@ use Webpatser\Countries\CountriesFacade as Countries;
  */
 class UpdateBillingRegistration extends BillingInformation
 {
+    use CompletesPatch;
     use StripsInputKeys;
 
     /**
@@ -114,11 +116,6 @@ class UpdateBillingRegistration extends BillingInformation
     ];
 
     /**
-     * Fields the web form prefills only with a value from the ISO 3166 list.
-     */
-    private const array COUNTRY_FIELDS = [ 'country', 'billingCountry' ];
-
-    /**
      * Rules added on top of the inherited web form rules.
      *
      * @return array<string,string>
@@ -146,7 +143,23 @@ class UpdateBillingRegistration extends BillingInformation
     }
 
     /**
-     * The validated registration fields, keyed by column.
+     * Drop what the rules found wrong with a field the caller did not send.
+     *
+     * @param  Validator  $validator
+     *
+     * @return void
+     */
+    public function withValidator( Validator $validator ): void
+    {
+        $validator->after( function( Validator $validator ) {
+            foreach( array_diff( self::fields(), $this->sent() ) as $field ) {
+                $validator->errors()->forget( $field );
+            }
+        } );
+    }
+
+    /**
+     * The validated registration fields the caller sent, keyed by column.
      *
      * @return array<string,mixed>
      */
@@ -156,7 +169,7 @@ class UpdateBillingRegistration extends BillingInformation
     }
 
     /**
-     * The validated billing fields, keyed by column.
+     * The validated billing fields the caller sent, keyed by column.
      *
      * `purchaseOrderRequired` is normalised to 0/1: the `boolean` rule also passes true, false
      * and their string forms, and Eloquent would count `false` against a stored 0 as a change.
@@ -193,56 +206,35 @@ class UpdateBillingRegistration extends BillingInformation
             return;
         }
 
-        $current = $this->currentValues( $cust->companyRegisteredDetail, self::REGISTRATION_FIELDS );
+        $billingManagedByReseller = BillingRegistrationPresenter::billingManagedByReseller( $cust );
 
-        if( !BillingRegistrationPresenter::billingManagedByReseller( $cust ) ) {
-            $current = array_merge( $current, $this->currentValues( $cust->companyBillingDetail, self::BILLING_FIELDS ) );
-        }
-
-        $this->merge( $current );
-    }
-
-    /**
-     * The stored values of the fields the request does not mention, as the web form would post
-     * them.
-     *
-     * @param  Model|null            $detail  null when the member has no such record
-     * @param  array<string,string>  $fields  request field => column
-     *
-     * @return array<string,mixed>
-     */
-    private function currentValues( ?Model $detail, array $fields ): array
-    {
-        if( !$detail ) {
-            return [];
-        }
-
-        $current = [];
-
-        foreach( $fields as $field => $column ) {
-            if( $this->exists( $field ) ) {
-                continue;
+        $this->complete( self::fields(), function( string $field ) use ( $cust, $billingManagedByReseller ): mixed {
+            if( isset( self::REGISTRATION_FIELDS[ $field ] ) ) {
+                $value = $cust->companyRegisteredDetail?->getAttribute( self::REGISTRATION_FIELDS[ $field ] );
+            } else {
+                $value = $billingManagedByReseller ? null : $cust->companyBillingDetail?->getAttribute( self::BILLING_FIELDS[ $field ] );
             }
-
-            $value = $detail->getAttribute( $column );
 
             if( $value === null || $value === '' ) {
-                continue;
+                return null;
             }
 
-            if( in_array( $field, self::COUNTRY_FIELDS, true )
-                    && !in_array( $value, array_values( Countries::getListForSelect( 'iso_3166_2' ) ), true ) ) {
-                continue;
-            }
-
-            $current[ $field ] = $field === 'purchaseOrderRequired' ? (int)(bool)$value : $value;
-        }
-
-        return $current;
+            return $field === 'purchaseOrderRequired' ? (int)(bool)$value : $value;
+        } );
     }
 
     /**
-     * The validated fields of one record, keyed by column.
+     * Every field a PATCH may change.
+     *
+     * @return array<int,string>
+     */
+    private static function fields(): array
+    {
+        return array_merge( array_keys( self::REGISTRATION_FIELDS ), array_keys( self::BILLING_FIELDS ) );
+    }
+
+    /**
+     * The validated fields of one record the caller sent, keyed by column.
      *
      * @param  array<string,string>  $fields  request field => column
      *
@@ -254,7 +246,7 @@ class UpdateBillingRegistration extends BillingInformation
         $attributes = [];
 
         foreach( $fields as $field => $column ) {
-            if( array_key_exists( $field, $validated ) ) {
+            if( array_key_exists( $field, $validated ) && in_array( $field, $this->sent(), true ) ) {
                 $attributes[ $column ] = $validated[ $field ];
             }
         }

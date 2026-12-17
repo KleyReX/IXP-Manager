@@ -94,12 +94,10 @@ class BillingRegistrationController extends Controller
      * Both records change in one transaction. A record the member lacks is created first, as
      * POST member would have created it, when the request has something to store in it.
      *
-     * The records are written from the snapshot UpdateBillingRegistration completed the request
-     * from, so the values it filled in are never dirty and only what the caller sent can change
-     * - a concurrent PATCH of other fields is not overwritten. Re-reading the records under a
-     * lock would break exactly that, so none is taken. The price: two concurrent requests for a
-     * member which lacks a record can both create one, and one row is left unreferenced. That
-     * is harmless, and only possible for members written to the database by other means.
+     * Only the fields the caller sent are written, so a concurrent PATCH of other fields is not
+     * overwritten, and no lock is taken. The price: two concurrent requests for a member which
+     * lacks a record can both create one, and one row is left unreferenced. That is harmless,
+     * and only possible for members written to the database by other means.
      *
      * @param  UpdateBillingRegistration  $r
      * @param  Customer                   $cust

@@ -321,16 +321,15 @@ codes, `billingFrequency` one of `MONTHLY`, `2MONTHLY`, `QUARTERLY`, `HALFYEARLY
 `NOBILLING`, `invoiceMethod` `EMAIL` or `POST`, `purchaseOrderRequired` a boolean.
 
 PATCH semantics are those of `PATCH /member/{cust}`: left out keeps, `null` clears, the
-response carries `changed` (under the field names above). Two refinements, both following the
-web form:
+response carries `changed` (under the field names above), and only the fields sent are written.
+A stored value which is not sent never fails the change — a `billingTelephone` from before the
+phone number rule (at most 25 characters, digits, spaces and `+ - ( ) .`), a `country` or
+`billingCountry` written as a name rather than an ISO code. It keeps its value. What is sent is
+validated in full, a stored value sent back included.
 
-- A stored `country` / `billingCountry` which is not an ISO code — written by something other
-  than the web form — is neither validated nor cleared by a PATCH which does not send it. The
-  web form shows such a value as empty. Any other stored value is validated in full, so a
-  stored invalid `billingEmail` must be corrected (or cleared) in the same PATCH.
-- A record the member lacks — possible for members written to the database directly — reads as
-  `null`, and is created when a PATCH has something to store in it, as `POST /member` would
-  have created it.
+A record the member lacks — possible for members written to the database directly — reads as
+`null`, and is created when a PATCH has something to store in it, as `POST /member` would have
+created it.
 
 **Resold members in reseller mode.** With reseller mode on (`IXP_RESELLER_ENABLED`), a resold
 member's billing is its reseller's business: the web form has no billing section for it and
@@ -1651,8 +1650,9 @@ PATCH requests are completed with the record's current values before validation,
 validated as the web edit form would validate the whole record. The completion is for
 validation only: members, contacts, billing details, connections, physical interfaces and VLAN
 interfaces write only the fields sent, so that a change another request made to a different
-field in the meantime is not undone by values read before it. For members, what the rules find
-wrong with a stored value which is not sent is ignored as well — see *Changing a member*.
+field in the meantime is not undone by values read before it. For members and billing details,
+what the rules find wrong with a stored value which is not sent is ignored as well — see
+*Changing a member*.
 
 ### Members
 

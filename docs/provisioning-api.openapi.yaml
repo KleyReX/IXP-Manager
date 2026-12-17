@@ -847,11 +847,11 @@ paths:
         PATCH semantics as for `PATCH /member/{cust}`: a field left out keeps its value, a field
         sent as `null` is cleared, and the request is completed with the stored values so that it
         is validated like the web form, which always posts everything. A field empty today and
-        not sent stays absent. Two refinements, both following the web form: a stored `country`
-        / `billingCountry` which is not an ISO 3166 code is neither validated nor cleared unless
-        it is sent (the form shows it empty), and the billing fields of a member whose billing
-        its reseller manages are not filled in at all (the form has no billing section for it).
-        Any other stored value is validated in full.
+        not sent stays absent. A stored value which is not sent never fails the change - a
+        `billingTelephone` from before the phone number rule, a `country` / `billingCountry`
+        which is not an ISO 3166 code - and only the fields sent are written. What is sent is
+        validated in full. The billing fields of a member whose billing its reseller manages are
+        not filled in at all (the form has no billing section for it).
 
         Both records change in one transaction. A record the member lacks is created first, as
         `POST /member` would have created it, when the request has something to store in it.
@@ -6382,9 +6382,10 @@ components:
       title: BillingRegistrationUpdate
       description: |
         The body of `PATCH /member/{cust}/billing-registration`: any subset of the web form's
-        fields, flat. Nothing is required. A field left out keeps its value; a field sent as
-        `null` is cleared (`purchaseOrderRequired` excepted - the column is NOT NULL). Fields
-        not listed here are ignored.
+        fields, flat. Nothing is required. A field left out keeps its value, and its stored
+        value is not held against the change; a field sent as `null` is cleared
+        (`purchaseOrderRequired` excepted - the column is NOT NULL). Fields not listed here are
+        ignored.
       properties:
         registeredName:
           type: [ string, 'null' ]
@@ -6448,7 +6449,12 @@ components:
           maxLength: 255
         billingTelephone:
           type: [ string, 'null' ]
-          maxLength: 255
+          minLength: 7
+          maxLength: 25
+          description: |
+            The web form's rule, `IXP\Rules\IsPhone`, as for `MemberInput.nocphone`: digits,
+            spaces and `+ - ( ) .` only, with a `+` allowed only in front - for example
+            `+49 69 1234567`. Anything else is `422`.
         purchaseOrderRequired:
           type: boolean
           description: |
