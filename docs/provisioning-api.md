@@ -2633,8 +2633,11 @@ GET /patch-panel-port?facility=2&connector_type=3&state=1
 ```
 
 A prewired port's `switchport` is the port to order, on `switch` - when `GET /port/free` offers
-it, which it does unless the switch port is taken or out of service; there, too, the port names
-its `patch_panel_port`. For an available one the cross-connect to a switch port is still to be
+it, and there, too, the port names its `patch_panel_port`. It does not offer it when the switch
+port is taken, out of service (the port or its switch inactive) or of a type this installation
+does not offer for ordering (`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`; the SNMP poll creates
+ports of type unset), or when the patch panel port names a member - the web UI does not prevent
+that for a prewired one. For an available one the cross-connect to a switch port is still to be
 made: the switch ports to choose from are those `GET /port/free?switch=<id>` offers on the
 switches `GET /switch` places in facility 2.
 
