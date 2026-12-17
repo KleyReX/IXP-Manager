@@ -981,6 +981,36 @@ class OffboardingTest extends TestCase
     }
 
     /**
+     * The VLAN interfaces of all the member's connections are locked before the first MAC is
+     * deleted. Adding a MAC locks the interface, then inserts the MAC; deleting a connection's
+     * MACs locks them and the gaps beside them in the index. Were the next connection's
+     * interfaces locked only once the first connection's MACs are gone, a MAC added to one of
+     * them at that moment - holding the interface, its insert waiting for such a gap - would
+     * deadlock with the offboarding, which waits for the interface. Two requests cannot be raced
+     * from inside one PHP process, so this reads the order off the statements.
+     */
+    public function testEveryConnectionsVlanInterfacesAreLockedBeforeAnyMacIsDeleted(): void
+    {
+        // the LAG carries the MACs, and is torn down first; the plain port has none:
+        [ $cust, $lag, $single ] = $this->memberWithConnections( 'offbvlilck' );
+
+        $this->assertLessThan( $single->id, $lag->id );
+
+        $queries = $this->queriesDuring( fn() => $this->offboard( $cust->id )->assertOk()->assertJsonPath( 'removed.mac_addresses', 3 ) );
+
+        $macs = array_key_first( array_filter( $queries, fn( array $q ): bool => str_starts_with( $q[ 0 ], 'delete from `l2address` ' ) ) );
+
+        $this->assertNotNull( $macs, 'no MAC was deleted' );
+
+        foreach( [ $lag->id, $single->id ] as $viId ) {
+            $lock = self::lockedReadAt( $queries, 'vlaninterface', 'virtualinterfaceid', $viId );
+
+            $this->assertNotNull( $lock, "the VLAN interfaces of connection {$viId} were not locked" );
+            $this->assertLessThan( $macs, $lock, "the VLAN interfaces of connection {$viId} were locked only after a MAC was deleted" );
+        }
+    }
+
+    /**
      * The rest of what an offboarding leaves alone and reports: equipment in the exchange's
      * racks, console server ports, and - for a reseller - resold members which have not left.
      * A resold member which has left is not mentioned.

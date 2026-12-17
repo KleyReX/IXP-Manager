@@ -134,7 +134,7 @@ trait TearsDownConnections
         // the VLAN interfaces before their MACs, as adding a MAC and removing a VLAN interface
         // take them (MacAddressController::store(), VlanInterfaceController::destroy()): in the
         // other order a MAC added to one of them meanwhile would deadlock with the delete of the
-        // MACs
+        // MACs. The offboarding has locked those of all the member's connections already.
         VlanInterface::where( 'virtualinterfaceid', $vi->id )->orderBy( 'id' )->lockForUpdate()->pluck( 'id' );
 
         foreach( $vi->vlanInterfaces as $vli ) {

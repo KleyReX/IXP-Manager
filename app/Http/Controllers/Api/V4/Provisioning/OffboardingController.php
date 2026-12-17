@@ -34,7 +34,8 @@ use IXP\Http\Requests\Api\V4\Provisioning\OffboardMember;
 
 use IXP\Models\{
     Customer,
-    VirtualInterface
+    VirtualInterface,
+    VlanInterface
 };
 
 use IXP\Support\Provisioning\{
@@ -151,9 +152,9 @@ class OffboardingController extends Common
      * The offboarding itself, inside the transaction: the response, short of `dry_run`.
      *
      * The member's row is locked first. A second offboarding of the same member waits there
-     * and then finds nothing left to do; the connections are locked next, in id order. Every
-     * model is read afresh, because a deadlock retry runs this again and must not trust models a
-     * rolled-back attempt has changed.
+     * and then finds nothing left to do; the connections are locked next, in id order, and then
+     * the VLAN interfaces of all of them. Every model is read afresh, because a deadlock retry
+     * runs this again and must not trust models a rolled-back attempt has changed.
      *
      * The order: refusals which need no write (an internal member, a core bundle), the member
      * change and the self-lockout check - which must see that change, as in PATCH member/{cust} -
@@ -183,8 +184,16 @@ class OffboardingController extends Common
         $connections = VirtualInterface::where( 'custid', $member->id )
             ->orderBy( 'id' )
             ->lockForUpdate()
-            ->get()
-            ->load( ConnectionPresenter::RELATIONS );
+            ->get();
+
+        // The VLAN interfaces of every connection before the first MAC goes, as the teardown of
+        // one connection locks its own (tearDownConnection()). Deleting a connection's MACs also
+        // locks the gaps beside them in the index: were the next connection's interfaces locked
+        // only after that, a MAC added to one of them meanwhile - holding the interface, its
+        // insert waiting for such a gap - would deadlock with this request.
+        VlanInterface::whereIn( 'virtualinterfaceid', $connections->modelKeys() )->orderBy( 'id' )->lockForUpdate()->pluck( 'id' );
+
+        $connections->load( ConnectionPresenter::RELATIONS );
 
         // DELETE connection/{vi} refuses these one by one; here one refuses the lot
         $core = $connections->filter( fn( VirtualInterface $vi ): bool => (bool)$vi->getCoreBundle() )->pluck( 'id' );

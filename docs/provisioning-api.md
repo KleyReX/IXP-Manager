@@ -3135,8 +3135,9 @@ locks, and so is the infrastructure of the connection's ports; a request which l
 another one gets `409`, as does one whose change another request made impossible in between (an
 address gone, say), and nothing is written. A MAC's uniqueness within a VLAN exists only in that
 check — the schema enforces uniqueness per interface — so every MAC write locks the VLAN row and
-checks again before it inserts. Removing a connection — `DELETE /connection/{vi}` and the
-offboarding — locks its VLAN interfaces, after the connection, before it deletes their MACs.
+checks again before it inserts. Removing a connection with `DELETE /connection/{vi}` locks its
+VLAN interfaces, after the connection, before it deletes their MACs; the offboarding locks the
+VLAN interfaces of all the member's connections, after the connections, before it deletes any MAC.
 
 **Contacts.** Group limits are checked under a row lock on the member — on a PATCH, the contact
 and the member it ends up with — so two requests through this API cannot both take the last place
