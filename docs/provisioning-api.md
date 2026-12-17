@@ -3398,21 +3398,35 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   lock: a port or an address at `/member/{cust}/connection` and `/onboarding` (where the
   shortname and the username can be taken too, and the message names which), adding or moving a
   physical interface and the VLAN interface endpoints; a duplicate VLAN interface or MAC; a
-  contact group link or a member tag (`reason: concurrent_change`) written by the web UI at the
-  same moment; a username or a member link taken in the meantime; another request for the same AS
-  number which held its lock for too long (`reason: asn_locked`, at `POST /member`, `/onboarding`
-  and `PATCH /member/{cust}`); an address added to a pool by the web UI at the same moment
-  (`reason: concurrent_insert`); an IRRDB refresh of a member whose data is being updated already,
-  or which has a refresh through this API queued; an SNMP poll of a switch which another request
-  through this API is polling (`reason: poll_in_progress`).
+  contact group link (no `reason`) or a member tag (`reason: concurrent_change`, at
+  `PATCH /member/{cust}/tag`) written by the web UI at the same moment; a username or a member
+  link taken in the meantime; another request for the same AS number which held its lock for too
+  long (`reason: asn_locked`, at `POST /member`, `/onboarding` and `PATCH /member/{cust}`); an
+  address added to a pool by the web UI at the same moment (`reason: concurrent_insert`); an
+  IRRDB refresh of a member whose data another process is updating already
+  (`reason: update_in_progress`), or which has a refresh through this API queued or running
+  (`reason: refresh_running`); an SNMP poll of a switch which another request through this API is
+  polling (`reason: poll_in_progress`).
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
   since been deleted, or which another order or another user's key recorded
-  (`reason: reference_conflict`); a connection of a
-  core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
-  rules of a connection; the last physical interface or the
-  last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
-  last member link, or a link which exists already; a superuser linked by an onboarding order
-  while the API does not manage superusers; an AS number which other members hold, under
+  (`reason: reference_conflict`); a connection of a core bundle (`DELETE` and
+  `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG rules of a connection;
+  the last physical interface or the last VLAN interface of a connection; an interface on a
+  fanout port or in a core link; a user's last member link, or a link which exists already; an
+  address which has an account already, under `existing_email: refuse`
+  (`POST /member/{cust}/user`, and `user.existing_email` at `/onboarding`; the body carries
+  `user_ids`); a user of several members deleted without `all_members=1` (`DELETE /user/{u}`; the
+  body carries `member_ids`); while the API does not manage superusers, any change to a user who
+  holds superuser privileges on any member (`PATCH` and `DELETE /user/{u}`, its welcome email,
+  `POST`, `PATCH` and `DELETE /member/{cust}/user/{u}`; no `reason`) and linking one by an
+  onboarding order (`reason: superuser`); an AS number which other members hold, under
   `duplicate_asn` (`reason: asn_in_use`, at `POST /member`, `/onboarding` and
-  `PATCH /member/{cust}`); billing managed by a reseller; a welcome email
-  to a disabled user or one without an address, or with an address no mail can be sent to; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; addresses a pool holds already, without `skip` (`reason: addresses_exist`); a member without an IRRDB source or IRRDB filtering at `POST /member/{cust}/irrdb/refresh`; a switch which is not active, not to be polled, or without hostname or SNMP community at `POST /switch/{switch}/snmp-poll`; and anything which would lock the API key out.
+  `PATCH /member/{cust}`); billing managed by a reseller; a welcome email to a disabled user or
+  one without an address, or with an address no mail can be sent to; an internal member, or a
+  connection of the member in a core bundle, at `POST /member/{cust}/offboard`; addresses a pool
+  holds already, without `skip` (`reason: addresses_exist`); a member without an IRRDB source
+  (`reason: no_irrdb_source`) or IRRDB filtering (`reason: not_rs_filtered`) at
+  `POST /member/{cust}/irrdb/refresh`; a switch which is not active (`reason: switch_inactive`),
+  not to be polled (`polling_disabled`), or without hostname (`no_hostname`) or SNMP community
+  (`no_community`) at `POST /switch/{switch}/snmp-poll`; and anything which would lock the API key
+  out.
