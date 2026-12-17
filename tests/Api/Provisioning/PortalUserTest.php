@@ -22,8 +22,10 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
@@ -959,6 +961,43 @@ class PortalUserTest extends TestCase
 
         $this->api()->deleteJson( self::BASE . "/user/{$single->id}" )->assertOk();
         $this->assertNull( User::find( $single->id ) );
+    }
+
+    /**
+     * Two DELETE user/{u} for one user at once: the second waits for the lock on the user's row,
+     * and then finds no user. That is a 404, as the same request made afterwards gets - not a
+     * 200 for a delete it did not make. Two requests cannot be raced from inside one PHP
+     * process, so the first one's delete is committed as the second one's transaction begins.
+     */
+    public function testDeletingAUserDeletedMeanwhileIs404(): void
+    {
+        Mail::fake();
+
+        $cust = $this->createMember( 'portaldelrace' );
+        $user = $this->createUser( $cust, 'portaldelrace-noc' );
+
+        $done = false;
+
+        Event::listen( TransactionBeginning::class, function() use ( $user, &$done ) {
+            if( !$done ) {
+                $done  = true;
+                $links = CustomerToUser::where( 'user_id', $user->id )->pluck( 'id' );
+
+                DB::table( 'user_logins' )->whereIn( 'customer_to_user_id', $links )->delete();
+                DB::table( 'customer_to_users' )->whereIn( 'id', $links )->delete();
+                DB::table( 'log' )->where( 'user_id', $user->id )->delete();
+                DB::table( 'user' )->where( 'id', $user->id )->delete();
+            }
+        } );
+
+        Log::spy();
+
+        $this->api()->deleteJson( self::BASE . "/user/{$user->id}" )
+            ->assertNotFound()
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'deleted' ) );
+
+        $this->assertTrue( $done, 'the competing delete never ran' );
+        Log::shouldNotHaveReceived( 'notice' );
     }
 
     public function testTheKeyOwnerCannotBeDeleted(): void

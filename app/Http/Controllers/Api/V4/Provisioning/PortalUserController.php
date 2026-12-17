@@ -322,7 +322,8 @@ class PortalUserController extends Controller
      * to more than one member is only deleted with `all_members=1`; otherwise the answer is
      * 409 with the ids of those members. The links are counted under a lock on the user's row
      * and links, so a link made meanwhile - in the web UI, say - is either counted or waits
-     * for the delete.
+     * for the delete. A user which is gone once the lock is held - a second delete, which
+     * waited for the first - is a 404, as the same request made afterwards gets.
      *
      * @param  DeleteUser  $r
      * @param  User        $u
@@ -337,8 +338,12 @@ class PortalUserController extends Controller
             // the user's row as well as the links: a new link checks its foreign key against
             // the user's row, so it waits for this transaction rather than slipping past the count.
             // The user's row first, then the links, as destroyLink() takes them - in the other
-            // order the two would deadlock.
-            User::whereKey( $u->id )->lockForUpdate()->first();
+            // order the two would deadlock. A second delete of the same user waits here, and
+            // then finds it gone: the 404 a request made afterwards gets, not a 200 for a delete
+            // which did nothing.
+            if( !User::whereKey( $u->id )->lockForUpdate()->first() ) {
+                abort( 404, 'This user was deleted while this request was being processed.' );
+            }
 
             $members = $u->customerToUser()->lockForUpdate()->orderBy( 'customer_id' )->pluck( 'customer_id' )
                 ->map( fn( mixed $id ): int => (int)$id )->all();

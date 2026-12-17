@@ -1282,6 +1282,9 @@ The links are counted in the deleting transaction, under a lock on the user and 
 link made in the meantime, in the web UI say, is either counted or waits for the delete. A user of
 one member is deleted without it. `all_members` is a query string boolean: `1` or `0`.
 
+Deleting the same user twice gives `200`, then `404` - also when the two requests arrive at the
+same moment: the second waits for the first one's lock on the user and then finds the user gone.
+
 ### Resending the welcome email
 
 `POST /user/{u}/welcome-email` sends the welcome email again — the mail user creation sends, in its

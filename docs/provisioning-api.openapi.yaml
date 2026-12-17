@@ -2448,7 +2448,8 @@ paths:
         member is only deleted with `all_members=1`; without it the answer is `409` with the
         ids of those members. The links are counted in the deleting transaction, under a lock on
         the user and their links, so a link made meanwhile is either counted or waits. Not
-        idempotent: a second call is `404`.
+        idempotent: a second call is `404` - and so is a second call made at the same moment,
+        which waits for the first one's lock and then finds the user gone.
       parameters:
         - name: all_members
           in: query
