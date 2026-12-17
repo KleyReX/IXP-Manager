@@ -1013,7 +1013,8 @@ class OffboardingTest extends TestCase
     /**
      * A suspended member stays suspended. Not Connected would count as active in IXP Manager,
      * and with a leave date ahead its users could log in again until then; a suspension is
-     * somebody's decision, which an offboarding does not undo. Its users stay locked out, a
+     * somebody's decision, which an offboarding does not undo. Its users stay locked out - and
+     * the warning about them says that they are already, not only from the leave date on. A
      * repeated request changes nothing, and with the leave date reached nothing changes either.
      */
     public function testASuspendedMemberStaysSuspended(): void
@@ -1028,11 +1029,28 @@ class OffboardingTest extends TestCase
             'name' => 'Suspended Admin', 'username' => 'offbsuspadmin', 'email' => 'offbsusp@example.com', 'privs' => User::AUTH_CUSTADMIN,
         ] )->assertStatus( 201 );
 
+        // and one whose default member it is, which belongs to an active member as well
+        $both = $this->provisioning( 'POST', "member/{$cust->id}/user", [
+            'name' => 'Suspended NOC', 'username' => 'offbsuspnoc', 'email' => 'offbsuspnoc@example.com', 'privs' => User::AUTH_CUSTUSER,
+        ] )->assertStatus( 201 )->json( 'user.id' );
+        $this->provisioning( 'POST', 'member/' . self::IMAGINE . "/user/{$both}", [ 'privs' => User::AUTH_CUSTUSER ] )->assertStatus( 201 );
+
         $response = $this->offboard( $cust->id, [ 'dateleave' => $ahead, 'dry_run' => true ] )
             ->assertOk()
             ->assertJsonPath( 'member.status', Customer::STATUS_SUSPENDED )
             ->assertJsonPath( 'changed', [ 'dateleave' ] );
-        $this->assertCount( 0, self::warningsWith( $response, 'Suspended' ) );
+        $this->assertCount( 0, self::warningsWith( $response, 'is now Not Connected' ) );
+
+        $users = self::warningsWith( $response, '1 portal user(s) have no active member besides this one: offbsuspadmin' );
+        $this->assertCount( 1, $users );
+        $this->assertStringContainsString( "refuses their API keys - already now, as the member is Suspended, and from {$ahead} on "
+            . 'in any case.', $users[ 0 ] );
+        $this->assertStringNotContainsString( "from {$ahead} on IXP Manager", $users[ 0 ] );
+
+        $defaulted = self::warningsWith( $response, '1 portal user(s) have this member as their default member', 'offbsuspnoc' );
+        $this->assertCount( 1, $defaulted );
+        $this->assertStringEndsWith( "until then it refuses their API keys - already now, as the member is Suspended, and from {$ahead} "
+            . 'on in any case.', $defaulted[ 0 ] );
 
         $this->offboard( $cust->id, [ 'dateleave' => $ahead ] )
             ->assertOk()

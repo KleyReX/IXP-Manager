@@ -814,6 +814,9 @@ it and changes nothing:
   only.
 - "Active" is judged when the offboarding runs: a member of theirs which leaves later counts as
   active.
+- **For a Suspended member all of this holds already**, not only from the leave date on: it stays
+  Suspended, and IXP Manager counts a suspended member as not active. Its users are locked out
+  now, and the warnings about them say so ("already now, as the member is Suspended").
 - Users for whom this was neither the only nor the default member notice nothing, except that
   they can no longer switch to it.
 

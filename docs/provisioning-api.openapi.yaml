@@ -9750,10 +9750,10 @@ components:
             console server connections; the member's own route server filters; other members'
             route server filters naming it as peer; resold members which have not left (for a
             reseller); portal users with no active member besides this one - IXP Manager refuses
-            their login from the leave date on; portal users with another active member whose
-            default member this is - moved to an active member at their next login, their API
-            keys refused until then; the member being the API key owner's default member with a
-            leave date ahead.
+            their login from the leave date on, or already now for a Suspended member; portal
+            users with another active member whose default member this is - moved to an active
+            member at their next login, their API keys refused until then; the member being the
+            API key owner's default member with a leave date ahead.
         dry_run:
           type: boolean
           description: Whether this was a preview, which changed nothing.

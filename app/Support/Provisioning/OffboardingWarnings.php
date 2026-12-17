@@ -262,6 +262,10 @@ final class OffboardingWarnings
      * "Active" as the login means it, Customer::scopeActive() and scopeNotDeleted(), judged now:
      * a member which leaves later than this one counts as active here.
      *
+     * A Suspended member stays Suspended, and is not active already: for its users all of this
+     * holds now, not only from the leave date on, and the warnings say so - read as "from the
+     * leave date on", they would tell a caller that the users still have access until then.
+     *
      * @param  Customer  $member
      * @param  string    $leaveDate
      *
@@ -269,6 +273,9 @@ final class OffboardingWarnings
      */
     private static function portalUsers( Customer $member, string $leaveDate ): array
     {
+        $suspended = (int)$member->status === Customer::STATUS_SUSPENDED;
+        $already   = " - already now, as the member is Suspended, and from {$leaveDate} on in any case";
+
         $users = User::whereHas( 'customerToUser', fn( $q ) => $q->where( 'customer_id', $member->id ) )
             ->withCount( [ 'customerToUser AS provisioning_other_active_members' => fn( $q ) => $q
                 ->where( 'customer_id', '<>', $member->id )
@@ -284,16 +291,17 @@ final class OffboardingWarnings
 
         if( $stranded->isNotEmpty() ) {
             $warnings[] = "{$stranded->count()} portal user(s) have no active member besides this one: " . self::users( $stranded )
-                . ". They are neither disabled nor deleted, but from {$leaveDate} on IXP Manager refuses their login "
-                . '("Your user account is not associated with any active members."), ends a session of theirs at its next '
-                . 'request and refuses their API keys. DELETE user/{u} removes a user for good.';
+                . '. They are neither disabled nor deleted, but ' . ( $suspended ? '' : "from {$leaveDate} on " ) . 'IXP Manager '
+                . 'refuses their login ("Your user account is not associated with any active members."), ends a session of '
+                . 'theirs at its next request and refuses their API keys' . ( $suspended ? $already : '' ) . '. DELETE user/{u} '
+                . 'removes a user for good.';
         }
 
         if( $defaulted->isNotEmpty() ) {
             $warnings[] = "{$defaulted->count()} portal user(s) have this member as their default member but belong to another "
-                . 'active member as well: ' . self::users( $defaulted ) . ". From {$leaveDate} on IXP Manager ends a session of "
-                . 'theirs at its next request and makes an active member the default at their next login; until then it '
-                . 'refuses their API keys.';
+                . 'active member as well: ' . self::users( $defaulted ) . '. ' . ( $suspended ? '' : "From {$leaveDate} on " )
+                . 'IXP Manager ends a session of theirs at its next request and makes an active member the default at their '
+                . 'next login; until then it refuses their API keys' . ( $suspended ? $already : '' ) . '.';
         }
 
         return $warnings;
