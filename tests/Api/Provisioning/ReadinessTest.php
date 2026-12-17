@@ -726,16 +726,47 @@ class ReadinessTest extends TestCase
         $this->assertEqualsWithDelta( now()->subHours( 25 )->getTimestamp(), strtotime( $check[ 'data' ][ 'eligible_since' ] ), 5 );
         $r->assertJsonPath( 'readiness.verdict', 'not_ready' );
 
-        // a later change of the member or its VLAN interface starts the time again
-        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'updated_at' => now()->subHour() ] );
+        // a later change of its VLAN interface starts the time again
+        $vli = $this->onlyVlanInterface( $this->onlyConnection( $c ) );
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'updated_at' => now()->subHour() ] );
         $this->assertSame( 'pending', $this->checkOf( $this->readiness( $c ), 'irrdb.prefixes:ipv4' )[ 'status' ] );
 
         // and the limit is configurable
-        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'updated_at' => now()->subHours( 25 ) ] );
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'updated_at' => now()->subHours( 25 ) ] );
         config( [ 'ixp_api.provisioning.readiness.irrdb_max_age_hours' => 48 ] );
         $check = $this->checkOf( $this->readiness( $c ), 'irrdb.prefixes:ipv4' );
         $this->assertSame( 'pending', $check[ 'status' ] );
         $this->assertSame( 48, $check[ 'data' ][ 'max_age_hours' ] );
+    }
+
+    public function test_saving_the_member_does_not_start_the_time_for_its_irrdb_data_again(): void
+    {
+        $c = $this->readyMember( 'readyirrdbsaved' );
+        $this->filterByIrrdb( $c, null, false, now()->subHours( 25 ) );
+
+        $this->assertSame( 'fail', $this->checkOf( $this->readiness( $c ), 'irrdb.prefixes:ipv4' )[ 'status' ] );
+
+        // as ixp-manager:update-in-peeringdb and update-in-manrs save every member they find listed, every day
+        $member = Customer::findOrFail( $c->id );
+        $member->in_peeringdb = true;
+        $member->save();
+
+        $this->assertGreaterThan( now()->subMinute(), Customer::findOrFail( $c->id )->updated_at );
+
+        $r = $this->readiness( $c );
+
+        $check = $this->checkOf( $r, 'irrdb.prefixes:ipv4' );
+        $this->assertSame( 'fail', $check[ 'status' ] );
+        $this->assertEqualsWithDelta( now()->subHours( 25 )->getTimestamp(), strtotime( $check[ 'data' ][ 'eligible_since' ] ), 5 );
+        $this->assertSame( 'fail', $this->checkOf( $r, 'irrdb.asns:ipv6' )[ 'status' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'not_ready' );
+
+        // joining does: a member which joins today, set up before, is fetched from today on
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'datejoin' => now()->format( 'Y-m-d' ), 'updated_at' => now()->subHours( 25 ) ] );
+
+        $check = $this->checkOf( $this->readiness( $c ), 'irrdb.prefixes:ipv4' );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertSame( now()->startOfDay()->toIso8601String(), $check[ 'data' ][ 'eligible_since' ] );
     }
 
     public function test_irrdb_data_updated_long_ago_or_updated_to_nothing(): void

@@ -2822,10 +2822,15 @@ An associate member has no connections: all checks after `users.admin` are skipp
 `GET /member/{cust}/irrdb` and an IRRDB source; `query` is what they ask for, the member's AS
 macro or AS number. `updated_at` is when an update was last recorded - only an update which
 found something is - and `stored` whether anything is stored now: an indexed lookup, not a
-count; `GET /member/{cust}/irrdb` counts. `eligible_since` is the last change of the member or
-of one of its IRRDB filtered route server client VLAN interfaces (their `updated_at`): what is
-not fetched within `irrdb_max_age_hours` of it fails - the scheduled update has run several times
-by then, and something stops it.
+count; `GET /member/{cust}/irrdb` counts. `eligible_since` is the latest of the member's
+creation, its join date (from 00:00) and the last change of one of its IRRDB filtered route
+server client VLAN interfaces (their `updated_at`): what is not fetched within
+`irrdb_max_age_hours` of it fails - the scheduled update has run several times by then, and
+something stops it. A change of the member's own record does not start the time again - IXP
+Manager saves the records of members listed in PeeringDB or MANRS every day
+(`ixp-manager:update-in-peeringdb`, `ixp-manager:update-in-manrs`), so their `updated_at` says
+nothing about IRRDB. After setting the member's IRRDB source or AS macro, refresh its data
+(`POST /member/{cust}/irrdb/refresh`) rather than wait for the scheduled update.
 
 **Route servers.** The route servers of a VLAN interface are the routers of its VLAN and
 protocol of type route server, quarantine ones not included. `route_server.configured` asks the

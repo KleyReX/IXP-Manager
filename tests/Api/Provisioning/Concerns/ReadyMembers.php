@@ -110,7 +110,7 @@ trait ReadyMembers
      * @param  Customer                 $c
      * @param  CarbonInterface|null     $updated  when the data was last updated, for every kind and protocol; null for never
      * @param  bool                     $stored   whether a prefix and an ASN are stored per protocol
-     * @param  CarbonInterface|null     $changed  when the member and its VLAN interfaces were last changed - now by default
+     * @param  CarbonInterface|null     $changed  when the member was created, and it and its VLAN interfaces were last changed - now by default
      *
      * @return void
      */
@@ -119,7 +119,7 @@ trait ReadyMembers
         $changed ??= now();
 
         DB::table( 'cust' )->where( 'id', $c->id )->update( [
-            'irrdb' => DB::table( 'irrdbconfig' )->where( 'source', 'RIPE' )->value( 'id' ), 'updated_at' => $changed,
+            'irrdb' => DB::table( 'irrdbconfig' )->where( 'source', 'RIPE' )->value( 'id' ), 'created_at' => $changed, 'updated_at' => $changed,
         ] );
 
         DB::table( 'vlaninterface' )

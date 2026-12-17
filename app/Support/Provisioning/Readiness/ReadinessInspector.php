@@ -623,8 +623,11 @@ final class ReadinessInspector
      * found nothing.
      *
      * Never updated is pending within ixp_api.provisioning.readiness.irrdb_max_age_hours of the
-     * last change of the member or of one of its IRRDB filtered route server client VLAN
-     * interfaces - the scheduled update runs every six hours - and failed after.
+     * member's creation, its join date, or the last change of one of its IRRDB filtered route
+     * server client VLAN interfaces - the scheduled update runs every six hours - and failed
+     * after. The member's own `updated_at` does not count: ixp-manager:update-in-peeringdb and
+     * update-in-manrs save every member they find listed every day, which would start the time
+     * again every day.
      *
      * @param  Customer                         $c
      * @param  Collection<int,VlanInterface>    $vlis
@@ -641,7 +644,7 @@ final class ReadinessInspector
 
         $since = $vlis->filter( fn( VlanInterface $vli ) => $vli->rsclient && $vli->irrdbfilter )
             ->map( fn( VlanInterface $vli ) => $vli->updated_at )
-            ->push( $c->updated_at )
+            ->push( $c->created_at, $c->datejoin ? Carbon::parse( $c->datejoin )->startOfDay() : null )
             ->filter()
             ->max();
 
