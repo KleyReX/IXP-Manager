@@ -721,12 +721,12 @@ it. One in the future is brought forward to today, since the member is leaving n
 
 ```json
 {
-  "member": { "id": 2, "shortname": "heanet", "status": 2, "dateleave": "2026-11-24",
+  "member": { "id": 97, "shortname": "example", "status": 2, "dateleave": "2026-11-24",
               "is_current": true, "has_left": true, "...": "as GET /member/{cust}" },
   "changed": [ "dateleave", "status" ],
   "removed": {
     "connections": [
-      { "id": 1, "custid": 2, "name": "Port-Channel", "trunk": false, "lag_framing": true,
+      { "id": 1, "custid": 97, "name": "Port-Channel", "trunk": false, "lag_framing": true,
         "channelgroup": 1,
         "physical_interfaces": [
           { "id": 1, "status": 1, "speed": 1000, "duplex": "full", "rate_limit": null, "autoneg": true,
@@ -753,7 +753,7 @@ it. One in the future is brought forward to today, since the member is leaving n
   },
   "warnings": [
     "This member has 6 staged and 6 production route server filter rule(s). They stay: with no route server session left they have no effect, and IXP Manager removes them only with the member itself.",
-    "1 portal user(s) have no active member besides this one: hecustadmin (id 5). They are neither disabled nor deleted, but from 2026-11-24 on IXP Manager refuses their login (\"Your user account is not associated with any active members.\"), ends a session of theirs at its next request and refuses their API keys. DELETE user/{u} removes a user for good."
+    "1 portal user(s) have no active member besides this one: example-admin (id 5). They are neither disabled nor deleted, but from 2026-11-24 on IXP Manager refuses their login (\"Your user account is not associated with any active members.\"), ends a session of theirs at its next request and refuses their API keys. DELETE user/{u} removes a user for good."
   ],
   "dry_run": false
 }

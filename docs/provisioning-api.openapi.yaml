@@ -2715,7 +2715,7 @@ paths:
                 value:
                   dateleave: '2026-11-30'
                   dry_run: true
-                  expect_shortname: example
+                  expect_shortname: examplenet
                   reason: Contract 4711 terminated
       responses:
         '200':
@@ -2728,17 +2728,17 @@ paths:
                 $ref: '#/components/schemas/MemberOffboardResult'
               example:
                 member:
-                  id: 2
-                  name: HEAnet
-                  shortname: heanet
-                  abbreviatedName: HEAnet
+                  id: 97
+                  name: Example Networks GmbH
+                  shortname: examplenet
+                  abbreviatedName: EXAMPLE
                   type: 1
                   status: 2
-                  autsys: 1213
+                  autsys: 65550
                   maxprefixes: 1000
                   maxprefixesv6: 200
                   peeringemail: peering@example.com
-                  peeringmacro: AS-HEANET
+                  peeringmacro: AS-EXAMPLE
                   peeringmacrov6: null
                   peeringpolicy: open
                   irrdb: 1
@@ -2768,7 +2768,7 @@ paths:
                 removed:
                   connections:
                     - id: 1
-                      custid: 2
+                      custid: 97
                       name: Port-Channel
                       trunk: false
                       lag_framing: true
@@ -2799,16 +2799,16 @@ paths:
                           vlan: 1
                           ipv4enabled: true
                           ipv4address: 10.1.0.10
-                          ipv4hostname: a.heanet.ie
+                          ipv4hostname: examplenet.example.net
                           ipv6enabled: true
                           ipv6address: '2001:db8:1::10'
-                          ipv6hostname: a.heanet.ie
+                          ipv6hostname: examplenet.example.net
                           rsclient: true
                           irrdbfilter: true
                           as112client: true
                           maxbgpprefix: { ipv4: 900, ipv6: null }
                     - id: 2
-                      custid: 2
+                      custid: 97
                       name: Port-Channel
                       trunk: true
                       lag_framing: true
@@ -2829,10 +2829,10 @@ paths:
                           vlan: 2
                           ipv4enabled: true
                           ipv4address: 10.2.0.11
-                          ipv4hostname: b.heanet.ie
+                          ipv4hostname: examplenet.lan2.example.net
                           ipv6enabled: true
                           ipv6address: '2001:db8:2::11'
-                          ipv6hostname: b.heanet.ie
+                          ipv6hostname: examplenet.lan2.example.net
                           rsclient: true
                           irrdbfilter: true
                           as112client: true
@@ -2849,8 +2849,8 @@ paths:
                     - { id: 417, vlan: 2, protocol: 6, address: '2001:db8:2::11' }
                 warnings:
                   - 'This member has 6 staged and 6 production route server filter rule(s). They stay: with no route server session left they have no effect, and IXP Manager removes them only with the member itself.'
-                  - '1 portal user(s) have no active member besides this one: hecustadmin (id 5). They are neither disabled nor deleted, but from 2026-11-24 on IXP Manager refuses their login ("Your user account is not associated with any active members."), ends a session of theirs at its next request and refuses their API keys. DELETE user/{u} removes a user for good.'
-                  - '1 portal user(s) have this member as their default member but belong to another active member as well: hecustuser (id 4). From 2026-11-24 on IXP Manager ends a session of theirs at its next request and makes an active member the default at their next login; until then it refuses their API keys.'
+                  - '1 portal user(s) have no active member besides this one: examplenet-admin (id 5). They are neither disabled nor deleted, but from 2026-11-24 on IXP Manager refuses their login ("Your user account is not associated with any active members."), ends a session of theirs at its next request and refuses their API keys. DELETE user/{u} removes a user for good.'
+                  - '1 portal user(s) have this member as their default member but belong to another active member as well: examplenet-user (id 4). From 2026-11-24 on IXP Manager ends a session of theirs at its next request and makes an active member the default at their next login; until then it refuses their API keys.'
                 dry_run: false
         '401':
           $ref: '#/components/responses/Unauthorized'
