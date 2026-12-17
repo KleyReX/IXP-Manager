@@ -27,11 +27,15 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 use IXP\Events\User\UserCreated as UserCreatedEvent;
 use IXP\Http\Middleware\Provisioning\ShortCircuitKnownReference;
 use IXP\Http\Requests\Api\V4\Provisioning\StoreOnboarding;
+use IXP\Mail\User\UserAddedToCustomer as UserAddedToCustomerMailable;
+use IXP\Mail\User\UserCreated as UserCreatedMailable;
+use IXP\Models\CustomerToUser;
 use IXP\Models\Customer;
 use IXP\Models\IPv4Address;
 use IXP\Models\PhysicalInterface;
@@ -1050,5 +1054,215 @@ class OnboardingTest extends TestCase
             'member' => [ 'cust' => 1, 'id' => 1 ],
         ] ) )
             ->assertStatus( 201 );
+    }
+
+    // ------------------------------------------------------- linking an existing user
+
+    /**
+     * An order whose user section links an existing user - `user: {id, privs}` - rather than
+     * creating one.
+     */
+    private function linkOrder( string $suffix, array $user ): array
+    {
+        $order = $this->order( $suffix );
+        unset( $order[ 'connection' ] );
+
+        $order[ 'user' ] = $user;
+
+        return $order;
+    }
+
+    private function keyOwner(): int
+    {
+        return (int)DB::table( 'api_keys' )->where( 'token_identifier', explode( '_', self::API_KEY_SUPERUSER )[ 1 ] )->value( 'user_id' );
+    }
+
+    /**
+     * The order links the user to the member it creates, as POST member/{cust}/user/{u} does:
+     * one link more, no user more, the user's default member left alone, the key owner as the
+     * link's creator - and the mail that link sends, not a welcome email. A replay reports the
+     * user and mails nobody.
+     */
+    public function testAnOrderCanLinkAnExistingUser(): void
+    {
+        Mail::fake();
+
+        $existing = $this->getCustUser();
+        $users    = User::count();
+        $links    = CustomerToUser::where( 'user_id', $existing->id )->count();
+        $order    = $this->linkOrder( 'link', [ 'id' => $existing->id, 'privs' => User::AUTH_CUSTADMIN ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user', [ 'id' => $existing->id, 'username' => $existing->username ] )
+            ->assertJsonPath( 'welcome_email', 'sent' );
+
+        $cust = Customer::where( 'shortname', self::PREFIX . 'link' )->firstOrFail();
+        $c2u  = CustomerToUser::where( 'customer_id', $cust->id )->where( 'user_id', $existing->id )->firstOrFail();
+
+        $this->assertSame( User::AUTH_CUSTADMIN, (int)$c2u->privs );
+        $this->assertSame( [ 'type' => 'api', 'user_id' => $this->keyOwner() ], $c2u->extra_attributes[ 'created_by' ] );
+        $this->assertSame( $users, User::count() );
+        $this->assertSame( $links + 1, CustomerToUser::where( 'user_id', $existing->id )->count() );
+        $this->assertSame( $existing->custid, $existing->fresh()->custid );
+
+        Mail::assertSent( UserAddedToCustomerMailable::class, fn( UserAddedToCustomerMailable $m ) => $m->hasTo( $existing->email ) );
+        Mail::assertNotSent( UserCreatedMailable::class );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertOk()
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'user', [ 'id' => $existing->id, 'username' => $existing->username ] )
+            ->assertJsonMissingPath( 'welcome_email' );
+
+        Mail::assertSent( UserAddedToCustomerMailable::class, 1 );
+        $this->assertSame( $links + 1, CustomerToUser::where( 'user_id', $existing->id )->count() );
+    }
+
+    /**
+     * `send_welcome_email: false` leaves the mail of the link out, as at POST
+     * member/{cust}/user/{u}.
+     */
+    public function testALinkingOrderCanLeaveTheMailOut(): void
+    {
+        Mail::fake();
+
+        $existing = $this->getCustUser();
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $this->linkOrder( 'linkquiet', [
+            'id' => $existing->id, 'privs' => User::AUTH_CUSTUSER, 'send_welcome_email' => false,
+        ] ) )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'skipped' );
+
+        Mail::assertNothingSent();
+    }
+
+    /**
+     * The documented flow: an order which may not create a second account for a known address
+     * is refused, and told how to link instead; the lookup finds the user, and the order links
+     * them.
+     */
+    public function testARefusedAddressIsLinkedInstead(): void
+    {
+        Mail::fake();
+
+        $existing = $this->getCustUser();
+        $order    = $this->order( 'flow', [ 'user' => [ 'email' => $existing->email, 'existing_email' => 'refuse' ] ] );
+        unset( $order[ 'connection' ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'user_ids', [ $existing->id ] )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'user: {id, privs}' ) );
+
+        $id = $this->key()->getJson( '/admin/api/v4/provisioning/user?email=' . urlencode( $existing->email ) )
+            ->assertOk()
+            ->json( 'users.0.id' );
+
+        $order[ 'user' ] = [ 'id' => $id, 'privs' => User::AUTH_CUSTUSER ];
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user.id', $existing->id );
+    }
+
+    /**
+     * A linking section takes the rules of the link: an existing user, a privilege of 1 to 3,
+     * a boolean `send_welcome_email` - and nothing only a new user has. Nothing of a refused
+     * order is created.
+     */
+    public function testALinkingOrderTakesTheRulesOfTheLink(): void
+    {
+        $existing = $this->getCustUser();
+
+        $cases = [
+            [ [ 'id' => $existing->id ], [ 'user.privs' ] ],
+            [ [ 'id' => $existing->id, 'privs' => 0 ], [ 'user.privs' ] ],
+            [ [ 'id' => $existing->id, 'privs' => User::AUTH_SUPERUSER ], [ 'user.privs' ] ],
+            [ [ 'id' => 999999, 'privs' => User::AUTH_CUSTUSER ], [ 'user.id' ] ],
+            [ [ 'id' => 'abc', 'privs' => User::AUTH_CUSTUSER ], [ 'user.id' ] ],
+            [ [ 'id' => $existing->id, 'privs' => User::AUTH_CUSTUSER, 'send_welcome_email' => 'abc' ], [ 'user.send_welcome_email' ] ],
+            [ [ 'id' => $existing->id, 'privs' => User::AUTH_CUSTUSER, 'name' => 'New Name', 'email' => 'new@example.com',
+                'authorisedMobile' => '+49 1', 'enabled' => false, 'existing_email' => 'refuse' ],
+                [ 'user.name', 'user.email', 'user.authorisedMobile', 'user.enabled', 'user.existing_email' ] ],
+        ];
+
+        foreach( $cases as $i => [ $user, $errors ] ) {
+            $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $this->linkOrder( "linkrule{$i}", $user ) )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( $errors );
+
+            $this->assertNull( Customer::where( 'shortname', self::PREFIX . "linkrule{$i}" )->first() );
+        }
+
+        $this->assertSame( $existing->name, $existing->fresh()->name );
+    }
+
+    /**
+     * A section with a username creates a user, its `id` ignored as it always was.
+     */
+    public function testASectionWithAUsernameCreatesAUser(): void
+    {
+        $existing = $this->getCustUser();
+
+        $order = $this->order( 'idnew', [ 'user' => [ 'id' => $existing->id ] ] );
+        unset( $order[ 'connection' ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user.username', self::PREFIX . 'idnewuser' );
+
+        $this->assertNotSame( $existing->id, User::where( 'username', self::PREFIX . 'idnewuser' )->value( 'id' ) );
+    }
+
+    /**
+     * A user who holds superuser privileges is not linked unless the API manages superusers -
+     * as POST member/{cust}/user/{u} refuses them - and nothing of the order is created.
+     */
+    public function testALinkingOrderRefusesASuperuser(): void
+    {
+        $owner = $this->keyOwner();
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $this->linkOrder( 'linksu', [
+            'id' => $owner, 'privs' => User::AUTH_CUSTUSER,
+        ] ) )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'superuser' );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'linksu' )->first() );
+
+        config( [ 'ixp_api.provisioning.manage_superusers' => true ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $this->linkOrder( 'linksu', [
+            'id' => $owner, 'privs' => User::AUTH_CUSTUSER, 'send_welcome_email' => false,
+        ] ) )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user.id', $owner );
+    }
+
+    /**
+     * The user is read again under a lock inside the transaction: one deleted after the
+     * validation is a 422, and the member the order had created by then is rolled back.
+     */
+    public function testAUserDeletedMeanwhileIsNotLinked(): void
+    {
+        $user = new User;
+        $user->name     = 'Onboarding Test Link';
+        $user->username = self::PREFIX . 'gone';
+        $user->email    = self::PREFIX . 'gone@example.com';
+        $user->password = Hash::make( Str::password( 32 ) );
+        $user->custid   = $this->getCustUser()->custid;
+        $user->save();
+
+        $this->app->afterResolving( StoreOnboarding::class, fn() => DB::table( 'user' )->where( 'id', $user->id )->delete() );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $this->linkOrder( 'linkgone', [
+            'id' => $user->id, 'privs' => User::AUTH_CUSTUSER,
+        ] ) )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'user.id' => 'deleted while the order was being processed' ] );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'linkgone' )->first() );
     }
 }

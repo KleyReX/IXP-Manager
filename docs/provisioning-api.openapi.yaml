@@ -5774,11 +5774,34 @@ paths:
         member this very request is creating.
         A `cust` or `id` key in any section is removed before validation, as the dedicated
         endpoints remove it - the requests whose rules are reused here never run their own
-        `prepareForValidation()`.
+        `prepareForValidation()` - except the `id` of a user section which links an existing
+        user.
 
         `user.existing_email: refuse` refuses the whole order with `409` when a user with the
         address exists already, as `existing_email` does at `POST /member/{cust}/user`. A replay
         of a known reference is answered before that check.
+
+        ## Linking an existing user
+
+        Instead of creating a user, the order can give an existing one access to the member it
+        creates: `user: {id, privs}` (`OnboardingUserLink`), as `POST /member/{cust}/user/{u}`
+        does, in the same transaction. A user section links when it has an `id` and no
+        `username`; one with a `username` creates a user, its `id` ignored as before. The
+        section takes the rules of the link: `privs` 1-3, `send_welcome_email`, and nothing
+        only a new user has - `name`, `email`, `authorisedMobile`, `enabled` and
+        `existing_email` are refused with `422`. The link records the key owner as its creator;
+        the user's default member stays what it was. A user who holds superuser privileges is
+        not linked unless the API manages superusers: `409` with `reason: superuser`, and
+        nothing is created.
+
+        The user is told by email that they can now act for the member (`UserAddedToCustomer`,
+        the mail of `POST /member/{cust}/user/{u}`, without a password link), unless
+        `user.send_welcome_email` is `false`; `welcome_email` says what became of it. The
+        `user` of the answer, and of a replay, is the user linked.
+
+        The usual flow, with `existing_email: refuse` as the safety net: look the address up with
+        `GET /user?email=`; found, link that user; not found, create one with
+        `existing_email: refuse`.
 
         Two checks which live in `withValidator()` hooks rather than rules are restated here,
         evaluated against the member being created rather than one already in the database —
@@ -5825,6 +5848,29 @@ paths:
             schema:
               $ref: '#/components/schemas/OnboardingInput'
             examples:
+              linkedUser:
+                summary: Member and connection, with an existing user linked
+                value:
+                  reference: ORD-2026-04712
+                  member:
+                    name: Example Networks GmbH
+                    shortname: examplenet
+                    abbreviatedName: EXAMPLE
+                    type: 1
+                    status: 1
+                    datejoin: '2026-08-01'
+                    autsys: 12586
+                  user:
+                    id: 314
+                    privs: 2
+                  connection:
+                    vlanid: 1
+                    switch: 13
+                    switchportid: 412
+                    speed: 10000
+                    ipv4enabled: true
+                    ipv4address: auto
+                    ipv4hostname: examplenet.example.net
               fullOrder:
                 summary: Member, user and connection in one order
                 value:
@@ -5896,8 +5942,9 @@ paths:
         '201':
           description: |
             The order landed in full. `user` and `connection` are `null` when those sections
-            were not supplied. The welcome email is dispatched after the commit, never inside it,
-            and `welcome_email` says what became of it - `null` for an order without a user.
+            were not supplied; `user` is the user created or linked. The welcome email - or, for
+            a user linked, the mail of the link - is dispatched after the commit, never inside
+            it, and `welcome_email` says what became of it - `null` for an order without a user.
           content:
             application/json:
               schema:
@@ -5953,6 +6000,10 @@ paths:
             nothing was created, and `user_ids` lists the users with the address
             (`ExistingEmailConflict`).
 
+            Or the user section links an existing user who holds superuser privileges, and the
+            API does not manage superusers: nothing was created, and `reason` is `superuser`
+            (`SuperuserConflict`).
+
             Also a `409`, with nothing created: a LAG connection (`connection.lag_framing`) for
             which no channel group is left in the configured range on its switch, and a
             connection for a member which is an associate, has left or is suspended, unless
@@ -5963,7 +6014,17 @@ paths:
                 anyOf:
                   - $ref: '#/components/schemas/Error'
                   - $ref: '#/components/schemas/ExistingEmailConflict'
+                  - $ref: '#/components/schemas/SuperuserConflict'
               examples:
+                superuserLinked:
+                  summary: the user to link holds superuser privileges
+                  value:
+                    message: >-
+                      This user holds superuser privileges, and superusers are not changed
+                      through the provisioning API. Make this change in the web UI (or allow
+                      this API to with ixp_api.provisioning.manage_superusers). Nothing was
+                      created.
+                    reason: superuser
                 referenceOtherOrder:
                   summary: the reference was recorded for a different order
                   value:
@@ -6035,7 +6096,8 @@ paths:
 
             Validation errors are keyed by section (`member.shortname`, `user.privs`,
             `connection.ipv4address`). Errors raised by `IpAllocator` or by the switch port gate
-            carry `message` only.
+            carry `message` only. A user to link who was deleted while the order was being
+            processed is a `user.id` error.
 
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
@@ -7822,6 +7884,23 @@ components:
             type: integer
           description: The ids of the users with this address, in ascending order.
 
+    SuperuserConflict:
+      type: object
+      title: SuperuserConflict
+      description: |
+        The `409` for an onboarding order whose user section links a user who holds superuser
+        privileges, while the API does not manage superusers
+        (`ixp_api.provisioning.manage_superusers`). Nothing was created.
+      required: [ message, reason ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        reason:
+          type: string
+          enum: [ superuser ]
+          description: What to tell this conflict by.
+
     PortalUserUpdate:
       type: object
       title: PortalUserUpdate
@@ -7931,9 +8010,9 @@ components:
       enum: [ sent, failed, skipped, skipped_disabled ]
       description: |
         What became of the welcome email to a user created by `POST /member/{cust}/user` or
-        `POST /onboarding` - or, at `POST /member/{cust}/user/{u}`, of the mail telling a user
-        that they can now act for another member. It is sent once the user or the link has been
-        committed.
+        `POST /onboarding` - or, at `POST /member/{cust}/user/{u}` and for a user an onboarding
+        order links, of the mail telling a user that they can now act for another member. It is
+        sent once the user or the link has been committed.
 
         - `sent`: handed to the mailer without an error. Not a confirmation of delivery - with
           `MAIL_MAILER=log` or `array` nobody receives it, and it is `sent`.
@@ -9377,7 +9456,10 @@ components:
         A `cust` or `id` key in any section is removed before validation. The section rules come
         from the dedicated endpoints' requests, whose inherited web rules read `$this->cust` and
         `$this->id` as the record being edited; such a key ended in a `500` (`member.cust`) or
-        exempted an existing username from the uniqueness check (`user.id`).
+        exempted an existing username from the uniqueness check (`user.id`). The exception is a
+        user section with an `id` and no `username`: it links that existing user
+        (`OnboardingUserLink`), and is validated with the rules of the link, which have no such
+        exemption.
       required: [ member ]
       properties:
         reference:
@@ -9398,13 +9480,38 @@ components:
         user:
           oneOf:
             - $ref: '#/components/schemas/UserInput'
+            - $ref: '#/components/schemas/OnboardingUserLink'
             - type: 'null'
-          description: Optional. Omit the key, or send null, to create no user.
+          description: |
+            Optional. Omit the key, or send null, for no user. A new user's details create one;
+            `{id, privs}` - an `id` and no `username` - links an existing user instead.
         connection:
           oneOf:
             - $ref: '#/components/schemas/ConnectionInput'
             - type: 'null'
           description: Optional. Omit the key, or send null, to create no connection.
+
+    OnboardingUserLink:
+      type: object
+      title: OnboardingUserLink
+      description: |
+        The user section of an onboarding order which gives an existing user access to the member
+        the order creates, rather than creating a user - as `POST /member/{cust}/user/{u}` does,
+        with its rules: `id` in place of the route's user, the member the one being created.
+
+        A section links when it has an `id` and no `username`. The fields of a new user - `name`,
+        `email`, `authorisedMobile`, `enabled`, `existing_email` - are refused with `422`. A user
+        who holds superuser privileges is refused with `409` (`SuperuserConflict`) unless the
+        API manages superusers.
+      required: [ id, privs ]
+      properties:
+        id:
+          type: integer
+          description: The user to link - as `GET /user?email=` finds them.
+        privs:
+          $ref: '#/components/schemas/MemberLinkInput/properties/privs'
+        send_welcome_email:
+          $ref: '#/components/schemas/MemberLinkInput/properties/send_welcome_email'
 
     OnboardingMemberRef:
       type: object
@@ -9435,7 +9542,7 @@ components:
           $ref: '#/components/schemas/OnboardingMemberRef'
         user:
           type: [ object, 'null' ]
-          description: Null when no `user` section was supplied.
+          description: The user created or linked. Null when no `user` section was supplied.
           required: [ id, username ]
           properties:
             id:
@@ -9454,7 +9561,9 @@ components:
           oneOf:
             - $ref: '#/components/schemas/WelcomeEmailStatus'
             - type: 'null'
-          description: What became of the welcome email to the user created. Null without a `user` section.
+          description: |
+            What became of the welcome email to the user created - or, for a user linked, of
+            the mail of the link. Null without a `user` section.
         warnings:
           $ref: '#/components/schemas/Warnings'
 
@@ -9465,8 +9574,8 @@ components:
         The `200` response — this reference was seen before and nothing was created.
 
         `user` and `connection` are **absent**, never null, when there is nothing to report:
-        the original call did not create one, it has since been deleted, or the reference was
-        recorded by an earlier version of this API, which kept the member only.
+        the original call did not create or link one, it has since been deleted, or the
+        reference was recorded by an earlier version of this API, which kept the member only.
 
         There is no `welcome_email`: a replay sends no mail, and what became of the original
         call's is not kept.
@@ -9481,7 +9590,7 @@ components:
           $ref: '#/components/schemas/OnboardingMemberRef'
         user:
           type: object
-          description: The user the original call created, if it did and the user still exists.
+          description: The user the original call created or linked, if it did and the user still exists.
           required: [ id, username ]
           properties:
             id:

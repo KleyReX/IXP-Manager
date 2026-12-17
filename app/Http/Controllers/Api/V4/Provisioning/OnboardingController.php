@@ -57,6 +57,7 @@ use IXP\Support\Provisioning\ConnectionConflict;
 use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\ReferenceConflict;
+use IXP\Support\Provisioning\Superusers;
 use IXP\Support\Provisioning\UniqueIndex;
 use IXP\Support\Provisioning\UsersByEmail;
 use IXP\Support\Provisioning\WelcomeEmail;
@@ -65,6 +66,8 @@ use IXP\Support\Provisioning\WelcomeEmail;
  * Provisioning API - Onboarding Controller
  *
  * Creates a member, an optional portal user and an optional connection in one transaction.
+ * Instead of creating the user, an order can link an existing one to the member - `user: {id,
+ * privs}` - as POST member/{cust}/user/{u} links one (PortalUserController::storeLink()).
  *
  * The individual endpoints exist and can be called in sequence; this one exists because that
  * sequence is not atomic. Customer creation and user creation are separate writes, so a caller
@@ -82,7 +85,8 @@ use IXP\Support\Provisioning\WelcomeEmail;
  * What POST member/{cust}/connection returns as `warnings` - the IRRDB warning for a route
  * server client whose member has no IRRDB source, what the LAG bookkeeping reported - is
  * returned here too, and what POST member/{cust}/user returns as `welcome_email`: what became
- * of the welcome email to the user created, null for an order without one. A replay sends no
+ * of the welcome email to the user created, null for an order without one. For a user linked
+ * it is the mail POST member/{cust}/user/{u} sends (UserAddedToCustomer). A replay sends no
  * mail and has no `welcome_email`.
  *
  * @author     KleyReX
@@ -140,6 +144,10 @@ class OnboardingController extends Common
      * With `user.existing_email: refuse`, an address which has an account already is a 409 with
      * the ids of its users, and nothing is created - as at POST member/{cust}/user.
      *
+     * An existing user who holds superuser privileges is not linked unless this API manages
+     * superusers - a 409 with `reason: superuser`, and nothing is created - as POST
+     * member/{cust}/user/{u} refuses them.
+     *
      * @param  StoreOnboarding  $r
      *
      * @return JsonResponse
@@ -155,9 +163,15 @@ class OnboardingController extends Common
 
         // after the replay, so that a retry of an order which created the user is not refused
         // for that very user:
-        if( $r->has( 'user' ) && ( $refusal = UsersByEmail::refusal( $r->input( 'user.existing_email' ),
-                (string)$r->input( 'user.email' ), 'user.existing_email' ) ) ) {
+        if( $r->has( 'user' ) && !$r->linksUser() && ( $refusal = UsersByEmail::refusal( $r->input( 'user.existing_email' ),
+                (string)$r->input( 'user.email' ), 'user.existing_email', 'send user: {id, privs} in this order' ) ) ) {
             return response()->json( $refusal, 409 );
+        }
+
+        // as POST member/{cust}/user/{u} refuses it, and after the replay for the same reason:
+        if( $r->has( 'user' ) && $r->linksUser() && ( $linked = User::find( $r->input( 'user.id' ) ) )
+                && ( $refusal = Superusers::userRefusal( $linked ) ) ) {
+            return response()->json( [ 'message' => $refusal . ' Nothing was created.', 'reason' => 'superuser' ], 409 );
         }
 
         try {
@@ -186,15 +200,19 @@ class OnboardingController extends Common
         // logged before the mail, so that the order is on record even when the process ends
         // while the mail server keeps it waiting:
         Log::notice( "Provisioning API: onboarded {$result['customer']->name} (id {$result['customer']->id})"
+            . ( $result[ 'link' ] ? " with existing user {$result['user']->username} (id {$result['user']->id}) linked" : '' )
             . ( $reference !== null ? " for reference {$reference}" : '' ) . ' as ' . Auth::user()->username );
 
         // Events after the commit, never inside it: an onboarding which is rolled back must
         // not have sent the member a welcome email telling them to set a password. A mail
         // which fails is reported in the 201, not as a 500 for an order which has landed - and
         // whose retry would only be answered with the replay.
-        $welcome = $result[ 'user' ] instanceof User
-            ? WelcomeEmail::toNewUser( $result[ 'user' ], $r->boolean( 'user.send_welcome_email', true ) )
-            : null;
+        $wanted  = $r->boolean( 'user.send_welcome_email', true );
+        $welcome = match( true ) {
+            $result[ 'link' ] instanceof CustomerToUser => WelcomeEmail::toLinkedUser( $result[ 'link' ], $wanted ),
+            $result[ 'user' ] instanceof User           => WelcomeEmail::toNewUser( $result[ 'user' ], $wanted ),
+            default                                     => null,
+        };
 
         if( $result[ 'vi' ] ) {
             $this->warnIfIrrdbFilteringButNoIrrdbSourceSet( $result[ 'vi' ]->vlanInterfaces()->firstOrFail() );
@@ -263,10 +281,11 @@ class OnboardingController extends Common
      * @param  StoreOnboarding  $r
      * @param  string|null      $reference
      *
-     * @return array{customer: Customer, user: User|null, vi: VirtualInterface|null}
+     * @return array{customer: Customer, user: User|null, link: CustomerToUser|null, vi: VirtualInterface|null}
      *
      * @throws IpAllocationException
      * @throws ConnectionConflict
+     * @throws ValidationException
      */
     private function provision( StoreOnboarding $r, ?string $reference ): array
     {
@@ -288,14 +307,16 @@ class OnboardingController extends Common
         // `reseller` has no rule for an associate member, so validated() lacks it there;
         // StoreOnboarding has checked it all the same, as POST member does:
         $cust = $this->createCustomer( $validated[ 'member' ], $r->input( 'member.reseller' ) );
-        $user = isset( $validated[ 'user' ] ) ? $this->createUser( $validated[ 'user' ], $cust ) : null;
+        $link = isset( $validated[ 'user' ] ) && $r->linksUser() ? $this->linkUser( $validated[ 'user' ], $cust ) : null;
+        $user = isset( $validated[ 'user' ] ) ? ( $link?->user ?? $this->createUser( $validated[ 'user' ], $cust ) ) : null;
         $vi   = isset( $validated[ 'connection' ] ) ? $this->createConnection( $validated[ 'connection' ], $cust ) : null;
 
         if( $reference !== null ) {
             // One row per kind of thing created - the unique index is (reference, model_type) for
             // exactly this. The member row is what makes a repeat a repeat; the user and
             // connection rows let the replay report them, which matters most in the case
-            // references exist for: a caller that timed out and never saw this response.
+            // references exist for: a caller that timed out and never saw this response. A user
+            // linked rather than created is recorded all the same, and reported as one created.
             foreach( [ Customer::class => $cust, User::class => $user, VirtualInterface::class => $vi ] as $type => $model ) {
                 if( $model ) {
                     ProvisioningReference::create( [
@@ -309,7 +330,7 @@ class OnboardingController extends Common
             }
         }
 
-        return [ 'customer' => $cust, 'user' => $user, 'vi' => $vi ];
+        return [ 'customer' => $cust, 'user' => $user, 'link' => $link, 'vi' => $vi ];
     }
 
     /**
@@ -352,14 +373,56 @@ class OnboardingController extends Common
         $user->custid           = $cust->id;
         $user->save();
 
+        self::link( $user, $cust, (int)$input[ 'privs' ] );
+
+        return $user;
+    }
+
+    /**
+     * Link an existing user to the member just created, as POST member/{cust}/user/{u} does
+     * (PortalUserController::storeLink()): the key owner recorded as the link's creator, the
+     * user's default member left as it is. No link to this member can exist yet.
+     *
+     * The user's row is locked first: a user deleted since the validation is a 422, and one
+     * being deleted is waited for rather than linked as the deletion commits.
+     *
+     * @param  array     $input  the validated user section
+     * @param  Customer  $cust
+     *
+     * @return CustomerToUser
+     *
+     * @throws ValidationException
+     */
+    private function linkUser( array $input, Customer $cust ): CustomerToUser
+    {
+        if( !( $user = User::whereKey( $input[ 'id' ] )->lockForUpdate()->first() ) ) {
+            throw ValidationException::withMessages( [ 'user.id' => 'The user was deleted while the order was being '
+                . 'processed. Nothing was created.' ] );
+        }
+
+        return self::link( $user, $cust, (int)$input[ 'privs' ] )->setRelation( 'user', $user );
+    }
+
+    /**
+     * The link of a user to the member, created as this API creates links: with the key owner
+     * as its creator.
+     *
+     * @param  User      $user
+     * @param  Customer  $cust
+     * @param  int       $privs
+     *
+     * @return CustomerToUser
+     */
+    private static function link( User $user, Customer $cust, int $privs ): CustomerToUser
+    {
         $c2u = new CustomerToUser;
         $c2u->customer_id       = $cust->id;
         $c2u->user_id           = $user->id;
-        $c2u->privs             = $input[ 'privs' ];
+        $c2u->privs             = $privs;
         $c2u->extra_attributes  = [ 'created_by' => [ 'type' => 'api', 'user_id' => Auth::id() ] ];
         $c2u->save();
 
-        return $user;
+        return $c2u;
     }
 
     /**

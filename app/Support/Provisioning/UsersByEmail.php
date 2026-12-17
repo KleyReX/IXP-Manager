@@ -99,10 +99,12 @@ final class UsersByEmail
      * @param  mixed   $mode   the request's `existing_email`
      * @param  string  $email
      * @param  string  $field  the name of `existing_email` in the request
+     * @param  string  $how    how the request links an existing user instead
      *
      * @return array{message:string,user_ids:array<int,int>}|null
      */
-    public static function refusal( mixed $mode, string $email, string $field = 'existing_email' ): ?array
+    public static function refusal( mixed $mode, string $email, string $field = 'existing_email',
+        string $how = 'POST member/{cust}/user/{u}' ): ?array
     {
         if( $mode !== self::REFUSE || !( $ids = self::ids( $email ) ) ) {
             return null;
@@ -111,8 +113,8 @@ final class UsersByEmail
         return [
             'message'  => 'A user with this email address exists already (' . ( count( $ids ) === 1 ? 'id ' : 'ids ' )
                 . implode( ', ', $ids ) . '). Nothing was created. To give that person access, link the existing '
-                . 'user to the ' . config( 'ixp_fe.lang.customer.one' ) . ' (POST member/{cust}/user/{u}) rather '
-                . "than creating a second account - or send {$field}=" . self::ALLOW . ' to create one all the same.',
+                . 'user to the ' . config( 'ixp_fe.lang.customer.one' ) . " ({$how}) rather than creating a second "
+                . "account - or send {$field}=" . self::ALLOW . ' to create one all the same.',
             'user_ids' => $ids,
         ];
     }

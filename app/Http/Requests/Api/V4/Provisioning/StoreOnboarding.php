@@ -43,6 +43,12 @@ use IXP\Support\Provisioning\Superusers;
  * is validated with the same rules as its dedicated endpoint, re-keyed under its prefix, so
  * there is still exactly one definition of what a valid member is.
  *
+ * The user section either creates a user, as POST member/{cust}/user does, or links an existing
+ * one to the member, as POST member/{cust}/user/{u} does: `user: {id, privs}`. It links when it
+ * has an `id` and no `username` - a section with a username creates a user, its `id` ignored as
+ * it always was - and is then validated with the rules of the link (StoreCustomerToUser), a
+ * field only a new user has being refused rather than ignored (see linkRules()).
+ *
  * @author     KleyReX
  * @category   IXP
  * @package    IXP\Http\Requests\Api\V4\Provisioning
@@ -59,6 +65,13 @@ class StoreOnboarding extends FormRequest
     private ?string $orderFingerprint = null;
 
     /**
+     * Whether the user section links an existing user - see linksUser().
+     *
+     * @var bool|null
+     */
+    private ?bool $linking = null;
+
+    /**
      * The fingerprint of the order, from the input as the caller sent it.
      *
      * Taken before prepareForValidation() changes the input, so that it is the fingerprint
@@ -69,6 +82,23 @@ class StoreOnboarding extends FormRequest
     public function orderFingerprint(): string
     {
         return $this->orderFingerprint ??= ProvisioningReference::fingerprint( (array)$this->input() );
+    }
+
+    /**
+     * Whether the user section links an existing user rather than creating one: it has an `id`
+     * and no `username`.
+     *
+     * Decided on the input as the caller sent it, and once - prepareForValidation() keeps the
+     * `id` of such a section and drops that of any other. A section with both is a new user, as
+     * it always was: `id` was ignored there before linking existed, so an order which created a
+     * user then creates one now.
+     *
+     * @return bool
+     */
+    public function linksUser(): bool
+    {
+        return $this->linking ??= is_array( $user = $this->input( 'user' ) )
+            && array_key_exists( 'id', $user ) && !array_key_exists( 'username', $user );
     }
 
     /**
@@ -126,7 +156,7 @@ class StoreOnboarding extends FormRequest
             'member' => StoreCustomer::create( '/', 'POST', (array)$this->input( 'member', [] ) ),
         ];
 
-        if( $this->has( 'user' ) ) {
+        if( $this->has( 'user' ) && !$this->linksUser() ) {
             $sections[ 'user' ] = StoreUser::create( '/', 'POST', (array)$this->input( 'user', [] ) );
         }
 
@@ -140,11 +170,52 @@ class StoreOnboarding extends FormRequest
             $out[ $name ] = $request->rules();
         }
 
+        if( $this->has( 'user' ) && $this->linksUser() ) {
+            $out[ 'user' ] = $this->linkRules();
+        }
+
         // custid is supplied by the member we are about to create, so it cannot be required
         // of the caller here:
         unset( $out[ 'user' ][ 'custid' ], $out[ 'connection' ][ 'custid' ] );
 
         return $out;
+    }
+
+    /**
+     * The rules of a user section which links an existing user: those of POST
+     * member/{cust}/user/{u} (StoreCustomerToUser - the web's link request with its declared
+     * override and delta), with the route's `user_id` as `id`, and without `customer_id`: the
+     * member is the one this order creates.
+     *
+     * Every other field of a new user is prohibited, so that a caller who meant to create a user
+     * and left out the username is told so, rather than answered with somebody else's account.
+     *
+     * @return array<string,mixed>
+     */
+    private function linkRules(): array
+    {
+        $link  = StoreCustomerToUser::create( '/', 'POST', (array)$this->input( 'user', [] ) )->rules();
+        $rules = [ 'id' => $link[ 'user_id' ] ] + array_diff_key( $link, array_flip( [ 'user_id', 'customer_id' ] ) );
+
+        foreach( array_keys( StoreUser::create( '/', 'POST', [] )->rules() ) as $field ) {
+            $rules[ $field ] ??= 'prohibited';
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Get custom messages for validator errors.
+     *
+     * @return array<string,string>
+     */
+    #[\Override]
+    public function messages(): array
+    {
+        return [
+            'user.*.prohibited' => 'The :attribute field is for a new user. A user section with an id and no username '
+                . 'links that existing user, and takes privs and send_welcome_email only.',
+        ];
     }
 
     /**
@@ -158,7 +229,9 @@ class StoreOnboarding extends FormRequest
      * $this->cust (Customer\Store: the unique shortname exemption and checkReseller) and
      * $this->id (User\Store: the unique username exemption), and a body value of that name wins
      * over a route parameter: 'member.cust' ended in a 500, 'user.id' exempted another user's
-     * username and ended on the database constraint.
+     * username and ended on the database constraint. The `id` of a user section which links an
+     * existing user is kept: that section is validated with the rules of the link, which have
+     * no such exemption.
      *
      * @return void
      */
@@ -176,10 +249,13 @@ class StoreOnboarding extends FormRequest
             }
         }
 
+        $this->linksUser();
+
         foreach( [ 'member', 'user', 'connection' ] as $section ) {
-            if( is_array( $data = $this->input( $section ) ) && ( array_key_exists( 'cust', $data ) || array_key_exists( 'id', $data ) ) ) {
-                unset( $data[ 'cust' ], $data[ 'id' ] );
-                $this->merge( [ $section => $data ] );
+            $shadowing = $section === 'user' && $this->linksUser() ? [ 'cust' ] : [ 'cust', 'id' ];
+
+            if( is_array( $data = $this->input( $section ) ) && array_intersect_key( $data, array_flip( $shadowing ) ) ) {
+                $this->merge( [ $section => array_diff_key( $data, array_flip( $shadowing ) ) ] );
             }
         }
 

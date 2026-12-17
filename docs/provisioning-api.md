@@ -833,7 +833,8 @@ its "check email" step:
 
 1. Look the address up: `GET /user?email=…`.
 2. Found: link that user to the member, `POST /member/{cust}/user/{u}` (see *Linking an existing
-   user*).
+   user*) — or, in an onboarding order, `"user": {"id": 314, "privs": 2}` in place of the new
+   user's details (see *Onboarding*).
 3. Not found: create the user with `"existing_email": "refuse"`. The server then refuses with
    `409`, and creates nothing, should an account with that address exist after all — the lookup
    was skipped, or a retry follows a request whose answer was lost:
@@ -846,7 +847,8 @@ its "check email" step:
 The address is matched as in the lookup, whatever its case. The check is not atomic: two requests
 at the same moment can still each create a user. Without `existing_email`, or with `allow`, the
 user is created whatever exists, as by the web form. An onboarding order takes the field as
-`user.existing_email`; refused, nothing of the order is created.
+`user.existing_email`; refused, nothing of the order is created, and the message says how the
+order links the existing user instead.
 
 The lookup:
 
@@ -1000,9 +1002,11 @@ The answer is `201` with the member's view of the user. The user is told by emai
 now act for the member — the web sends the same mail — and the link records the key owner as its
 creator (`created_by: {type: api, user_id}`). The user's default member stays what it was.
 `send_welcome_email: false` (default `true`) leaves the mail out. `welcome_email` says what became
-of it - `sent`, `failed` or `skipped` - as when a user is created. A mail which fails - the mail server is down, a legacy user has no address - leaves the link in
-place. No endpoint sends this mail again: `POST /user/{u}/welcome-email` sends the welcome email,
-with a link to set a password, which is a different mail.
+of it - `sent`, `failed` or `skipped` - as when a user is created. A mail which fails - the mail
+server is down, a legacy user has no address - leaves the link in place. No endpoint sends this
+mail again: `POST /user/{u}/welcome-email` sends the welcome email, with a link to set a password,
+which is a different mail. An onboarding order links a user to the member it creates by the same
+rules (see *Onboarding*).
 
 Validated with the web request's rules, with one narrowing: `privs` must be 1 to 3. The web accepts
 0 (PUBLIC) here, which creates a link that grants nothing. `3` (superuser) is only accepted on an
@@ -1861,10 +1865,30 @@ half-provisioned member. Here the whole order lands or none of it does.
 Sections are nested because `name` means something different for a member, a user and a virtual
 interface. `user` and `connection` are optional; sent as `null`, they count as left out. Each
 section is validated with the rules of its own endpoint, and, as there, a `cust` or `id` key in a
-section is ignored. `user.existing_email: refuse` refuses the whole order with `409` when the
+section is ignored - except the `id` of a user section which links an existing user, below.
+`user.existing_email: refuse` refuses the whole order with `409` when the
 address has an account already (see *Finding a user before creating one*); a replay is answered
 before that check. `user.send_welcome_email: false` leaves the welcome email out; a user created
 with `user.enabled: false` is not sent it either.
+
+**Linking an existing user.** Instead of creating a user, the order can give one who exists
+access to the member it creates, as `POST /member/{cust}/user/{u}` does — in the same
+transaction:
+
+```json
+{ "member": { "...": "as POST /member" }, "user": { "id": 314, "privs": 2 } }
+```
+
+A user section links when it has an `id` and no `username`; with a `username` it creates a user,
+its `id` ignored as before. It takes the rules of the link: `privs` 1 to 3 (`3` only on an internal
+member, and only where the API manages superusers), `send_welcome_email`, and nothing only a new
+user has — `name`, `email`, `authorisedMobile`, `enabled` or `existing_email` is a `422`, as is a
+user who does not exist or was deleted while the order was processed. A user who holds superuser
+privileges is not linked unless the API manages superusers: `409` with `"reason": "superuser"`,
+and nothing is created. The link records the key owner as its creator, and the user's default
+member stays what it was. The user is sent the mail of the link — they can now act for the member,
+no password link — unless `user.send_welcome_email` is `false`, and `welcome_email` says what
+became of it. `user` in the answer, and in a replay, is the user linked.
 
 
 **`reference` makes retries safe.** It is the caller's own order identifier, any non-empty
@@ -1880,7 +1904,7 @@ which times out and retries with the same reference gets the original result bac
 ```
 
 with status `200` rather than `201`. `user` and `connection` are present when the first call
-created them and they still exist — a caller which timed out never saw the first response, and
+created them (or linked the user) and they still exist — a caller which timed out never saw the first response, and
 the replay is the quickest way to learn those ids (`GET /member/{cust}/user` and
 `GET /member/{cust}/connection` list them too). References recorded by earlier versions carry
 the member only. Without a reference, a retry creates a second member.
@@ -1997,7 +2021,8 @@ in the link requests and the onboarding order. `PATCH /user/{u}` extends the web
 adds `all_members`. The web request for linking a user
 (`User\CustomerToUser\Store`) is `final`, so the API delegates to it rather than extending it:
 its rules are evaluated against the API request, with `privs` declared as an override and
-`send_welcome_email` as its delta. The web
+`send_welcome_email` as its delta. An onboarding order which links a user takes the same rules,
+with `user.id` for the route's user. The web
 validates privilege changes inline in the controller, so the API reproduces those checks and
 `UserRulesParityTest` sends the same values to the web route and to the API and compares what each
 refuses. The same test compares the rules of the edit, delete and link requests with the web's,
@@ -2192,7 +2217,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 38 paths with 59 operations, 79 schemas, every field derived from the controllers,
+build step. 38 paths with 59 operations, 81 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
@@ -2211,5 +2236,6 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
   rules of a connection; the last physical interface or the
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
-  last member link, or a link which exists already; billing managed by a reseller; a welcome email
+  last member link, or a link which exists already; a superuser linked by an onboarding order
+  while the API does not manage superusers; billing managed by a reseller; a welcome email
   to a disabled user or one without an address; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; and anything which would lock the API key out.
