@@ -23,8 +23,12 @@ declare(strict_types=1);
 
 namespace IXP\Providers;
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Events\MigrationsEnded;
+use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 use IXP\Http\Middleware\Provisioning\ForceJsonResponse;
@@ -35,7 +39,10 @@ use IXP\Http\Middleware\Provisioning\RestrictSourceAddress;
 use IXP\Http\Middleware\Provisioning\ThrottleByKeyOwner;
 use IXP\Http\Middleware\Provisioning\UseApplicationUrl;
 use IXP\Models\User;
-use IXP\Support\Provisioning\ColumnCharsets;
+use IXP\Support\Provisioning\{
+    ColumnCharsets,
+    UnsupportedCharacters
+};
 
 /**
  * ProvisioningRouteServiceProvider
@@ -82,8 +89,11 @@ use IXP\Support\Provisioning\ColumnCharsets;
  * config/app.php, its settings in config/ixp_api.php and switching it on for the test suite
  * in phpunit.xml are the only changes it needs in pre-existing files.
  *
- It also registers the character sets of the columns (ColumnCharsets), held for a request and
- * forgotten after a migration.
+ * It also registers what the API needs outside its routes: the character sets of the columns
+ * (ColumnCharsets), held for a request and forgotten after a migration, and the safety net for
+ * text the database refuses (UnsupportedCharacters) - a render and a report callback of the
+ * exception handler which act on provisioning routes only, so that App\Exceptions\Handler stays
+ * as it is.
  *
  * Note that $namespace is deliberately left null: it would otherwise be applied globally
  * by setRootControllerNamespace(). The controller namespace is scoped to the route group
@@ -132,7 +142,8 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
     ];
 
     /**
-     * Register the routes and the character sets of the columns.
+     * Register the routes, the character sets of the columns and the safety net for text the
+     * database refuses.
      *
      * @return void
      */
@@ -144,6 +155,15 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
         $this->app->scoped( ColumnCharsets::class );
 
         $this->app->make( 'events' )->listen( MigrationsEnded::class, fn() => $this->app->make( ColumnCharsets::class )->forget() );
+
+        $this->callAfterResolving( ExceptionHandler::class, function( ExceptionHandler $handler ): void {
+            if( !$handler instanceof Handler ) {
+                return;
+            }
+
+            $handler->renderable( fn( QueryException $e, Request $r ) => UnsupportedCharacters::render( $e, $r ) );
+            $handler->reportable( fn( QueryException $e ) => UnsupportedCharacters::report( $e ) );
+        } );
     }
 
     /**

@@ -24,6 +24,7 @@ namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Facades\{
     DB,
+    Log,
     Mail
 };
 
@@ -48,13 +49,15 @@ use Tests\TestCase;
  * for it, and the API answered 201. Which columns are affected depends on the database: the
  * v5 schema's `utf8` is utf8mb3 on MySQL - the CI - and utf8mb4 on a MariaDB with an empty
  * `old_mode`, a developer's machine; company_billing_detail and company_registration_detail are
- * latin1 on both. So the tests come in two kinds:
+ * latin1 on both. So the tests come in three kinds:
  *
  *   - with the character sets given to the check (ColumnCharsets), for what the check answers;
  *   - with the latin1 tables and columns converted for the test (ProbesTextStorage), for what
- *     the database and the check do together - the same on both.
+ *     the database and the check do together - the same on both;
+ *   - with what the database is found to do (probeText()), for the safety net, which MariaDB
+ *     never needs.
  *
- * @see UnsupportedCharactersTest  the messages without the API
+ * @see UnsupportedCharactersTest  the messages and the safety net without the API
  * @see StorableTextTest           which characters a character set holds
  *
  * @author     KleyReX
@@ -385,5 +388,76 @@ class UnstorableTextTest extends TestCase
         $this->assertSame( $sent[ 'note' ], CustomerNote::findOrFail( $id )->note );
 
         $this->api()->patchJson( self::BASE . "/note/{$id}", [ 'note' => '🛰 landed' ] )->assertOk()->assertJsonPath( 'note.note', '🛰 landed' );
+    }
+
+    // ------------------------------------------------------------------- the safety net
+
+    /**
+     * Text the check lets through - the character set is not known to it, or the field not
+     * declared - and the database refuses, as MySQL 8 does: 422 by the safety net, naming the
+     * fields with such characters, and nothing written. MariaDB refuses nothing and stores `?`,
+     * which only the check prevents.
+     */
+    public function testTheSafetyNetAnswersWhatTheDatabaseRefuses(): void
+    {
+        $cust = $this->createMember( 'unstornet' );
+
+        // the check sees a column which can store anything
+        $this->charsets( [ 'company_billing_detail.notes' => 'utf8mb4' ] );
+
+        $probe  = $this->probeText( 'company_billing_detail', 'notes', $cust->company_billing_details_id, 'Paid 🚀' );
+        $before = $this->details( $cust );
+
+        $response = $this->api()->patchJson( self::BASE . "/member/{$cust->id}/billing-registration", [ 'billingNotes' => 'Paid 🚀' ] );
+
+        if( $probe === self::REFUSED ) {
+            $response->assertStatus( 422 )->assertExactJson( [
+                'message' => 'The database of this installation cannot store characters sent in billingNotes. Nothing was changed.',
+                'reason'  => 'unsupported_characters',
+                'errors'  => [ 'billingNotes' => [ 'The billingNotes contains characters the database could not store.' ] ],
+            ] );
+
+            $this->assertEquals( $before, $this->details( $cust ) );
+        } else {
+            $this->assertSame( self::REPLACED, $probe );
+
+            $response->assertOk();
+            $this->assertSame( 'Paid ?', $this->details( $cust )[ 1 ][ 'notes' ] );
+        }
+    }
+
+    /**
+     * The same, end to end on either database: the statement is refused as MySQL 8 refuses it.
+     * The transaction is rolled back, nobody is notified, and the log has a line without the
+     * statement and its values.
+     */
+    public function testTheSafetyNetRollsBackAndLogsNoValues(): void
+    {
+        Mail::fake();
+        Log::spy();
+
+        CustomerNote::creating( fn() => throw UnsupportedCharactersTest::refusal() );
+
+        $before = $this->state();
+
+        $this->postNote( [ 'title' => 'Emoji 🚀', 'note' => 'secret text of the note' ] )
+            ->assertStatus( 422 )
+            ->assertExactJson( [
+                'message' => 'The database of this installation cannot store characters sent in title. Nothing was changed.',
+                'reason'  => 'unsupported_characters',
+                'errors'  => [ 'title' => [ 'The title contains characters the database could not store.' ] ],
+            ] );
+
+        // where no field of the request explains it, it stays a 500 - logged the same way
+        $this->postNote( [ 'title' => 'Plain', 'note' => 'secret text of the note' ] )->assertStatus( 500 );
+
+        $this->assertEquals( $before, $this->state() );
+        Mail::assertNothingSent();
+
+        // two lines, and not the handler's own report besides, which would have the statement and its values
+        Log::shouldHaveReceived( 'error' )->twice();
+        Log::shouldHaveReceived( 'error' )->twice()->withArgs( fn( string $message ): bool =>
+            str_starts_with( $message, 'Provisioning API: api-v4-provisioning@note-store - the database refused characters' )
+            && !str_contains( $message, 'secret' ) && !str_contains( $message, 'insert' ) );
     }
 }

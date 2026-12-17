@@ -25,8 +25,13 @@ namespace IXP\Support\Provisioning;
 use Throwable;
 
 use Illuminate\Database\QueryException;
-use Illuminate\Http\JsonResponse;
+use Illuminate\Http\{
+    JsonResponse,
+    Request
+};
+use Illuminate\Routing\Route;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The refusal of text which the database cannot store: `422` with `reason:
@@ -39,11 +44,23 @@ use Illuminate\Support\Arr;
  * strict mode stores `?` instead, silently: the API answered `201` for something it had not
  * stored.
  *
- Each text field of a write request is checked before validation (inErrors(), called by
- * RefusesUnstorableText) against the character sets of the columns it is written to
- * (ColumnCharsets). Every such field is named, with the characters and the columns, nothing has
- * been looked up, locked or written, and MySQL and MariaDB answer alike. matches() tells a
- * refusal of the database for such text from other errors.
+ * Two lines of defence:
+ *
+ *   1. **Before validation** (inErrors(), called by RefusesUnstorableText): each text field of
+ *      a write request is checked against the character sets of the columns it is written to
+ *      (ColumnCharsets). Every such field is named, with the characters and the columns,
+ *      nothing has been looked up, locked or written, and MySQL and MariaDB answer alike.
+ *   2. **A safety net** (render() and report(), registered by
+ *      ProvisioningRouteServiceProvider), for a path the first one does not know of: a
+ *      QueryException which matches() on a provisioning route is answered with the same 422,
+ *      naming the fields of the request which hold characters outside the Basic Multilingual
+ *      Plane, or else outside latin1 - the database does not say which column it was. Every
+ *      write of this API runs in a transaction, which has been rolled back by then. A refusal
+ *      no field of the request explains stays a `500`. Either way it is logged without the
+ *      statement and its values: Laravel's own report would write them all to the log - a BGP
+ *      MD5 secret of a VLAN interface, a user's password hash, names and addresses.
+ *
+ * MariaDB raises nothing outside strict mode, so only the first line keeps it from storing `?`.
  *
  * @author     KleyReX
  * @category   IXP
@@ -166,6 +183,103 @@ final class UnsupportedCharacters
         }
 
         return $code !== 1366 || str_contains( (string)( $e->errorInfo[ 2 ] ?? $e->getMessage() ), 'Incorrect string value' );
+    }
+
+    /**
+     * The safety net's answer to a refusal on a provisioning route - the 422, naming the
+     * fields which hold such characters - or null to leave the exception to the handler: on
+     * any other route, for any other exception, and where no field of the request explains it.
+     *
+     * @param  QueryException  $e
+     * @param  Request         $r
+     *
+     * @return JsonResponse|null
+     */
+    public static function render( QueryException $e, Request $r ): ?JsonResponse
+    {
+        if( !self::matches( $e ) || self::route( $r ) === null || !( $fields = self::suspects( $r->all() ) ) ) {
+            return null;
+        }
+
+        $errors = [];
+
+        foreach( $fields as $field ) {
+            $errors[ $field ] = "The {$field} contains characters the database could not store.";
+        }
+
+        return self::response( $errors, 'Nothing was changed.' );
+    }
+
+    /**
+     * The safety net's report of a refusal on a provisioning route: a line in the log with
+     * the route and the fields, without the statement and its values; false, so that the
+     * handler does not log them as well. Null for anything else, which the handler reports
+     * as before.
+     *
+     * @param  QueryException  $e
+     *
+     * @return false|null
+     */
+    public static function report( QueryException $e ): ?bool
+    {
+        /** @var mixed $r  outside a request - a queued job - there is none */
+        $r = app()->bound( 'request' ) ? app( 'request' ) : null;
+
+        if( !self::matches( $e ) || !$r instanceof Request || ( $route = self::route( $r ) ) === null ) {
+            return null;
+        }
+
+        $fields = self::suspects( $r->all() );
+
+        Log::error( "Provisioning API: {$route} - the database refused characters it cannot store, which the "
+            . 'check before validation let through (' . get_class( $e ) . ', SQLSTATE ' . $e->getCode() . ', error '
+            . (int)( $e->errorInfo[ 1 ] ?? 0 ) . '). Fields with such characters: '
+            . ( $fields ? implode( ', ', $fields ) : 'none - the text came from elsewhere' )
+            . '. The statement and its values are not logged.' );
+
+        return false;
+    }
+
+    /**
+     * The name of the provisioning route a request is for, or null for any other request.
+     *
+     * @param  Request  $r
+     *
+     * @return string|null
+     */
+    private static function route( Request $r ): ?string
+    {
+        $route = $r->route();
+        $name  = $route instanceof Route ? (string)$route->getName() : '';
+
+        return str_starts_with( $name, 'api-v4-provisioning@' ) ? $name : null;
+    }
+
+    /**
+     * The fields of a request, in dot notation, with text a utf8mb3 column cannot store - not
+     * UTF-8, or characters outside the Basic Multilingual Plane - or, failing those, with
+     * characters outside latin1.
+     *
+     * Names which are not plain field names are left out: they end up in the log.
+     *
+     * @param  array<array-key,mixed>  $input
+     *
+     * @return array<int,string>
+     */
+    private static function suspects( array $input ): array
+    {
+        $texts = array_filter( Arr::dot( $input ), fn( mixed $value, int|string $field ): bool =>
+            is_string( $value ) && preg_match( '/^[A-Za-z0-9_.\-]{1,100}$/', (string)$field ) === 1, ARRAY_FILTER_USE_BOTH );
+
+        foreach( [ 'utf8mb3', 'latin1' ] as $charset ) {
+            $fields = array_keys( array_filter( $texts, fn( string $value ): bool => (bool)StorableText::refused( $value, $charset ) ) );
+
+            if( $fields ) {
+                return array_map( 'strval', $fields );
+            }
+        }
+
+        return [];
     }
 
     /**

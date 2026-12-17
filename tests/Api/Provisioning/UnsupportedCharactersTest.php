@@ -25,6 +25,9 @@ namespace Tests\Api\Provisioning;
 use Exception, PDOException, ReflectionProperty, RuntimeException;
 
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Log;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -37,7 +40,8 @@ use Tests\TestCase;
 
 /**
  * UnsupportedCharacters without a request through the API: which database errors it takes for
- * text a column cannot store, and the messages of the check before validation.
+ * text a column cannot store, the messages of the check before validation, and the safety net's
+ * answer and log line for a refusal the check let through.
  *
  * The errors are built as PDO reports them: MySQL 8 refuses a parameter with 3988 and SQLSTATE
  * HY000, whatever the sql_mode; 1366 comes from a value converted when it is stored, in strict
@@ -70,6 +74,25 @@ class UnsupportedCharactersTest extends TestCase
 
         return new QueryException( 'mysql', 'insert into `vlaninterface` (`ipv4hostname`, `ipv4bgpmd5secret`) values (?, ?)',
             [ "🚀.example.net", 'md5-secret-of-the-session' ], $pdo );
+    }
+
+    /**
+     * A request to a route of the given name.
+     *
+     * @param  string                $name
+     * @param  array<string,mixed>   $input
+     *
+     * @return Request
+     */
+    private static function request( string $name, array $input ): Request
+    {
+        $r     = Request::create( '/admin/api/v4/provisioning/connection/1/vlan-interface', 'POST', $input );
+        $route = ( new Route( [ 'POST' ], 'admin/api/v4/provisioning/connection/{vi}/vlan-interface', [] ) )->name( $name );
+
+        $route->bind( $r );
+        $r->setRouteResolver( fn() => $route );
+
+        return $r;
     }
 
     // ---------------------------------------------------------------------- which errors
@@ -157,5 +180,83 @@ class UnsupportedCharactersTest extends TestCase
             'reason'  => 'unsupported_characters',
             'errors'  => [ 'title' => [ 'The title ...' ], 'note' => [ 'The note ...' ] ],
         ], $response->getData( true ) );
+    }
+
+    // ------------------------------------------------------------------- the safety net
+
+    /**
+     * The safety net names the fields with characters outside the Basic Multilingual Plane -
+     * the database does not say which column refused.
+     */
+    public function testTheSafetyNetNamesTheFieldsWithCharactersOutsideTheBmp(): void
+    {
+        $r = self::request( 'api-v4-provisioning@vlan-interface-store', [
+            'ipv4hostname' => "🚀.example.net", 'ipv4bgpmd5secret' => 'secret', 'description' => 'Łódź',
+            'nested' => [ 'name' => "𠮷野家" ], "bad\nkey" => "🚀",
+        ] );
+
+        $response = UnsupportedCharacters::render( self::refusal(), $r );
+
+        $this->assertNotNull( $response );
+        $this->assertSame( 422, $response->getStatusCode() );
+        $this->assertSame( [
+            'message' => 'The database of this installation cannot store characters sent in ipv4hostname, nested.name. Nothing was changed.',
+            'reason'  => 'unsupported_characters',
+            'errors'  => [
+                'ipv4hostname' => [ 'The ipv4hostname contains characters the database could not store.' ],
+                'nested.name'  => [ 'The nested.name contains characters the database could not store.' ],
+            ],
+        ], $response->getData( true ) );
+    }
+
+    /**
+     * Without such characters, it names those outside latin1: a latin1 column refuses "Ł".
+     */
+    public function testTheSafetyNetFallsBackToLatin1(): void
+    {
+        $response = UnsupportedCharacters::render( self::refusal(), self::request( 'api-v4-provisioning@member-store',
+            [ 'name' => 'Łódź IX', 'shortname' => 'lodz', 'nocphone' => '+48 42 123' ] ) );
+
+        $this->assertNotNull( $response );
+        $this->assertSame( [ 'name' ], array_keys( $response->getData( true )[ 'errors' ] ) );
+    }
+
+    /**
+     * Not on another route, not for another error, and not where no field explains it.
+     */
+    public function testTheSafetyNetLeavesAnythingElseAlone(): void
+    {
+        $emoji = [ 'description' => "🚀" ];
+
+        $this->assertNull( UnsupportedCharacters::render( self::refusal(), self::request( 'customer@store', $emoji ) ) );
+        $this->assertNull( UnsupportedCharacters::render( self::refusal( '23000', 1062, 'Duplicate entry' ),
+            self::request( 'api-v4-provisioning@vlan-interface-store', $emoji ) ) );
+        $this->assertNull( UnsupportedCharacters::render( self::refusal(),
+            self::request( 'api-v4-provisioning@vlan-interface-store', [ 'description' => 'plain', 'mtu' => 1500 ] ) ) );
+    }
+
+    /**
+     * The report is a line without the statement and its values - a BGP MD5 secret here - and
+     * stops the handler's own report, which would log them all.
+     */
+    public function testTheSafetyNetLogsNeitherTheStatementNorItsValues(): void
+    {
+        Log::spy();
+
+        $this->app->instance( 'request', self::request( 'api-v4-provisioning@vlan-interface-store',
+            [ 'ipv4hostname' => "🚀.example.net", 'ipv4bgpmd5secret' => 'md5-secret-of-the-session' ] ) );
+
+        $this->assertFalse( UnsupportedCharacters::report( self::refusal() ) );
+
+        Log::shouldHaveReceived( 'error' )->once()->withArgs( fn( string $message ): bool =>
+            $message === 'Provisioning API: api-v4-provisioning@vlan-interface-store - the database refused characters it '
+                . 'cannot store, which the check before validation let through (Illuminate\Database\QueryException, SQLSTATE '
+                . 'HY000, error 3988). Fields with such characters: ipv4hostname. The statement and its values are not logged.' );
+
+        $this->app->instance( 'request', self::request( 'customer@store', [] ) );
+        $this->assertNull( UnsupportedCharacters::report( self::refusal() ), 'another route is left to the handler' );
+
+        $this->app->instance( 'request', self::request( 'api-v4-provisioning@vlan-interface-store', [] ) );
+        $this->assertNull( UnsupportedCharacters::report( self::refusal( '23000', 1062, 'Duplicate entry' ) ), 'another error as well' );
     }
 }
