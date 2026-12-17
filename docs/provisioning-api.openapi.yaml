@@ -2449,8 +2449,8 @@ paths:
         into the application log and removed, as the web does, because `log.user_id` has a
         foreign key without `ON DELETE`.
 
-        The web also deletes app password login records itself, by the wrong column
-        (`UserController.php:480`), which can hit another password's record. Not reproduced.
+        The web also deletes app password login records itself, by the wrong column, which can
+        hit another password's record. Not reproduced.
 
         To end one member's access only, use `DELETE /member/{cust}/user/{u}`. Because the two
         are easily confused and a delete cannot be undone, a user with links to more than one
