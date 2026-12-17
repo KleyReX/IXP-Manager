@@ -6154,7 +6154,7 @@ paths:
                       name: 'F1/F2 (Fibre, duplex port: 1)'
                       number: 1
                       patch_panel: 4
-                      patch_panel_name: FR5-MMR-01
+                      patch_panel_name: FRA1-MMR-01
                       state: 8
                       custid: null
                   - switchport: 413
@@ -6863,13 +6863,13 @@ paths:
               example:
                 facilities:
                   - id: 2
-                    name: Equinix FR5
-                    shortname: fr5
-                    tag: FR5
-                    address: Kleyerstrasse 90, 60326 Frankfurt
+                    name: Example Data Centre FRA1
+                    shortname: fra1
+                    tag: FRA1
+                    address: Example Street 1, 60000 Frankfurt
                     city: Frankfurt
                     country: DE
-                    pdb_facility_id: 58
+                    pdb_facility_id: null
                     nocphone: '+49 69 1234567'
                     nocfax: null
                     nocemail: noc@example.net
@@ -6955,9 +6955,9 @@ paths:
               example:
                 racks:
                   - id: 3
-                    name: FR5-R0815
+                    name: FRA1-R0815
                     facility: 2
-                    colocation: 'FR5:0101:0815'
+                    colocation: 'FRA1:0101:0815'
                     height: 47
                     type: 19 inch
                     u_counts_from: 2
@@ -12212,11 +12212,11 @@ components:
           format: date-time
       examples:
         - id: 4
-          name: FR5-MMR-01
+          name: FRA1-MMR-01
           active: true
           rack: 3
           facility: 2
-          colo_reference: 'FR5:MMR:0101'
+          colo_reference: 'FRA1:MMR:0101'
           cable_type: 2
           connector_type: 3
           colo_pp_type: 1
@@ -12386,7 +12386,7 @@ components:
           name: 'F1/F2 (Fibre, duplex port: 1)'
           number: 1
           patch_panel: 4
-          patch_panel_name: FR5-MMR-01
+          patch_panel_name: FRA1-MMR-01
           state: 3
           custid: 97
           available_for_use: false

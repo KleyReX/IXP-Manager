@@ -2288,7 +2288,7 @@ GET /port/free?infrastructure=1&limit=50
       "switch": 7, "switch_name": "swi1-fra", "infrastructure": 1,
       "patch_panel_port": { "id": 12, "circuit_reference": "PPP-00012",
         "name": "F1/F2 (Fibre, duplex port: 1)", "number": 1, "patch_panel": 4,
-        "patch_panel_name": "FR5-MMR-01", "state": 8, "custid": null } },
+        "patch_panel_name": "FRA1-MMR-01", "state": 8, "custid": null } },
     { "switchport": 413, "name": "xe-0/0/10", "type": 0,
       "switch": 7, "switch_name": "swi1-fra", "infrastructure": 1,
       "patch_panel_port": null }
@@ -2659,7 +2659,7 @@ know is a `422`, as on `GET /member`, and so is a filter naming something which 
 
 ```json
 { "id": 12, "circuit_reference": "PPP-00012", "name": "F1/F2 (Fibre, duplex port: 1)", "number": 1,
-  "patch_panel": 4, "patch_panel_name": "FR5-MMR-01", "state": 3, "custid": 97,
+  "patch_panel": 4, "patch_panel_name": "FRA1-MMR-01", "state": 3, "custid": 97,
   "available_for_use": false, "patch_panel_active": true, "rack": 3, "facility": 2,
   "cable_type": 2, "connector_type": 3, "switchport": 412, "switchport_name": "xe-0/0/9",
   "switch": 7, "switch_name": "swi1-fra", "duplex_slaves": [ 13 ], "internal_use": false,
