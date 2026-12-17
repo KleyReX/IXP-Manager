@@ -2845,10 +2845,14 @@ as the configuration generator calls it) whether it has the VLAN interface.
 configuration loaded - `routers.last_updated`, which its update script sets through
 `POST /api/v4/router/updated/{handle}`, as `last_update_started` through
 `POST /api/v4/router/get-update-lock/{handle}` - with `changed_at`: the last change of the VLAN
-interface, its connection's ports or the member (their `updated_at`), or the member's join date.
-A route server whose update script does not report has never updated as far as IXP Manager
-knows: `unknown`. Whether the BGP session is up is not checked - that needs the route server's
-looking glass, which the web UI asks.
+interface or its connection's ports (their `updated_at`), the member's creation or its join date
+(from 00:00), whichever is latest. A change of the member's own record is not among them: IXP
+Manager saves the records of members listed in PeeringDB or MANRS every day
+(`ixp-manager:update-in-peeringdb`, `ixp-manager:update-in-manrs`), which changes nothing in the
+route server configuration - so a member set back from suspended to normal, say, is reported
+deployed before its route servers have next updated. A route server whose update script does not
+report has never updated as far as IXP Manager knows: `unknown`. Whether the BGP session is up
+is not checked - that needs the route server's looking glass, which the web UI asks.
 
 **Current, has left, left.** `member.current` reports three answers to "is the member still
 here?", and they differ:

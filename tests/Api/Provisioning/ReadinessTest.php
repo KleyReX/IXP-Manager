@@ -935,7 +935,7 @@ class ReadinessTest extends TestCase
 
         DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'rsclient' => true, 'irrdbfilter' => false, 'updated_at' => now()->subMinutes( 10 ) ] );
         DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vli->virtualinterfaceid )->update( [ 'updated_at' => now()->subMinutes( 10 ) ] );
-        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'updated_at' => now()->subMinutes( 10 ) ] );
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'created_at' => now()->subMinutes( 10 ), 'updated_at' => now()->subMinutes( 10 ) ] );
 
         // never reported an update
         $check = $this->checkOf( $this->readiness( $c ), $key );
@@ -965,21 +965,31 @@ class ReadinessTest extends TestCase
         $this->routeServersUpdated( now()->subMinutes( 5 ), [ 'pause_updates' => true ] );
         $this->assertSame( 'pass', $this->checkOf( $this->readiness( $c ), $key )[ 'status' ] );
 
-        // a later change of a port or of the member
-        foreach( [
-            fn() => DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vli->virtualinterfaceid )->update( [ 'updated_at' => now() ] ),
-            fn() => DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'updated_at' => now() ] ),
-        ] as $change ) {
-            $this->routeServersUpdated( now()->subMinutes( 5 ) );
-            $change();
+        // a save of the member is no change of the configuration - as ixp-manager:update-in-peeringdb
+        // and update-in-manrs save every member they find listed, every day
+        $this->routeServersUpdated( now()->subMinutes( 5 ) );
 
-            $check = $this->checkOf( $this->readiness( $c ), $key );
-            $this->assertSame( 'pending', $check[ 'status' ] );
-            $this->assertEqualsWithDelta( now()->getTimestamp(), strtotime( $check[ 'data' ][ 'changed_at' ] ), 5 );
-        }
+        $member = Customer::findOrFail( $c->id );
+        $member->in_peeringdb = true;
+        $member->save();
+
+        $this->assertGreaterThan( now()->subMinute(), Customer::findOrFail( $c->id )->updated_at );
+
+        $r     = $this->readiness( $c );
+        $check = $this->checkOf( $r, $key );
+        $this->assertSame( 'pass', $check[ 'status' ] );
+        $this->assertEqualsWithDelta( now()->subMinutes( 10 )->getTimestamp(), strtotime( $check[ 'data' ][ 'changed_at' ] ), 5 );
+        $this->assertSame( 'pass', $this->checkOf( $r, "route_server.deployed:vlan_interface={$vli->id}:ipv6:router=6" )[ 'status' ] );
+
+        // a later change of a port is
+        DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vli->virtualinterfaceid )->update( [ 'updated_at' => now() ] );
+
+        $check = $this->checkOf( $this->readiness( $c ), $key );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertEqualsWithDelta( now()->getTimestamp(), strtotime( $check[ 'data' ][ 'changed_at' ] ), 5 );
 
         // a member which joins today, set up before, is in the configuration from today on
-        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'datejoin' => now()->format( 'Y-m-d' ), 'updated_at' => now()->subDays( 2 ) ] );
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'datejoin' => now()->format( 'Y-m-d' ), 'created_at' => now()->subDays( 2 ), 'updated_at' => now()->subDays( 2 ) ] );
         DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'updated_at' => now()->subDays( 2 ) ] );
         DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vli->virtualinterfaceid )->update( [ 'updated_at' => now()->subDays( 2 ) ] );
         $this->routeServersUpdated( now()->subDay() );

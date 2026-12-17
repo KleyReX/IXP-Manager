@@ -798,9 +798,13 @@ final class ReadinessInspector
     }
 
     /**
-     * Whether a route server has updated its configuration since the VLAN interface, its ports
-     * or the member last changed, or since the member joined: `routers.last_updated`, which the
+     * Whether a route server has updated its configuration since the VLAN interface or its ports
+     * last changed, or since the member was created or joined: `routers.last_updated`, which the
      * route server's update script reports through the API once a new configuration is loaded.
+     *
+     * The member's own `updated_at` does not count: ixp-manager:update-in-peeringdb and
+     * update-in-manrs save every member they find listed every day, which changes nothing in
+     * the configuration - it would make the check pending every day.
      *
      * @param  Customer          $c
      * @param  VirtualInterface  $vi
@@ -817,7 +821,7 @@ final class ReadinessInspector
         }
 
         $since = $vi->physicalInterfaces->map( fn( PhysicalInterface $pi ) => $pi->updated_at )
-            ->push( $vli->updated_at, $c->updated_at, $c->datejoin ? Carbon::parse( $c->datejoin )->startOfDay() : null )
+            ->push( $vli->updated_at, $c->created_at, $c->datejoin ? Carbon::parse( $c->datejoin )->startOfDay() : null )
             ->filter()
             ->max();
 
