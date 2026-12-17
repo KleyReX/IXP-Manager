@@ -53,6 +53,7 @@ use IXP\Models\{
 
 use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
+use IXP\Support\Provisioning\ReferenceConflict;
 
 /**
  * Provisioning API - Onboarding Controller
@@ -69,7 +70,8 @@ use IXP\Support\Provisioning\IpAllocator;
  * side of an order indivisible.
  *
  * Idempotency: a caller which passes `reference` and then retries after a timeout gets the
- * original result back rather than a duplicate member.
+ * original result back rather than a duplicate member - provided it repeats the same order
+ * with a key of the same user. Another order or another user under a known reference is a 409.
  *
  * @author     KleyReX
  * @category   APIv4
@@ -91,8 +93,8 @@ class OnboardingController extends Common
         // Any non-empty string is a reference - "0" included, which PHP would read as false:
         $reference = is_string( $input = $r->input( 'reference' ) ) && $input !== '' ? $input : null;
 
-        if( $reference !== null && ( $replay = ProvisioningReference::replay( $reference ) ) ) {
-            return response()->json( $replay );
+        if( $repeat = $this->answerRepeat( $r, $reference ) ) {
+            return $repeat;
         }
 
         try {
@@ -108,8 +110,8 @@ class OnboardingController extends Common
             //
             // Telling the second case "use a new reference" would be actively harmful: the
             // caller would burn an order number and retry onto the same occupied port.
-            if( $reference !== null && ( $replay = ProvisioningReference::replay( $reference ) ) ) {
-                return response()->json( $replay );
+            if( $repeat = $this->answerRepeat( $r, $reference ) ) {
+                return $repeat;
             }
 
             if( $reference !== null && str_contains( $e->getMessage(), 'provisioning_references' ) ) {
@@ -148,6 +150,33 @@ class OnboardingController extends Common
     }
 
     /**
+     * The answer to a repeat of an earlier order, if this request is one.
+     *
+     * Its result when it repeats the same order with a key of the same user; a 409 when its
+     * reference was recorded by another order or another user; null when the reference is
+     * unknown, or its member no longer exists.
+     *
+     * @param  StoreOnboarding  $r
+     * @param  string|null      $reference
+     *
+     * @return JsonResponse|null
+     */
+    private function answerRepeat( StoreOnboarding $r, ?string $reference ): ?JsonResponse
+    {
+        if( $reference === null ) {
+            return null;
+        }
+
+        try {
+            $replay = ProvisioningReference::replay( $reference, (int)Auth::id(), $r->orderFingerprint() );
+        } catch( ReferenceConflict $e ) {
+            return response()->json( [ 'message' => $e->getMessage() ], 409 );
+        }
+
+        return $replay ? response()->json( $replay ) : null;
+    }
+
+    /**
      * Do the work. Runs inside the caller's transaction.
      *
      * @param  StoreOnboarding  $r
@@ -176,10 +205,11 @@ class OnboardingController extends Common
             foreach( [ Customer::class => $cust, User::class => $user, VirtualInterface::class => $vi ] as $type => $model ) {
                 if( $model ) {
                     ProvisioningReference::create( [
-                        'reference'  => $reference,
-                        'model_type' => $type,
-                        'model_id'   => $model->id,
-                        'created_by' => Auth::id(),
+                        'reference'    => $reference,
+                        'model_type'   => $type,
+                        'model_id'     => $model->id,
+                        'request_hash' => $r->orderFingerprint(),
+                        'created_by'   => Auth::id(),
                     ] );
                 }
             }

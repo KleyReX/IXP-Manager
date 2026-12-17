@@ -111,9 +111,10 @@ info:
       unattended caller that turns a typo into a stray address record nothing will clean up.
     - **`reference` makes onboarding retries safe.** Passing the caller's own order identifier
       makes `POST /onboarding` idempotent: the first call returns `201` with `created: true`,
-      any repeat of the same reference returns `200` with `created: false` and what the first
-      call produced — the member, and the user and connection where it created them. Without a
-      reference a retry creates a second member.
+      any repeat of the same order under the same reference, with a key of the same user,
+      returns `200` with `created: false` and what the first call produced — the member, and the
+      user and connection where it created them. A different order or another user's key under
+      a known reference is a `409`. Without a reference a retry creates a second member.
     - **No address reservation endpoint.** An address held by nothing but a promise leaks when
       the caller then fails. Allocation happens inside the connection transaction, where it
       either sticks or is rolled back with everything else.
@@ -5214,13 +5215,19 @@ paths:
           is the quickest way to learn those ids (`GET /member/{cust}/user` and
           `GET /member/{cust}/connection` list them too). References recorded by earlier
           versions of this API carry the member only.
-        - The payload of a repeat is **not** compared with the original: a reference always
-          answers with what its first call created, whatever the repeat asks for.
+        - A repeat has to be one: the same order, sent with a key of the same user. The body
+          without `reference` is compared with the first call's; the order of keys, a number
+          sent as a string, a boolean sent as `1` or `0` and a key sent as `null` or left out
+          make no difference, anything else does. A known reference with a different order or
+          from another user's key is **`409`** and creates nothing — an ordering system which
+          reuses an order number is not told that another order's member is its own.
+          References recorded before this comparison are compared by user only.
 
         The check runs twice. `ShortCircuitKnownReference` middleware answers before validation
         even runs, because by the time a caller retries, the `shortname` it asks for exists and
         validation would otherwise reject the retry with "that name is taken" — technically true
-        and useless in practice. The controller keeps its own check for the window between two
+        and useless in practice. A different order under a known reference is refused there
+        too, so that the answer does not depend on what the two orders have in common. The controller keeps its own check for the window between two
         simultaneous retries, where both pass the middleware before either commits.
 
         **Without a reference, a retry creates a second member.**
@@ -5281,9 +5288,9 @@ paths:
       responses:
         '200':
           description: |
-            This reference has been seen before. Nothing was created; what the original call
-            produced is returned — the member always, `user` and `connection` when the original
-            call created them and they still exist.
+            This order has been seen before under this reference, from the same user. Nothing was
+            created; what the original call produced is returned — the member always, `user` and
+            `connection` when the original call created them and they still exist.
           content:
             application/json:
               schema:
@@ -5337,8 +5344,9 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           description: |
-            A unique index was violated and the reference could not be resolved to an existing
-            member. **Nothing was created** — the whole transaction was rolled back.
+            **Nothing was created.** Either the reference is known and belongs to a different
+            order or to another user's key, or a unique index was violated and the reference
+            could not be resolved to an existing member — the whole transaction was rolled back.
 
             Which index was hit matters, and the two cases need opposite responses. Telling a
             caller whose switch port was taken to "use a new reference" would be actively
@@ -5348,6 +5356,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               examples:
+                referenceOtherOrder:
+                  summary: the reference was recorded for a different order
+                  value:
+                    message: >-
+                      This reference was recorded for a different order. Nothing was created.
+                      Repeat the original order unchanged to learn its result, or use a new
+                      reference for a new order.
+                referenceOtherUser:
+                  summary: the reference was recorded with another user's key
+                  value:
+                    message: >-
+                      This reference was recorded by another user's API key. Nothing was
+                      created. Use a new reference.
                 referenceReused:
                   summary: the reference is taken but its member was deleted afterwards
                   value:
@@ -8535,7 +8556,9 @@ components:
           maxLength: 191
           description: |
             The caller's own order identifier. Supplying it makes the request idempotent: a
-            repeat returns `200` with the original member instead of creating a second one.
+            repeat of the same order, with a key of the same user, returns `200` with the
+            original member instead of creating a second one; a different order or another
+            user's key under a known reference is a `409`.
             Omitting it means a retry after a timeout creates a duplicate member.
 
             Apart from surrounding whitespace, which is trimmed, references are compared

@@ -28,6 +28,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 use IXP\Models\Customer;
 use IXP\Models\PhysicalInterface;
+use IXP\Models\ProvisioningReference;
 use IXP\Models\User;
 
 /**
@@ -48,6 +49,26 @@ use IXP\Models\User;
  */
 class StoreOnboarding extends FormRequest
 {
+    /**
+     * ProvisioningReference::fingerprint() of the order as the caller sent it.
+     *
+     * @var string|null
+     */
+    private ?string $orderFingerprint = null;
+
+    /**
+     * The fingerprint of the order, from the input as the caller sent it.
+     *
+     * Taken before prepareForValidation() changes the input, so that it is the fingerprint
+     * ShortCircuitKnownReference took of the same request, and the one a repeat will have.
+     *
+     * @return string
+     */
+    public function orderFingerprint(): string
+    {
+        return $this->orderFingerprint ??= ProvisioningReference::fingerprint( (array)$this->input() );
+    }
+
     /**
      * Determine if the user is authorized to make this request.
      *
@@ -126,7 +147,8 @@ class StoreOnboarding extends FormRequest
 
     /**
      * Strip keys which would shadow a route model, and apply the defaults the connection
-     * section would get at its own endpoint.
+     * section would get at its own endpoint - after taking the fingerprint of the order as the
+     * caller sent it.
      *
      * The section rules come from StoreCustomer, StoreUser and StoreConnection instances built
      * by create(), whose own prepareForValidation() never runs - so the key stripping those
@@ -141,6 +163,8 @@ class StoreOnboarding extends FormRequest
     #[\Override]
     protected function prepareForValidation(): void
     {
+        $this->orderFingerprint();
+
         foreach( [ 'member', 'user', 'connection' ] as $section ) {
             if( is_array( $data = $this->input( $section ) ) && ( array_key_exists( 'cust', $data ) || array_key_exists( 'id', $data ) ) ) {
                 unset( $data[ 'cust' ], $data[ 'id' ] );

@@ -25,6 +25,8 @@ namespace IXP\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
+use IXP\Support\Provisioning\ReferenceConflict;
+
 /**
  * Links an external system's reference to what it created here.
  *
@@ -32,6 +34,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property string      $reference
  * @property string      $model_type
  * @property int         $model_id
+ * @property string|null $request_hash
  * @property int|null    $created_by
  *
  * @author     KleyReX
@@ -58,8 +61,23 @@ class ProvisioningReference extends Model
         'reference',
         'model_type',
         'model_id',
+        'request_hash',
         'created_by',
     ];
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string,string>
+     */
+    #[\Override]
+    protected function casts(): array
+    {
+        return [
+            'model_id'   => 'integer',
+            'created_by' => 'integer',
+        ];
+    }
 
     /**
      * The thing this reference produced.
@@ -72,28 +90,66 @@ class ProvisioningReference extends Model
     }
 
     /**
-     * The customer a previous call with this reference produced, if any.
+     * The fingerprint of an onboarding request: a hash of its input without the reference.
      *
-     * @param  string|null  $reference
+     * The reference says that a request is a repeat; the fingerprint says whether it repeats the
+     * same order. It is taken from the input as the caller sent it, before validation changes
+     * anything, and normalised so that what a client's serialiser may vary does not count: the
+     * order of the keys of an object, a number sent as a string or the other way round, a boolean
+     * sent as 1 or 0, and a key sent as null or left out. Any other difference is a different
+     * order.
      *
-     * @return Customer|null
+     * @param  array  $input
+     *
+     * @return string
      */
-    public static function customerFor( ?string $reference ): ?Customer
+    public static function fingerprint( array $input ): string
     {
-        if( $reference === null || $reference === '' ) {
-            return null;
+        unset( $input[ 'reference' ] );
+
+        return hash( 'sha256', serialize( self::normalise( $input ) ) );
+    }
+
+    /**
+     * @param  mixed  $value
+     *
+     * @return mixed
+     */
+    private static function normalise( mixed $value ): mixed
+    {
+        if( is_array( $value ) ) {
+            $out = [];
+
+            foreach( $value as $key => $item ) {
+                if( ( $item = self::normalise( $item ) ) !== null ) {
+                    $out[ $key ] = $item;
+                }
+            }
+
+            if( array_is_list( $value ) ) {
+                return array_values( $out );
+            }
+
+            ksort( $out, SORT_STRING );
+
+            return $out;
         }
 
-        $ref = self::where( 'reference', $reference )
-            ->where( 'model_type', Customer::class )
-            ->first();
-
-        return $ref ? Customer::find( $ref->model_id ) : null;
+        return match( true ) {
+            is_bool( $value )                      => $value ? '1' : '0',
+            is_int( $value ) || is_float( $value ) => (string)$value,
+            default                                => $value,
+        };
     }
 
     /**
      * The answer to a repeated onboarding request: what the first call with this reference
      * created, as far as it still exists.
+     *
+     * A repeat is answered only if it is one: the same order, from the same user. A reference
+     * which another order or another user recorded is refused rather than replayed - the caller
+     * would take that order's member for its own. A reference recorded before fingerprints were
+     * kept is compared by user only.
      *
      * The member is always there - without it there is nothing to replay and null is returned.
      * `user` and `connection` are present when the first call created them and they still
@@ -102,13 +158,35 @@ class ProvisioningReference extends Model
      *
      * References recorded before user and connection were recorded carry the member only.
      *
-     * @param  string|null  $reference
+     * @param  string    $reference
+     * @param  int|null  $owner        the id of the user whose key makes the request
+     * @param  string    $fingerprint  fingerprint() of the request's input
      *
      * @return array|null
+     *
+     * @throws ReferenceConflict
      */
-    public static function replay( ?string $reference ): ?array
+    public static function replay( string $reference, ?int $owner, string $fingerprint ): ?array
     {
-        if( !( $cust = self::customerFor( $reference ) ) ) {
+        $ref = self::where( 'reference', $reference )
+            ->where( 'model_type', Customer::class )
+            ->first();
+
+        if( !$ref ) {
+            return null;
+        }
+
+        if( $ref->created_by !== null && $ref->created_by !== $owner ) {
+            throw new ReferenceConflict( 'This reference was recorded by another user\'s API key. Nothing was created. '
+                . 'Use a new reference.' );
+        }
+
+        if( $ref->request_hash !== null && !hash_equals( $ref->request_hash, $fingerprint ) ) {
+            throw new ReferenceConflict( 'This reference was recorded for a different order. Nothing was created. '
+                . 'Repeat the original order unchanged to learn its result, or use a new reference for a new order.' );
+        }
+
+        if( !( $cust = Customer::find( $ref->model_id ) ) ) {
             return null;
         }
 

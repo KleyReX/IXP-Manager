@@ -22,11 +22,13 @@ namespace IXP\Http\Middleware\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Closure;
+use Auth, Closure;
 
 use Illuminate\Http\Request;
 
 use IXP\Models\ProvisioningReference;
+
+use IXP\Support\Provisioning\ReferenceConflict;
 
 /**
  * Middleware: ShortCircuitKnownReference
@@ -41,6 +43,10 @@ use IXP\Models\ProvisioningReference;
  *
  * The controller keeps its own check as well. This one closes the common case; that one closes
  * the window between two simultaneous retries, where both pass here before either commits.
+ *
+ * Only a repeat is answered: the same order, from the same user. A reference which another
+ * order or another user recorded is answered with a 409 here already, before validation, so that
+ * the answer does not depend on what the two orders happen to have in common.
  *
  * @author     KleyReX
  * @category   IXP
@@ -66,7 +72,15 @@ class ShortCircuitKnownReference
             return $next( $r );
         }
 
-        if( !( $replay = ProvisioningReference::replay( $reference ) ) ) {
+        try {
+            $replay = ProvisioningReference::replay(
+                $reference, (int)Auth::id(), ProvisioningReference::fingerprint( (array)$r->input() )
+            );
+        } catch( ReferenceConflict $e ) {
+            return response()->json( [ 'message' => $e->getMessage() ], 409 );
+        }
+
+        if( !$replay ) {
             return $next( $r );
         }
 

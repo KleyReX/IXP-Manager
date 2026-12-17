@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
 use IXP\Events\User\UserCreated as UserCreatedEvent;
+use IXP\Http\Middleware\Provisioning\ShortCircuitKnownReference;
 use IXP\Models\Customer;
 use IXP\Models\IPv4Address;
 use IXP\Models\SwitchPort;
@@ -228,6 +229,129 @@ class OnboardingTest extends TestCase
             ->assertJsonPath( 'member.id', $id );
 
         $this->assertSame( 1, Customer::where( 'shortname', self::PREFIX . 'c' )->count() );
+    }
+
+    /**
+     * A repeat is recognised whatever the caller's serialiser varies: the order of the keys,
+     * numbers as strings, booleans as 1 and 0, a null value for a key left out.
+     */
+    public function testARepeatIsRecognisedWhateverTheSerialisation(): void
+    {
+        $order = $this->order( 'n' );
+
+        $first = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order );
+        $first->assertStatus( 201 );
+
+        $repeat = $this->reshape( $order );
+        $repeat[ 'member' ][ 'peeringmacro' ] = null;
+
+        $this->assertNotSame( json_encode( $order ), json_encode( $repeat ) );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $repeat )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'member.id', $first->json( 'member.id' ) )
+            ->assertJsonPath( 'user.id', $first->json( 'user.id' ) )
+            ->assertJsonPath( 'connection.id', $first->json( 'connection.id' ) );
+    }
+
+    /**
+     * A known reference sent with a different order is refused, not answered with the member of
+     * the order which recorded it.
+     *
+     * Regression test: the payload of a repeat was not compared, so an ordering system which
+     * reused an order number - after a counter reset, from a test system - was told another
+     * order's member was its own, and nothing was created. Refused by the middleware and, for
+     * the window between two simultaneous requests, by the controller.
+     */
+    public function testAKnownReferenceWithADifferentOrderIsRefused(): void
+    {
+        $order = $this->order( 'o' );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
+
+        $other = $this->order( 'otwo', [ 'reference' => $order[ 'reference' ] ] );
+        unset( $other[ 'user' ], $other[ 'connection' ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $other )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
+
+        $this->withoutMiddleware( ShortCircuitKnownReference::class );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $other )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'otwo' )->first() );
+    }
+
+    /**
+     * A known reference is answered only for the user whose key recorded it.
+     */
+    public function testAKnownReferenceOfAnotherUserIsRefused(): void
+    {
+        $order = $this->order( 'p' );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
+
+        DB::table( 'provisioning_references' )->where( 'reference', $order[ 'reference' ] )
+            ->update( [ 'created_by' => $this->getCustAdminUser()->id ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'another user' ) );
+    }
+
+    /**
+     * A reference recorded before fingerprints were kept is still answered - compared by user
+     * only, as there is nothing to compare the order with.
+     */
+    public function testAReferenceWithoutFingerprintIsStillReplayed(): void
+    {
+        $order = $this->order( 'q' );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $first = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order );
+        $first->assertStatus( 201 );
+
+        $this->assertNotNull( DB::table( 'provisioning_references' )->where( 'reference', $order[ 'reference' ] )->value( 'request_hash' ) );
+
+        DB::table( 'provisioning_references' )->where( 'reference', $order[ 'reference' ] )
+            ->update( [ 'request_hash' => null ] );
+
+        $order[ 'member' ][ 'name' ] = 'Onboarding Test q, renamed';
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'member.id', $first->json( 'member.id' ) );
+    }
+
+    /**
+     * The same order as another serialiser might send it: keys in reverse order, integers as
+     * strings, booleans as 1 and 0.
+     *
+     * @param  array  $data
+     *
+     * @return array
+     */
+    private function reshape( array $data ): array
+    {
+        $out = [];
+
+        foreach( array_reverse( $data, true ) as $key => $value ) {
+            $out[ $key ] = match( true ) {
+                is_array( $value ) => $this->reshape( $value ),
+                is_bool( $value )  => $value ? 1 : 0,
+                is_int( $value )   => (string)$value,
+                default            => $value,
+            };
+        }
+
+        return $out;
     }
 
     /**

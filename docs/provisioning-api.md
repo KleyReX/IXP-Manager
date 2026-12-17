@@ -1611,8 +1611,15 @@ with status `200` rather than `201`. `user` and `connection` are present when th
 created them and they still exist — a caller which timed out never saw the first response, and
 the replay is the quickest way to learn those ids (`GET /member/{cust}/user` and
 `GET /member/{cust}/connection` list them too). References recorded by earlier versions carry
-the member only. The payload of a repeat is not compared with the original. Without a reference,
-a retry creates a second member.
+the member only. Without a reference, a retry creates a second member.
+
+A reference answers only a repeat: the same order, sent with a key of the same user. The body
+without `reference` is compared with the first call's; the order of keys, a number sent as a
+string, a boolean sent as `1` or `0` and a key sent as `null` or left out make no difference,
+anything else does. A known reference with a different order, or from another user's key, is
+refused with `409` and nothing is created — an ordering system which reuses an order number is
+not told that another order's member is its own. References recorded before this comparison
+are compared by user only.
 
 This endpoint does not orchestrate anything beyond the database. Rolling configuration out to
 switches, regenerating route server configuration and updating reverse DNS remain the caller's
@@ -1852,7 +1859,7 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   contact group link written by the web UI at the same moment; a username or a member link taken
   in the meantime.
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
-  since been deleted; a connection of a core bundle (`DELETE` and `PATCH /connection/{vi}`, adding
+  since been deleted, or which another order or another user's key recorded; a connection of a core bundle (`DELETE` and `PATCH /connection/{vi}`, adding
   a port or a VLAN interface); the LAG rules of a connection; the last physical interface or the
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
   last member link, or a link which exists already; billing managed by a reseller; a welcome email
