@@ -73,6 +73,10 @@ class StoreConnection extends StoreVirtualInterfaceWizard
             'lag_framing'   => 'boolean',
             'fastlacp'      => 'boolean',
             'busyhost'      => 'boolean',
+
+            // not a column: create the connection whatever the member's type and state
+            // (ConnectionController::memberStateRejection())
+            'ignore_member_state' => 'boolean',
         ];
     }
 

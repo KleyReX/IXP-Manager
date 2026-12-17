@@ -103,6 +103,8 @@ class ConnectionController extends Common
      * Differences from the web wizard, all deliberate:
      *
      *   - `ipv4address`/`ipv6address` may be "auto".
+     *   - A member which is an associate, has left or is suspended gets no connection unless
+     *     `ignore_member_state` is sent - 409 (memberStateRejection()).
      *   - The switch port must be one GET port/free offers (switchPortRejection()), on the
      *     infrastructure of the VLAN (infrastructureRejection()) - 422 otherwise.
      *   - What the web would show the operator without refusing - IRRDB filtering on a route
@@ -126,6 +128,10 @@ class ConnectionController extends Common
      */
     public function store( StoreConnection $r, Customer $cust ): JsonResponse
     {
+        if( !$r->boolean( 'ignore_member_state' ) && ( $error = self::memberStateRejection( $cust ) ) ) {
+            return response()->json( [ 'message' => $error ], 409 );
+        }
+
         $vlan = Vlan::findOrFail( $r->input( 'vlanid' ) );
 
         // Reject a switch port which is taken, is not a member port, or sits on another
@@ -472,6 +478,46 @@ class ConnectionController extends Common
         }
 
         return OrderablePorts::rejection( $sp );
+    }
+
+    /**
+     * Refuse a connection for a member whose connection would be half provisioned.
+     *
+     * The switch configuration carries every connected port, whoever it belongs to; the route
+     * server configuration and the other exports for peers leave out a member which is an
+     * associate, has left or is suspended (Customer::SQL_CUST_TRAFFICING, _CURRENT and _ACTIVE).
+     * A connection for one is configured on the switch and has no route server sessions, and
+     * nobody is told. The web offers associates no connection at all, and an operator picks the
+     * member from a list; an ordering system has a member id, which may be stale.
+     *
+     * A member whose joining date lies ahead is not refused: connecting a member before it
+     * joins is ordinary. Whoever does mean to connect one of the others - a port for a member
+     * about to be readmitted, say - sends `ignore_member_state`.
+     *
+     * Static for the onboarding endpoint.
+     *
+     * @param  Customer  $cust
+     *
+     * @return string|null  an error message, or null when the member can have a connection
+     */
+    public static function memberStateRejection( Customer $cust ): ?string
+    {
+        $left = $cust->dateleave === null ? null : substr( (string)$cust->dateleave, 0, 10 );
+
+        $state = match( true ) {
+            (int)$cust->type === Customer::TYPE_ASSOCIATE   => 'is an associate member',
+            $left !== null && $left < now()->toDateString() => "left on {$left}",
+            (int)$cust->status === Customer::STATUS_SUSPENDED => 'is suspended',
+            default                                          => null,
+        };
+
+        if( $state === null ) {
+            return null;
+        }
+
+        return "Member {$cust->name} {$state}. Its port would be configured on the switch, but the route server "
+            . 'configuration leaves out associates and members which have left or are suspended. Nothing was created. '
+            . 'Send "ignore_member_state": true to create the connection all the same.';
     }
 
     /**

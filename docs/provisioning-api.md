@@ -1113,6 +1113,12 @@ and the switch vendor's bundle name if it has no `name` - the LAG bookkeeping of
 (`IXP_FE_CHANNELGROUP_START` / `IXP_FE_CHANNELGROUP_END`) has no channel group left on the
 switch, that is a `409` and nothing is created.
 
+A member which is an associate, has left (`dateleave` before today) or is suspended gets no
+connection: `409`, unless `"ignore_member_state": true` is sent - for the connection of an
+onboarding too. Its port would be configured on the switch, while the route server
+configuration leaves such a member out; nobody would be told. The web offers associates no
+connection at all. A member whose joining date lies ahead is not refused.
+
 The switch port is checked before anything is written: it must exist, belong to `switch` and be
 one `GET /port/free` offers - no physical interface, the port and its switch active, an
 orderable type - and its switch must belong to the VLAN's infrastructure, otherwise `422`. An
@@ -1931,7 +1937,8 @@ the fields the wizard has no form control for: `name`, `description`, `mtu`, `la
 `fastlacp` and `busyhost`. `name`, `description` and `mtu` take the rules of the web's virtual
 interface form - an MTU from 1 to 64000 - which `PATCH /connection/{vi}` validates the whole
 record against; a connection created with an MTU outside them could not be changed by any later
-`PATCH`.
+`PATCH`. `ignore_member_state` is in the delta too; it is not a column, but the caller's
+permission to connect a member which is an associate, has left or is suspended.
 
 (`rate_limit` and `autoneg` were in that delta until this branch was rebased from v7.3.1 onto
 `main`, where upstream had added them to the wizard request itself. RulesParityTest failed on

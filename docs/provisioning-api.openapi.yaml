@@ -2783,6 +2783,10 @@ paths:
           group; none left in the configured range is a `409`.
         - `status` defaults to *connected* (`1`) and `duplex` to `full`, so a caller does not
           have to restate what is true of every member port.
+        - A member which is an associate, has left (`dateleave` before today) or is suspended
+          gets no connection: `409`, unless `ignore_member_state` is sent. Its port would be
+          configured on the switch, while the route server configuration leaves such a member
+          out. The web offers associates no connection at all. A joining date ahead is fine.
 
         The switch port is checked **before anything is written**. It is rejected with `422`
         when it does not exist, belongs to a different switch than `switch` names, or is not one
@@ -2921,12 +2925,22 @@ paths:
             `422` naming the resource that is now taken.
 
             Also a `409`: a LAG (`lag_framing`) for which no channel group is left in the
-            configured range on the switch.
+            configured range on the switch, and a member which is an associate, has left or is
+            suspended, unless `ignore_member_state` is sent.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               examples:
+                memberState:
+                  summary: the member is an associate, has left or is suspended
+                  value:
+                    message: >-
+                      Member Example Associate is an associate member. Its port would be
+                      configured on the switch, but the route server configuration leaves out
+                      associates and members which have left or are suspended. Nothing was
+                      created. Send "ignore_member_state": true to create the connection all the
+                      same.
                 raced:
                   summary: another order took the port or an address first
                   value:
@@ -5781,7 +5795,9 @@ paths:
             (`ExistingEmailConflict`).
 
             Also a `409`, with nothing created: a LAG connection (`connection.lag_framing`) for
-            which no channel group is left in the configured range on its switch.
+            which no channel group is left in the configured range on its switch, and a
+            connection for a member which is an associate, has left or is suspended, unless
+            `connection.ignore_member_state` is sent.
           content:
             application/json:
               schema:
@@ -5802,6 +5818,15 @@ paths:
                     message: >-
                       This reference was recorded by another user's API key. Nothing was
                       created. Use a new reference.
+                memberState:
+                  summary: the member is an associate, has left or is suspended
+                  value:
+                    message: >-
+                      Member Example Associate is an associate member. Its port would be
+                      configured on the switch, but the route server configuration leaves out
+                      associates and members which have left or are suspended. Nothing was
+                      created. Send "ignore_member_state": true to create the connection all the
+                      same.
                 referenceReused:
                   summary: the reference is taken but its member was deleted afterwards
                   value:
@@ -7871,7 +7896,8 @@ components:
         Validated by `StoreConnection`, which is `IXP\Http\Requests\StoreVirtualInterfaceWizard`
         plus a delta of `name`, `description`, `mtu`, `lag_framing`, `fastlacp` and `busyhost` —
         all fillable columns an unattended caller has no other way to set; `name`, `description`
-        and `mtu` with the rules of the web's virtual interface form, as `PATCH` has them — with
+        and `mtu` with the rules of the web's virtual interface form, as `PATCH` has them — and
+        `ignore_member_state`, which is not stored, with
         `ipv4address` / `ipv6address` replaced so that they also accept `"auto"`, and
         `ipv4hostname` / `ipv6hostname` replaced by the wizard's rule with `bail` in front.
 
@@ -7944,6 +7970,12 @@ components:
           type: boolean
         busyhost:
           type: boolean
+        ignore_member_state:
+          type: boolean
+          default: false
+          description: |
+            Not stored. Create the connection even though the member is an associate, has left
+            or is suspended - refused with `409` otherwise.
         mcastenabled:
           type: boolean
         rsclient:

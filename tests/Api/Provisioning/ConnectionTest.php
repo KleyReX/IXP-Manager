@@ -695,4 +695,87 @@ class ConnectionTest extends TestCase
 
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'onbinfra' )->first() );
     }
+
+    /**
+     * An associate, a member which has left and a suspended member get no connection unless the
+     * caller says so: the port would be configured on the switch, while the route server
+     * configuration leaves such a member out.
+     */
+    public function testAMemberWhichCannotPeerGetsNoConnectionUnlessAskedFor(): void
+    {
+        $states = [
+            'associate' => [ [ 'type' => Customer::TYPE_ASSOCIATE ], 'is an associate member' ],
+            'left'      => [ [ 'dateleave' => now()->subDay()->toDateString() ], 'left on ' . now()->subDay()->toDateString() ],
+            'suspended' => [ [ 'status' => Customer::STATUS_SUSPENDED ], 'is suspended' ],
+        ];
+
+        foreach( $states as $suffix => [ $state, $why ] ) {
+            $cust = $this->createMember( self::PREFIX . $suffix );
+            DB::table( 'cust' )->where( 'id', $cust->id )->update( $state );
+
+            $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+                $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort() )
+            )
+                ->assertStatus( 409 )
+                ->assertJsonPath( 'message', "Member {$cust->name} {$why}. Its port would be configured on the switch, but "
+                    . 'the route server configuration leaves out associates and members which have left or are suspended. '
+                    . 'Nothing was created. Send "ignore_member_state": true to create the connection all the same.' );
+
+            $this->assertSame( 0, VirtualInterface::where( 'custid', $cust->id )->count(), $suffix );
+
+            $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+                $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort(), [ 'ignore_member_state' => true ] )
+            )->assertStatus( 201 );
+        }
+    }
+
+    /**
+     * Not refused: a member leaving today, which is still current, and one which joins later -
+     * connecting a member before it joins is ordinary.
+     */
+    public function testAMemberLeavingTodayOrJoiningLaterGetsAConnection(): void
+    {
+        foreach( [ 'today' => [ 'dateleave' => now()->toDateString() ], 'later' => [ 'datejoin' => now()->addMonth()->toDateString() ] ] as $suffix => $state ) {
+            $cust = $this->createMember( self::PREFIX . $suffix );
+            DB::table( 'cust' )->where( 'id', $cust->id )->update( $state );
+
+            $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+                $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort() )
+            )->assertStatus( 201 );
+        }
+    }
+
+    /**
+     * An onboarding with a connection for an associate: 409, and nothing of the order exists.
+     * Without a connection, or with `ignore_member_state`, the associate is onboarded.
+     */
+    public function testAnOnboardedAssociateGetsNoConnectionUnlessAskedFor(): void
+    {
+        $order = fn( string $shortname, ?array $connection ) => array_filter( [
+            'member'     => [
+                'name'              => "Connection Test {$shortname}",
+                'shortname'         => $shortname,
+                'abbreviatedName'   => $shortname,
+                'type'              => Customer::TYPE_ASSOCIATE,
+                'status'            => Customer::STATUS_NORMAL,
+                'datejoin'          => '2026-01-01',
+            ],
+            'connection' => $connection,
+        ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding',
+            $order( self::PREFIX . 'onbassoc', $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort() ) )
+        )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'is an associate member' ) );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'onbassoc' )->first() );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order( self::PREFIX . 'onbassoc', null ) )
+            ->assertStatus( 201 );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding',
+            $order( self::PREFIX . 'onbassoc2', $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort(), [ 'ignore_member_state' => true ] ) )
+        )->assertStatus( 201 );
+    }
 }

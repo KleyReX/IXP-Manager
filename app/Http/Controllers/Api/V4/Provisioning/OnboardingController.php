@@ -365,6 +365,11 @@ class OnboardingController extends Common
      */
     private function createConnection( array $input, Customer $cust ): VirtualInterface
     {
+        // the member just created, as POST member/{cust}/connection would find it
+        if( empty( $input[ 'ignore_member_state' ] ) && ( $error = ConnectionController::memberStateRejection( $cust ) ) ) {
+            throw new ConnectionConflict( $error );
+        }
+
         $vlan = Vlan::findOrFail( $input[ 'vlanid' ] );
 
         // Same gate as ConnectionController, so both entry points accept exactly the same
