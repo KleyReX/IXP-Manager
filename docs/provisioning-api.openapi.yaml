@@ -2499,8 +2499,9 @@ paths:
         records the key owner as its creator (`created_by: {type: api, user_id}`); the user's
         default member stays what it was.
 
-        **Mails the user**: the `UserAddedToCustomer` event tells them they can now act for this
-        member, as the web does. Fired only once the link exists; `welcome_email` in the answer
+        **Mails the user**, unless `send_welcome_email` is `false`: the `UserAddedToCustomer`
+        event tells them they can now act for this member, as the web does. Fired only once the
+        link exists; `welcome_email` in the answer
         says what became of the mail. A mail which fails - the mail server is down, the user has
         no address - is logged and leaves the link in place. No endpoint sends this mail again:
         `POST /user/{u}/welcome-email` sends the welcome email with a password link instead.
@@ -7835,6 +7836,14 @@ components:
             `1` CUSTUSER, `2` CUSTADMIN, `3` SUPERUSER - the last only on an internal member
             (`type: 3`), and only where the API manages superusers. The web also accepts `0`;
             this API does not.
+        send_welcome_email:
+          type: boolean
+          default: true
+          description: |
+            Whether to tell the user by email that they can now act for the member (the web
+            always does). `false` leaves the mail out, and the answer says
+            `welcome_email: skipped`. `null`, an empty string and the word "false" are refused
+            with `422`.
 
     MemberLinkUpdate:
       type: object

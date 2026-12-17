@@ -981,8 +981,8 @@ member.
 The answer is `201` with the member's view of the user. The user is told by email that they can
 now act for the member — the web sends the same mail — and the link records the key owner as its
 creator (`created_by: {type: api, user_id}`). The user's default member stays what it was.
-`welcome_email` says what became of the mail, `sent` or `failed`, as when a user is created. A
-mail which fails - the mail server is down, a legacy user has no address - leaves the link in
+`send_welcome_email: false` (default `true`) leaves the mail out. `welcome_email` says what became
+of it - `sent`, `failed` or `skipped` - as when a user is created. A mail which fails - the mail server is down, a legacy user has no address - leaves the link in
 place. No endpoint sends this mail again: `POST /user/{u}/welcome-email` sends the welcome email,
 with a link to set a password, which is a different mail.
 
@@ -1978,7 +1978,8 @@ in the link requests and the onboarding order. `PATCH /user/{u}` extends the web
 (`User\Update`) and adds `enabled` as well. `DELETE /user/{u}` extends the web delete request and
 adds `all_members`. The web request for linking a user
 (`User\CustomerToUser\Store`) is `final`, so the API delegates to it rather than extending it:
-its rules are evaluated against the API request, with `privs` declared as an override. The web
+its rules are evaluated against the API request, with `privs` declared as an override and
+`send_welcome_email` as its delta. The web
 validates privilege changes inline in the controller, so the API reproduces those checks and
 `UserRulesParityTest` sends the same values to the web route and to the API and compares what each
 refuses. The same test compares the rules of the edit, delete and link requests with the web's,

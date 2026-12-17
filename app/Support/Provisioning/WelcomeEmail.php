@@ -115,15 +115,20 @@ final class WelcomeEmail
 
     /**
      * Tell a user who has just been linked to a member that they can now act for it, as the web
-     * does by firing UserAddedToCustomer ("Updated Access Details" - no password link). Call it
-     * once the link has been committed.
+     * does by firing UserAddedToCustomer ("Updated Access Details" - no password link), unless
+     * the caller asked for no mail. Call it once the link has been committed.
      *
      * @param  CustomerToUser  $c2u
+     * @param  bool            $wanted  the request's `send_welcome_email`
      *
      * @return string  one of the constants of this class
      */
-    public static function toLinkedUser( CustomerToUser $c2u ): string
+    public static function toLinkedUser( CustomerToUser $c2u, bool $wanted ): string
     {
+        if( !$wanted ) {
+            return self::SKIPPED;
+        }
+
         return SideEffect::event( "telling user {$c2u->user->username} (id {$c2u->user_id}) of the link to "
             . "{$c2u->customer->name} (id {$c2u->customer_id})", new UserAddedToCustomerEvent( $c2u ) ) ? self::SENT : self::FAILED;
     }

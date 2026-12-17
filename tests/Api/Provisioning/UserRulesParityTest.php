@@ -193,7 +193,7 @@ class UserRulesParityTest extends TestCase
 
     /**
      * Linking a user must be validated with the web request's rules, once the declared override
-     * is set aside.
+     * and delta are set aside.
      */
     public function testLinkRulesMatchWebForm(): void
     {
@@ -209,9 +209,22 @@ class UserRulesParityTest extends TestCase
 
         $this->assertEquals(
             array_diff_key( $web, $overridden ),
-            array_diff_key( $api, $overridden ),
+            array_diff_key( $api, $overridden, StoreCustomerToUser::delta() ),
             'Link validation rules have diverged from the web form.'
         );
+    }
+
+    public function testLinkDeltaAddsOnly(): void
+    {
+        $this->actingAs( $this->getSuperUser() );
+
+        $this->assertEmpty(
+            array_intersect_key( StoreCustomerToUser::delta(), WebStoreLink::create( '/', 'POST', [] )->rules() ),
+            'The link delta shadows a rule which already exists upstream.'
+        );
+
+        $this->assertSame( StoreUser::delta()[ 'send_welcome_email' ], StoreCustomerToUser::delta()[ 'send_welcome_email' ],
+            'Creating and linking a user must take `send_welcome_email` alike.' );
     }
 
     /**

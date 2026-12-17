@@ -503,7 +503,8 @@ class PortalUserController extends Controller
      * tells the user by email that they can now act for this member. Fired only once the link
      * exists, so a refused request mails nobody, and through WelcomeEmail: a mail which fails is
      * logged and reported as `welcome_email: failed` in the 201, since the link exists all the
-     * same - a 500 would have the caller retry into a 409.
+     * same - a 500 would have the caller retry into a 409. `send_welcome_email: false` leaves the
+     * mail out, as at POST member/{cust}/user.
      *
      * The link records the key owner as its creator (`created_by: {type: api, user_id}`), as
      * MemberController::storeUser() does. The web records the linked user there instead
@@ -542,7 +543,7 @@ class PortalUserController extends Controller
         Log::notice( "Provisioning API: linked user {$u->username} (id {$u->id}) to {$cust->name} with privilege "
             . "{$c2u->privs} as " . Auth::user()->username );
 
-        $welcome = WelcomeEmail::toLinkedUser( $c2u );
+        $welcome = WelcomeEmail::toLinkedUser( $c2u, $r->boolean( 'send_welcome_email', true ) );
 
         return response()->json( [
             'user'          => UserPresenter::forMember( $u, $c2u->refresh() ),

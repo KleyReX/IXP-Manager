@@ -33,7 +33,10 @@ use IXP\Models\{
     User
 };
 
-use IXP\Support\Provisioning\Superusers;
+use IXP\Support\Provisioning\{
+    Superusers,
+    WelcomeEmail
+};
 
 /**
  * Provisioning API - StoreCustomerToUser request (link an existing user to a member)
@@ -44,6 +47,10 @@ use IXP\Support\Provisioning\Superusers;
  * evaluated against this request's input, so a rule changed upstream still applies here
  * without anyone restating it. UserRulesParityTest compares the two exactly as RulesParityTest
  * does for the inheriting requests.
+ *
+ * One rule is added, and declared in delta() so the parity test can tell it from drift:
+ * `send_welcome_email`, default true, whether the user is mailed about the link - as at POST
+ * member/{cust}/user (WelcomeEmail).
  *
  * One rule is replaced rather than inherited, and declared in overrides() so the parity test
  * can tell it from drift: `privs`. The web rule accepts User::$PRIVILEGES_ALL, which includes
@@ -93,6 +100,18 @@ class StoreCustomerToUser extends FormRequest
     }
 
     /**
+     * Rules added on top of the web request's.
+     *
+     * @return array<string,string>
+     */
+    public static function delta(): array
+    {
+        return [
+            'send_welcome_email' => WelcomeEmail::RULE,
+        ];
+    }
+
+    /**
      * The fields overrides() replaces.
      *
      * @return array<int,string>
@@ -114,13 +133,13 @@ class StoreCustomerToUser extends FormRequest
 
     /**
      * Get the validation rules that apply to the request: the web request's, with the
-     * declared overrides.
+     * declared overrides and delta.
      *
      * @return array<string,mixed>
      */
     public function rules(): array
     {
-        return array_merge( $this->web()->rules(), self::overrides() );
+        return array_merge( $this->web()->rules(), self::overrides(), self::delta() );
     }
 
     /**

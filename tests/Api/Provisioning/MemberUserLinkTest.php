@@ -220,6 +220,37 @@ class MemberUserLinkTest extends TestCase
     }
 
     /**
+     * `send_welcome_email: false` leaves the mail out, as when a user is created. Anything but a
+     * boolean is refused, and nothing is linked.
+     */
+    public function testTheMailCanBeLeftOut(): void
+    {
+        Mail::fake();
+
+        $user = $this->getCustUser();
+
+        foreach( [ null, 'false', 'abc' ] as $value ) {
+            $this->link( self::HEANET, $user->id, [ 'privs' => User::AUTH_CUSTUSER, 'send_welcome_email' => $value ] )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'send_welcome_email' ] );
+        }
+
+        $this->assertNull( $this->c2u( self::HEANET, $user->id ) );
+
+        $this->link( self::HEANET, $user->id, [ 'privs' => User::AUTH_CUSTUSER, 'send_welcome_email' => false ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'skipped' );
+
+        $this->assertNotNull( $this->c2u( self::HEANET, $user->id ) );
+
+        // a link which exists is refused before any mail, whatever was asked for:
+        $this->link( self::HEANET, $user->id, [ 'privs' => User::AUTH_CUSTUSER, 'send_welcome_email' => true ] )
+            ->assertStatus( 409 );
+
+        Mail::assertNothingSent();
+    }
+
+    /**
      * A mail server which refuses the mail leaves the link made: the answer is the 201 for it,
      * with the failure in `welcome_email` and in the log.
      *
