@@ -1854,13 +1854,15 @@ or already assigned, answer `422`, not `409` — they are found before anything 
 arises from two kinds of cause, and the `409` response of each operation says which apply:
 
 - **A race lost to another request**, refused by a unique index or by a check repeated under a
-  lock: a port or an address at `/member/{cust}/connection`, `/onboarding`, adding or moving a
+  lock: a port or an address at `/member/{cust}/connection` and `/onboarding` (where the
+  shortname and the username can be taken too, and the message names which), adding or moving a
   physical interface and the VLAN interface endpoints; a duplicate VLAN interface or MAC; a
   contact group link written by the web UI at the same moment; a username or a member link taken
   in the meantime.
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
-  since been deleted, or which another order or another user's key recorded; a connection of a core bundle (`DELETE` and `PATCH /connection/{vi}`, adding
-  a port or a VLAN interface); the LAG rules of a connection; the last physical interface or the
+  since been deleted, or which another order or another user's key recorded; a connection of a
+  core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
+  rules of a connection; the last physical interface or the
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
   last member link, or a link which exists already; billing managed by a reseller; a welcome email
   to a disabled user or one without an address; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; and anything which would lock the API key out.

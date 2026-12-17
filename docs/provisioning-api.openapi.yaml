@@ -5348,9 +5348,14 @@ paths:
             order or to another user's key, or a unique index was violated and the reference
             could not be resolved to an existing member — the whole transaction was rolled back.
 
-            Which index was hit matters, and the two cases need opposite responses. Telling a
-            caller whose switch port was taken to "use a new reference" would be actively
-            harmful: it would burn an order number and retry onto the same occupied port.
+            Which index was hit matters, and the cases need different responses. The checks
+            before the writes cannot see what another request has not committed yet, so two
+            orders can pass them together; the message then names what the other order took -
+            the shortname, the username, the switch port or an address - and what to change
+            before retrying with the same reference. Telling a caller whose switch port was taken
+            to "use a new reference" would burn an order number and retry onto the same occupied
+            port; telling one whose username was taken to choose a different port would give up
+            a free port.
           content:
             application/json:
               schema:
@@ -5375,13 +5380,35 @@ paths:
                     message: >-
                       This reference has been used before and the member it created no longer
                       exists. Use a new reference.
-                resourceRaced:
+                portRaced:
                   summary: another order took the switch port first — retry with the same reference
                   value:
                     message: >-
-                      Another request took one of the resources for this order while it was
-                      being processed - most likely the switch port. Nothing was created. Choose
-                      a different port and retry with the same reference.
+                      Another request took the switch port while the order was being processed.
+                      Nothing was created. Choose a different port and retry with the same
+                      reference.
+                addressRaced:
+                  summary: another order took an address first — retry with the same reference
+                  value:
+                    message: >-
+                      Another request took an address of the connection while the order was being
+                      processed. Nothing was created. Retry with the same reference - "auto"
+                      allocates the next free address, an address given explicitly has to be
+                      changed.
+                shortnameRaced:
+                  summary: another order created a member with the shortname first
+                  value:
+                    message: >-
+                      Another request created a member with this shortname while the order was
+                      being processed. Nothing was created. Choose a different shortname and
+                      retry with the same reference.
+                usernameRaced:
+                  summary: another request took the username first
+                  value:
+                    message: >-
+                      Another request took this username while the order was being processed.
+                      Nothing was created. Choose a different username and retry with the same
+                      reference.
         '422':
           description: |
             Validation failed, or the connection section could not be provisioned. **The whole

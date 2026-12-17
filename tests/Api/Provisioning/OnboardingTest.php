@@ -29,10 +29,12 @@ use IXP\Events\User\UserCreated as UserCreatedEvent;
 use IXP\Http\Middleware\Provisioning\ShortCircuitKnownReference;
 use IXP\Models\Customer;
 use IXP\Models\IPv4Address;
+use IXP\Models\PhysicalInterface;
 use IXP\Models\SwitchPort;
 use IXP\Models\User;
 use IXP\Models\VirtualInterface;
 use IXP\Models\Vlan;
+use IXP\Models\VlanInterface;
 
 use Tests\TestCase;
 
@@ -490,6 +492,93 @@ class OnboardingTest extends TestCase
         $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 422 );
 
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'e' )->first() );
+    }
+
+    /**
+     * An order which loses a race for a resource is told which resource it was.
+     *
+     * The checks before the writes cannot see what another request has not committed yet, so
+     * two orders can pass them together and a unique index refuses the second. The other
+     * request's row is written here just before the order's own, in the same transaction, so it
+     * is rolled back with the order.
+     *
+     * Regression test: every such case was answered "most likely the switch port ... choose a
+     * different port", and a caller which followed the advice gave up a free port.
+     */
+    public function testARaceLostForTheShortnameNamesTheShortname(): void
+    {
+        Customer::creating( fn( Customer $c ) => DB::table( 'cust' )->insert( [
+            'shortname' => $c->shortname, 'name' => 'Another order', 'created_at' => now(),
+        ] ) );
+
+        $this->assertRaceLost( 'raceshort', 'Choose a different shortname' );
+    }
+
+    public function testARaceLostForTheUsernameNamesTheUsername(): void
+    {
+        User::creating( fn( User $u ) => DB::table( 'user' )->insert( [
+            'username' => $u->username, 'created_at' => now(),
+        ] ) );
+
+        $this->assertRaceLost( 'raceuser', 'Choose a different username' );
+    }
+
+    public function testARaceLostForThePortNamesThePort(): void
+    {
+        PhysicalInterface::creating( fn( PhysicalInterface $pi ) => DB::table( 'physicalinterface' )->insert( [
+            'switchportid' => $pi->switchportid,
+        ] ) );
+
+        $this->assertRaceLost( 'raceport', 'Choose a different port' );
+    }
+
+    public function testARaceLostForAnAddressNamesTheAddress(): void
+    {
+        VlanInterface::creating( fn( VlanInterface $vli ) => DB::table( 'vlaninterface' )->insert( [
+            'ipv4addressid' => $vli->ipv4addressid,
+        ] ) );
+
+        $this->assertRaceLost( 'raceaddr', 'took an address' );
+    }
+
+    /**
+     * A reference whose member has been deleted cannot be answered and cannot be recorded again:
+     * 409, and nothing is created.
+     */
+    public function testAReferenceWhoseMemberWasDeletedIsRefused(): void
+    {
+        $order = $this->order( 'gone' );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $first = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order );
+        $first->assertStatus( 201 );
+
+        DB::table( 'cust' )->where( 'id', $first->json( 'member.id' ) )->delete();
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'no longer exists' ) );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'gone' )->first() );
+    }
+
+    /**
+     * Send a full order which loses a race and assert the answer: 409 with the advice expected,
+     * and nothing created.
+     *
+     * @param  string  $suffix
+     * @param  string  $advice  a part of the message which only the expected resource's has
+     *
+     * @return void
+     */
+    private function assertRaceLost( string $suffix, string $advice ): void
+    {
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $this->order( $suffix ) )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, $advice ) && str_contains( $m, 'Nothing was created' ) );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . $suffix )->first() );
+        $this->assertSame( 0, DB::table( 'provisioning_references' )->where( 'reference', self::PREFIX . '-' . $suffix )->count() );
     }
 
     public function testInvalidMemberSectionReturnsNestedErrors(): void

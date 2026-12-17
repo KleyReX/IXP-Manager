@@ -54,6 +54,7 @@ use IXP\Models\{
 use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\ReferenceConflict;
+use IXP\Support\Provisioning\UniqueIndex;
 
 /**
  * Provisioning API - Onboarding Controller
@@ -82,6 +83,44 @@ use IXP\Support\Provisioning\ReferenceConflict;
 class OnboardingController extends Common
 {
     /**
+     * The answer to an address another request took first - one message for both families.
+     *
+     * @var string
+     */
+    private const string ADDRESS_CONFLICT = 'Another request took an address of the connection while the order was being '
+        . 'processed. Nothing was created. Retry with the same reference - "auto" allocates the next free address, an '
+        . 'address given explicitly has to be changed.';
+
+    /**
+     * What another request can take from an order while it is being written, by the unique
+     * index which then refuses it, and what to tell the caller.
+     *
+     * The checks before the writes - validation of the shortname and the username, the switch
+     * port gate, the address claim - cannot see what another request has not committed yet, so
+     * two orders can pass them together, and the index refuses whichever writes second. The
+     * advice differs with the resource: telling a caller whose username was taken to choose a
+     * different port would have it give up a free port and fail again.
+     *
+     * @var array<int,array{0:string,1:array<int,string>,2:string}>
+     */
+    private const array CONFLICTS = [
+        // the reference index, when answerRepeat() found no member for it - deleted after the fact:
+        [ 'provisioning_references', [ 'reference', 'model_type' ],
+            'This reference has been used before and the member it created no longer exists. Use a new reference.' ],
+        [ 'cust', [ 'shortname' ],
+            'Another request created a member with this shortname while the order was being processed. Nothing was '
+            . 'created. Choose a different shortname and retry with the same reference.' ],
+        [ 'user', [ 'username' ],
+            'Another request took this username while the order was being processed. Nothing was created. Choose a '
+            . 'different username and retry with the same reference.' ],
+        [ 'physicalinterface', [ 'switchportid' ],
+            'Another request took the switch port while the order was being processed. Nothing was created. Choose '
+            . 'a different port and retry with the same reference.' ],
+        [ 'vlaninterface', [ 'ipv4addressid' ], self::ADDRESS_CONFLICT ],
+        [ 'vlaninterface', [ 'ipv6addressid' ], self::ADDRESS_CONFLICT ],
+    ];
+
+    /**
      * Provision a member, and optionally a user and a connection.
      *
      * @param  StoreOnboarding  $r
@@ -104,29 +143,16 @@ class OnboardingController extends Common
         } catch( ValidationException $e ) {
             return response()->json( [ 'message' => $e->getMessage(), 'errors' => $e->errors() ], 422 );
         } catch( UniqueConstraintViolationException $e ) {
-            // Which unique index was hit matters. The reference index means a retry of the
-            // same order raced itself; anything else - most likely switchportid, which is
-            // unique on physicalinterface - means a different order took the resource first.
-            //
-            // Telling the second case "use a new reference" would be actively harmful: the
-            // caller would burn an order number and retry onto the same occupied port.
+            // Which unique index was hit matters. When a repeat of this order raced itself, the
+            // other request has recorded the reference by now, and its result is the answer.
+            // Otherwise a different order took a resource first, and the answer names it (see
+            // CONFLICTS) - telling every such case "use a new reference" or "choose a different
+            // port" would have the caller give up what it did not need to.
             if( $repeat = $this->answerRepeat( $r, $reference ) ) {
                 return $repeat;
             }
 
-            if( $reference !== null && str_contains( $e->getMessage(), 'provisioning_references' ) ) {
-                // The reference is taken but its customer is gone - deleted after the fact.
-                return response()->json( [
-                    'message' => 'This reference has been used before and the member it created no longer '
-                        . 'exists. Use a new reference.',
-                ], 409 );
-            }
-
-            return response()->json( [
-                'message' => 'Another request took one of the resources for this order while it was being '
-                    . 'processed - most likely the switch port. Nothing was created. Choose a different '
-                    . 'port and retry with the same reference.',
-            ], 409 );
+            return response()->json( [ 'message' => self::conflictMessage( $e ) ], 409 );
         }
 
         Cache::forget( 'admin_home_customers' );
@@ -174,6 +200,25 @@ class OnboardingController extends Common
         }
 
         return $replay ? response()->json( $replay ) : null;
+    }
+
+    /**
+     * What to tell the caller about a unique index which refused its order.
+     *
+     * @param  UniqueConstraintViolationException  $e
+     *
+     * @return string
+     */
+    private static function conflictMessage( UniqueConstraintViolationException $e ): string
+    {
+        foreach( self::CONFLICTS as [ $table, $columns, $message ] ) {
+            if( UniqueIndex::violated( $e, $table, $columns ) ) {
+                return $message;
+            }
+        }
+
+        return 'Another request took one of the resources of this order while it was being processed. Nothing was '
+            . 'created. Check the order and retry with the same reference.';
     }
 
     /**
