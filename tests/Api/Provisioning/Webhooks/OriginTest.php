@@ -191,6 +191,34 @@ class OriginTest extends TestCase
     }
 
     /**
+     * An onboarding order which links an existing user announces the member, and the user
+     * with the new link - a user.updated, not a user.created.
+     */
+    public function testAnOnboardingOrderWhichLinksAUserAnnouncesTheLink(): void
+    {
+        $this->enableWebhooks();
+
+        $user = User::whereUsername( 'imcustuser' )->firstOrFail();
+
+        $this->provisioningWith( 'POST', 'onboarding', [
+            'reference' => 'whonb-link-1',
+            'member'    => $this->memberPayload( 'whonblink' ),
+            'user'      => [ 'id' => $user->id, 'privs' => User::AUTH_CUSTUSER, 'send_welcome_email' => false ],
+        ], [ 'X-Correlation-Id' => 'onboarding-link-1' ] )->assertStatus( 201 );
+
+        $this->assertEqualsCanonicalizing( [ 'member.created', 'user.updated' ], $this->eventTypes() );
+
+        $memberId = $this->onlyEnvelope( 'member.created' )[ 'resource' ][ 'id' ];
+        $event    = $this->onlyEnvelope( 'user.updated' );
+
+        $this->assertSame( $user->id, $event[ 'resource' ][ 'id' ] );
+        $this->assertSame( 'onboarding-link-1', $event[ 'origin' ][ 'correlation_id' ] );
+        $this->assertCount( 1, $event[ 'changes' ] );
+        $this->assertMatchesRegularExpression( '#^/links/\d+$#', $event[ 'changes' ][ 0 ][ 'path' ] );
+        $this->assertSame( $memberId, $event[ 'changes' ][ 0 ][ 'new' ][ 'custid' ] );
+    }
+
+    /**
      * A dry run writes nothing, not even for the webhooks: no pending row outside the
      * transaction it rolls back, no event, nothing sent. The real offboarding then announces
      * what it did, and nothing else.

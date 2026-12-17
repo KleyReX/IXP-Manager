@@ -322,7 +322,8 @@ those who did, and `switch_port.updated` for each port freed.
 From the web UI (users, member links and privileges, by staff or a member administrator, and a
 user's own profile), PeeringDB OAuth logins that create or update users, `user:create`, and the
 provisioning API's user endpoints. Adding a user to another member, changing their privilege on
-one or removing them from one is a `user.updated` whose change is in `links`:
+one or removing them from one is a `user.updated` whose change is in `links` - so is an
+onboarding order which links an existing user rather than creating one:
 
 ```json
 {
