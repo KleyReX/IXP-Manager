@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Log;
 
 use IPTools\Network;
 
+use IXP\Models\IPv4Address;
+use IXP\Models\IPv6Address;
 use IXP\Models\NetworkInfo;
 use IXP\Models\Vlan;
 
@@ -49,6 +51,11 @@ use IXP\Models\Vlan;
  * read, a prefix length out of range - excludes nothing and is logged. A VLAN without network
  * information excludes nothing on this account. A host address in the row is masked to its
  * network, as the web's IPTools does.
+ *
+ * Nor does `"auto"` hand out an address the pool holds more than once, in different notations
+ * (`2001:db8::5` and `2001:0db8:0:0::5`). The web's setIp() adds such a row when an operator
+ * types an address in another notation than the stored one, and assigns that row: the other
+ * one looks free, and handing it out would give the address to a second member.
  *
  * Explicit addresses are not subject to any of this: the web lets an operator assign any
  * address, and the API follows it there.
@@ -84,7 +91,10 @@ final class AutoAddressPolicy
      */
     public static function for( Vlan $vlan, bool $ipv6 ): self
     {
-        return new self( $ipv6, self::networkAddresses( $vlan, $ipv6 ) );
+        return new self( $ipv6, array_merge(
+            self::networkAddresses( $vlan, $ipv6 ),
+            self::storedMoreThanOnce( $vlan, $ipv6 ),
+        ) );
     }
 
     /**
@@ -150,6 +160,42 @@ final class AutoAddressPolicy
             } else if( $ipv6 && $length <= 126 ) {
                 $exclude[] = [ 'first' => $first, 'last' => $first, 'reason' => "subnet-router anycast address of {$cidr}" ];
             }
+        }
+
+        return $exclude;
+    }
+
+    /**
+     * The addresses which the VLAN's pool holds more than once, in different notations.
+     *
+     * Grouped by the numeric value, as raw bytes in hex: comparing MySQL's INET6_NTOA() with
+     * PHP's inet_ntop() would compare two notations again.
+     *
+     * @param  Vlan  $vlan
+     * @param  bool  $ipv6
+     *
+     * @return list<array{first:string,last:string,reason:string}>
+     */
+    private static function storedMoreThanOnce( Vlan $vlan, bool $ipv6 ): array
+    {
+        /** @var class-string<IPv4Address|IPv6Address> $model */
+        $model   = $ipv6 ? IPv6Address::class : IPv4Address::class;
+        $hex     = $ipv6 ? 'HEX(INET6_ATON(address))' : "LPAD(HEX(INET_ATON(address)), 8, '0')";
+        $exclude = [];
+
+        $values = $model::where( 'vlanid', $vlan->id )
+            ->whereRaw( AddressNetwork::readableSql( $ipv6 ) )
+            ->selectRaw( "{$hex} AS numeric_address" )
+            ->groupBy( 'numeric_address' )
+            ->havingRaw( 'COUNT(*) > 1' )
+            ->pluck( 'numeric_address' );
+
+        foreach( $values as $value ) {
+            if( ( $packed = @hex2bin( (string)$value ) ) === false || ( $address = @inet_ntop( $packed ) ) === false ) {
+                continue;
+            }
+
+            $exclude[] = [ 'first' => $address, 'last' => $address, 'reason' => 'stored more than once, in different notations' ];
         }
 
         return $exclude;

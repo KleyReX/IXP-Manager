@@ -1295,7 +1295,9 @@ own addresses, which the web UI adds to a pool along with the rest of a network:
 the broadcast address of an IPv4 network of /30 or shorter, and the subnet-router anycast address
 (the first address) of an IPv6 network of /126 or shorter. A /31, a /32, a /127 and a /128 have
 none. The networks are the VLAN's network information (`networkinfo`),
-every row of the family; keep it right - without it nothing is excluded on this account. When
+every row of the family; keep it right - without it nothing is excluded on this account. Nor
+does `"auto"` hand out an address the pool holds more than once, in different notations: the web
+adds a row for the notation an operator types, assigns that one, and the other looks free. When
 the pool has free addresses but none which `"auto"` may take, the `422` says so.
 
 An explicit address must already exist in the VLAN's pool. This is stricter than the web path,

@@ -45,9 +45,9 @@ use IXP\Models\VlanInterface;
  * unclaimed one.
  *
  * "auto" takes the numerically lowest free address it may hand out (eligible()): a row which
- * does not hold a readable address of the family, and the network's own addresses the web adds
- * along with the others (AutoAddressPolicy), are never handed out. An explicit address is not
- * restricted by either, as in the web UI.
+ * does not hold a readable address of the family, the network's own addresses the web adds along
+ * with the others and an address the pool holds in several notations (AutoAddressPolicy) are
+ * never handed out. An explicit address is not restricted by any of them, as in the web UI.
  *
  * Changing an existing VLAN interface adds one exception: the addresses that interface holds
  * itself are not taken from its point of view. claim() accepts the interface as `$except` for
@@ -202,8 +202,9 @@ class IpAllocator
 
         return "No {$proto} address in VLAN {$vlan->name} (id {$vlan->id}) can be allocated automatically: "
             . ( $free === 1 ? 'the one free address is' : "each of the {$free} free addresses is" )
-            . ' the network, broadcast or subnet-router anycast address of a network of the VLAN, or not a readable '
-            . "{$proto} address. Name an address explicitly, or add addresses to the pool.";
+            . ' the network, broadcast or subnet-router anycast address of a network of the VLAN, an address the pool '
+            . "holds more than once in different notations, or not a readable {$proto} address. Name an address "
+            . 'explicitly, or add addresses to the pool.';
     }
 
     /**

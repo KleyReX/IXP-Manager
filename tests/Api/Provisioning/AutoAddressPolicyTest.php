@@ -30,7 +30,8 @@ use Illuminate\Support\Facades\{
 use IXP\Models\{
     IPv4Address,
     IPv6Address,
-    Vlan
+    Vlan,
+    VlanInterface
 };
 
 use IXP\Support\Provisioning\{
@@ -197,6 +198,43 @@ class AutoAddressPolicyTest extends TestCase
         $this->assertSame( [ '198.51.100.0', '198.51.100.255' ], $this->eligible( $vlan ) );
 
         Log::shouldHaveReceived( 'warning' )->twice()->withArgs( fn( $message ) => str_contains( $message, 'is not an IPv4 network' ) );
+    }
+
+    /**
+     * An address stored twice, in different notations, is handed out in neither. Regression
+     * test: one of the two was handed out.
+     */
+    public function testAnAddressStoredTwiceIsNeverHandedOut(): void
+    {
+        $vlan = $this->poolVlan();
+        $this->storeInPool( $vlan, true, '2001:db8:99::1', '2001:0db8:0099::0001', '2001:db8:99::2' );
+
+        $this->assertSame( '2001:db8:99::2', $this->auto( $vlan, true ) );
+        $this->assertSame( [ '2001:db8:99::2' ], $this->eligible( $vlan, true ) );
+    }
+
+    /**
+     * The case that matters: the web assigned one notation of an address - setIp() adds a row
+     * for the notation an operator types - and the other one looks free. Regression test: it
+     * was handed out, giving the address to a second member.
+     */
+    public function testTheFreeTwinOfAnAddressInUseIsNeverHandedOut(): void
+    {
+        $vli      = VlanInterface::whereNotNull( 'ipv6addressid' )->firstOrFail();
+        $expanded = implode( ':', str_split( bin2hex( inet_pton( $vli->ipv6address->address ) ), 4 ) );
+
+        [ $twin ] = $this->storeInPool( $vli->vlan, true, $expanded );
+
+        $this->assertNotContains( $twin, ( new IpAllocator() )->eligible( $vli->vlan, true )->pluck( 'id' )->all() );
+
+        // and the only free address of a pool is no address at all when it is such a twin:
+        $vlan = $this->poolVlan();
+        $this->storeInPool( $vlan, true, '2001:db8:99::1', '2001:db8:99:0::1' );
+
+        $this->expectException( IpAllocationException::class );
+        $this->expectExceptionMessageMatches( '/more than once in different notations/' );
+
+        $this->auto( $vlan, true );
     }
 
     /**
