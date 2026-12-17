@@ -56,9 +56,13 @@ info:
        which does not cover the source address — modern (`ixpm_…`) and legacy keys alike.
     7. `RecordWebhookOrigin` — `422` for an invalid `X-Correlation-Id`; otherwise stamps the
        request's origin on the webhook events it causes.
-    8. `throttle:{rate_limit},1` — added only when `ixp_api.provisioning.rate_limit` is greater
-       than zero. Default 60 requests per minute **per user** — the owner of the key, so
-       several keys of one user share the limit; `0` disables throttling entirely.
+    8. `ThrottleByKeyOwner` — `429` once the user has made `ixp_api.provisioning.rate_limit`
+       requests in a minute. Default 60 **per user** — the owner of the key, so several keys of
+       one user share the limit; `0` disables throttling. It counts only requests which got this
+       far: callers sharing an address do not share the limit, and requests refused before do
+       not use it up. Laravel's `throttle` middleware is not used, because the kernel's
+       middleware priority would sort it ahead of the authentication, where it can only count
+       per source address.
 
     ## Configuration
 
@@ -5910,8 +5914,9 @@ components:
       description: |
         The rate limit was exceeded. It counts per user — the owner of the key, so several keys
         of one user share it — and defaults to 60 requests a minute
-        (`ixp_api.provisioning.rate_limit`); setting it to `0` removes the throttle middleware
-        from the stack entirely.
+        (`ixp_api.provisioning.rate_limit`); `0` switches it off. Only requests which
+        authenticated and passed the allow-lists count. Every other answer carries
+        `X-RateLimit-Limit` and `X-RateLimit-Remaining` as well.
       headers:
         Retry-After:
           description: Seconds until the limit resets.
@@ -5928,6 +5933,11 @@ components:
           schema:
             type: integer
           example: 0
+        X-RateLimit-Reset:
+          description: Unix timestamp at which the limit resets.
+          schema:
+            type: integer
+          example: 1797588000
       content:
         application/json:
           schema:

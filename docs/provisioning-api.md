@@ -30,7 +30,10 @@ Further keys under `ixp_api.provisioning`: `require_api_key` (default true), `al
 such as `192.0.2.0/` or `10.0.0.0/x`, matches nothing and is logged as an error), `rate_limit`
 (default 60 a minute per user — the owner of the key, so several keys of one user share it —
 zero disables) and `manage_superusers` (default false: superusers are left to the web UI, see
-*Superusers*).
+*Superusers*). The rate limit counts only requests which authenticated and passed the
+allow-lists, so callers sharing an address do not share it and requests with an invalid key do
+not use it up. A request over the limit gets `429` with `Retry-After`; every answer carries
+`X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 
 `allowed_ips` is checked against the address Laravel reports for the request. IXP Manager
 configures no trusted proxies, so behind a reverse proxy on another host every request appears

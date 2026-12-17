@@ -30,6 +30,7 @@ use IXP\Http\Middleware\Provisioning\RecordWebhookOrigin;
 use IXP\Http\Middleware\Provisioning\RequireApiKey;
 use IXP\Http\Middleware\Provisioning\RestrictKeySourceAddress;
 use IXP\Http\Middleware\Provisioning\RestrictSourceAddress;
+use IXP\Http\Middleware\Provisioning\ThrottleByKeyOwner;
 use IXP\Models\User;
 
 /**
@@ -62,7 +63,8 @@ use IXP\Models\User;
  *      `api_keys.allowed_ips`, a column which exists on every key but which nothing in IXP
  *      Manager sets or reads - it is set in the database.
  *   4. **Rate limited** per user - the owner of the key, so several keys of one user share
- *      the limit - defaulting to 60 requests a minute.
+ *      the limit - defaulting to 60 requests a minute. Only requests which authenticated and
+ *      passed the allow-lists count.
  *
  * None of that replaces restricting `/admin` at the web server, which is what the prefix
  * introduced in v7.1.0 is for. It is a second lock on the same door.
@@ -154,7 +156,8 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
      * after, because it needs the resolved key to read that key's own allow-list.
      * RecordWebhookOrigin comes after that, so that only an authenticated, permitted request
      * stamps its origin on the outgoing webhooks - and after `api/v4`'s SubstituteBindings, so
-     * that the models of the route are resolved when it touches them.
+     * that the models of the route are resolved when it touches them. ThrottleByKeyOwner comes
+     * last, so that it counts per user and only what got that far.
      *
      * None of the provisioning middleware is in the kernel's $middlewarePriority, so the order
      * given here is the order they run in.
@@ -163,7 +166,7 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
      */
     private function middleware(): array
     {
-        $stack = [
+        return [
             ForceJsonResponse::class,
             RestrictSourceAddress::class,
             RequireApiKey::class,
@@ -171,12 +174,7 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
             'assert.privilege:' . User::AUTH_SUPERUSER,
             RestrictKeySourceAddress::class,
             RecordWebhookOrigin::class,
+            ThrottleByKeyOwner::class,
         ];
-
-        if( ( $limit = config( "ixp_api.provisioning.rate_limit", 60 ) ) > 0 ) {
-            $stack[] = "throttle:{$limit},1";
-        }
-
-        return $stack;
     }
 }

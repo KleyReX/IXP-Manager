@@ -261,7 +261,9 @@ return [
 
         /*
         | Requests per minute per user - the owner of the API key, so several keys
-        | of one user share the limit. Zero disables throttling.
+        | of one user share the limit. Counted once a request has authenticated and
+        | passed the allow-lists, so requests refused before do not use it up.
+        | Zero disables throttling.
         */
         'rate_limit' => (int) env( 'IXP_API_PROVISIONING_RATE_LIMIT', 60 ),
 
