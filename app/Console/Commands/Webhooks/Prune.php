@@ -22,6 +22,8 @@ namespace IXP\Console\Commands\Webhooks;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Closure;
+
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\{
     DB,
@@ -54,7 +56,8 @@ use IXP\Services\Webhooks\{
  * (IXP_WEBHOOKS_MAX_AGE_HOURS) - the age at which webhooks:deliver gives a delivery up:
  *
  *   - deliveries which cannot be made, because webhooks are disabled or their endpoint is no
- *     longer configured, are given up on (status failed), and pruned with the rest later;
+ *     longer configured or cannot be used (no secret, a malformed one, plain http), are given
+ *     up on (status failed), and pruned with the rest later;
  *   - changes never turned into events - left behind while webhooks were disabled, or by a unit
  *     of work whose events could not be recorded - are deleted: an event made of them now would
  *     report a state long gone, long after the fact. A unit of work still running keeps them.
@@ -96,7 +99,7 @@ class Prune extends Command
 
         if( $expired ) {
             Log::warning( "Webhooks: gave up on {$expired} delivery(ies) older than {$hours} hours which could not be made "
-                . '(webhooks disabled, or the endpoint no longer configured)' );
+                . '(webhooks disabled, or the endpoint no longer configured or not usable)' );
             $this->line( "Gave up on {$expired} delivery(ies) older than {$hours} hours which could not be made." );
         }
 
@@ -161,8 +164,10 @@ class Prune extends Command
 
     /**
      * Give up on the deliveries queued before a time which cannot be made: all of them while
-     * webhooks are disabled, otherwise those to an endpoint no longer configured. Deliveries to a
-     * configured endpoint are the deliverer's, which gives them up after their next attempt.
+     * webhooks are disabled, otherwise those to an endpoint no longer configured or configured
+     * with a problem - no secret, a malformed one, plain http - which nothing is sent to.
+     * Deliveries to a usable endpoint are the deliverer's, which gives them up after their next
+     * attempt.
      *
      * @param  Carbon  $queuedBefore
      *
@@ -170,10 +175,37 @@ class Prune extends Command
      */
     private function expire( Carbon $queuedBefore ): int
     {
-        $enabled = Recorder::enabled();
+        if( !Recorder::enabled() ) {
+            return $this->expireWhere( $queuedBefore, fn( $q ) => $q, 'expired: webhooks are disabled' );
+        }
 
-        return WebhookDelivery::whereIn( 'status', WebhookDelivery::UNFINISHED )
-            ->when( $enabled, fn( $q ) => $q->whereNotIn( 'endpoint', array_keys( Endpoints::all() ) ) )
+        $endpoints = Endpoints::all();
+
+        $expired = $this->expireWhere( $queuedBefore, fn( $q ) => $q->whereNotIn( 'endpoint', array_keys( $endpoints ) ),
+            'expired: the endpoint is no longer configured' );
+
+        foreach( $endpoints as $endpoint ) {
+            if( $endpoint->problem !== null ) {
+                $expired += $this->expireWhere( $queuedBefore, fn( $q ) => $q->where( 'endpoint', $endpoint->name ),
+                    "expired: the endpoint cannot be used: {$endpoint->problem}" );
+            }
+        }
+
+        return $expired;
+    }
+
+    /**
+     * Give up on the unfinished deliveries queued before a time which a callback narrows to.
+     *
+     * @param  Carbon   $queuedBefore
+     * @param  Closure  $narrow  takes and returns the query
+     * @param  string   $error   the reason, kept as the last error
+     *
+     * @return int
+     */
+    private function expireWhere( Carbon $queuedBefore, Closure $narrow, string $error ): int
+    {
+        return $narrow( WebhookDelivery::whereIn( 'status', WebhookDelivery::UNFINISHED ) )
             ->where( fn( $q ) => $q->where( 'queued_at', '<', $queuedBefore )
                 ->orWhere( fn( $q ) => $q->whereNull( 'queued_at' )->where( 'created_at', '<', $queuedBefore ) ) )
             // a delivery being sent right now is left alone
@@ -183,7 +215,7 @@ class Prune extends Command
                 'status'            => WebhookDelivery::STATUS_FAILED,
                 'next_attempt_at'   => null,
                 'locked_until'      => null,
-                'last_error'        => $enabled ? 'expired: the endpoint is no longer configured' : 'expired: webhooks are disabled',
+                'last_error'        => $error,
             ] );
     }
 }

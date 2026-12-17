@@ -419,6 +419,45 @@ class CommandsTest extends TestCase
     }
 
     /**
+     * An endpoint which cannot be used - no secret yet, a malformed one, plain http - has its
+     * events queued, but none is sent. Once older than the maximum age they are given up on, as
+     * while webhooks are disabled: otherwise they would be kept, personal data and all, until the
+     * configuration is fixed, and then be sent however old.
+     */
+    public function testPruneGivesUpOnAnEndpointWhichCannotBeUsed(): void
+    {
+        $this->enable( [ 'secret' => '' ] );
+
+        $old = $this->recordEvent( 'Queued before the secret was set' );
+
+        $this->artisan( 'webhooks:deliver' )->assertSuccessful();
+        Http::assertNothingSent();
+
+        $this->travel( 73 )->hours();
+
+        $young = $this->recordEvent( 'Recent' );
+
+        $this->artisan( 'webhooks:prune' )
+            ->expectsOutputToContain( 'Gave up on 1 delivery(ies) older than 72 hours' )
+            ->assertSuccessful();
+
+        $delivery = WebhookDelivery::where( 'webhook_event_id', $old->id )->firstOrFail();
+
+        $this->assertSame( WebhookDelivery::STATUS_FAILED, $delivery->status );
+        $this->assertSame( 'expired: the endpoint cannot be used: no secret is configured (IXP_WEBHOOKS_SECRET)', $delivery->last_error );
+        $this->assertNull( $delivery->next_attempt_at );
+        $this->assertSame( WebhookDelivery::STATUS_PENDING, WebhookDelivery::where( 'webhook_event_id', $young->id )->value( 'status' ) );
+
+        // once the secret is set, only what is younger goes out
+        config()->set( 'ixp_api.webhooks.endpoints.default.secret', self::SECRET );
+
+        $this->artisan( 'webhooks:deliver' )->assertSuccessful();
+
+        Http::assertSentCount( 1 );
+        $this->assertSame( 'Recent', json_decode( Http::recorded()[ 0 ][ 0 ]->body(), true )[ 'data' ][ 'position' ] );
+    }
+
+    /**
      * Which old changes belong to units of work no longer running is asked first; the changes are
      * then deleted by id. A DELETE asking for the units' locks itself would be unsafe for
      * statement-based replication: on a replica, where no lock is held, it would delete the

@@ -32,7 +32,7 @@ use IXP\Models\ApiKey;
  * Built by Endpoints, which also decides whether the configuration is usable: an endpoint with
  * a problem (no secret, a malformed one, plain http) still has its events queued, so that nothing
  * is lost while the operator fixes it, but nothing is sent to it - never unsigned, never in clear
- * text.
+ * text. webhooks:prune gives up those older than the maximum age, as for disabled webhooks.
  *
  * @author     KleyReX
  * @category   IXP
