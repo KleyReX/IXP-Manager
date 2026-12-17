@@ -22,7 +22,9 @@ namespace IXP\Support\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Log, Throwable;
+use Throwable;
+
+use Illuminate\Support\Facades\Log;
 
 /**
  * The side effects of a change which has been committed - an event fired, a mail sent - run so

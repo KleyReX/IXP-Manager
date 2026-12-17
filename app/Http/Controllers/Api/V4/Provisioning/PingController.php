@@ -23,10 +23,9 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  */
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Auth;
 
 use IXP\Http\Controllers\Api\V4\Controller;
-
-use Auth;
 
 /**
  * Provisioning API - Ping Controller
