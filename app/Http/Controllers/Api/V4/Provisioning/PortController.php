@@ -34,6 +34,7 @@ use IXP\Models\Switcher;
 
 use IXP\Support\Provisioning\OrderablePorts;
 use IXP\Support\Provisioning\Presenters\InfrastructurePresenter;
+use IXP\Support\Provisioning\Presenters\PatchPanelPortPresenter;
 use IXP\Support\Provisioning\Presenters\SwitchPresenter;
 
 /**
@@ -71,6 +72,11 @@ class PortController extends Controller
      * and reseller ports: handing one of those to an ordering system would let it reassign
      * infrastructure.
      *
+     * Each port names the patch panel port it is cabled to, in the short form of
+     * PatchPanelPortPresenter::summary(), or null: which cross-connect an order for the port
+     * would use, and whether it is prewired, available, awaiting cease or ceased. The six fields
+     * before it are unchanged.
+     *
      * Optional query parameters:
      *   infrastructure  restrict to one infrastructure id
      *   switch          restrict to one switch id
@@ -104,6 +110,7 @@ class PortController extends Controller
 
         foreach( $switches as $switch ) {
             $free = OrderablePorts::restrict( SwitchPort::where( 'switchid', $switch->id ) )
+                ->with( array_map( fn( string $rel ) => 'patchPanelPort.' . $rel, PatchPanelPortPresenter::SUMMARY_RELATIONS ) )
                 ->orderBy( 'id' )
                 ->get( [ 'id', 'name', 'type' ] );
 
@@ -122,6 +129,8 @@ class PortController extends Controller
                     'switch'            => $switch->id,
                     'switch_name'       => $switch->name,
                     'infrastructure'    => $switch->infrastructure,
+                    'patch_panel_port'  => $port->patchPanelPort
+                        ? PatchPanelPortPresenter::summary( $port->patchPanelPort ) : null,
                 ];
             }
         }

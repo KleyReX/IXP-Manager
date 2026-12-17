@@ -5288,6 +5288,11 @@ paths:
         member's, typically, until somebody ceases it - is not offered; an order accepts it
         for that member only. Ports without a patch panel port are not affected.
 
+        Each port names the patch panel port it is cabled to in `patch_panel_port`, in short -
+        `null` where there is none: which cross-connect an order for the port would use, and
+        whether it is prewired or still to be made. `GET /patch-panel-port?switchport=` has the
+        rest. The six fields before it are as they always were.
+
         Core, management, monitor, other, fanout and reseller ports are deliberately excluded:
         handing one of those to an ordering system would let it reassign the fabric. So are
         inactive ports - taken out of service, typically because the SNMP poll no longer finds
@@ -5355,12 +5360,22 @@ paths:
                     switch: 13
                     switch_name: vc513
                     infrastructure: 1
+                    patch_panel_port:
+                      id: 12
+                      circuit_reference: PPP-00012
+                      name: 'F1/F2 (Fibre, duplex port: 1)'
+                      number: 1
+                      patch_panel: 4
+                      patch_panel_name: FR5-MMR-01
+                      state: 8
+                      custid: null
                   - switchport: 413
                     name: xe-0/0/10
                     type: 1
                     switch: 13
                     switch_name: vc513
                     infrastructure: 1
+                    patch_panel_port: null
                 count: 2
                 truncated: false
         '401':
@@ -10134,7 +10149,8 @@ components:
         A switch port which is free to be assigned to a member: no physical interface attached,
         the port and its switch active, of an orderable type (*unset* or *peering*), and not
         cabled to a patch panel port allocated to a member or not available for use.
-      required: [ switchport, name, type, switch, switch_name, infrastructure ]
+        `patch_panel_port` was added after the other fields, which are unchanged.
+      required: [ switchport, name, type, switch, switch_name, infrastructure, patch_panel_port ]
       properties:
         switchport:
           type: integer
@@ -10156,6 +10172,14 @@ components:
           type: [ string, 'null' ]
         infrastructure:
           type: [ integer, 'null' ]
+        patch_panel_port:
+          oneOf:
+            - $ref: '#/components/schemas/PatchPanelPortSummary'
+            - type: 'null'
+          description: |
+            The patch panel port the switch port is cabled to; `null` where there is none. Its
+            `custid` is always `null` here and its state one of `1` available, `4` awaiting
+            cease, `5` ceased or `8` prewired - other ports are not offered.
       examples:
         - switchport: 412
           name: xe-0/0/9
@@ -10163,6 +10187,7 @@ components:
           switch: 13
           switch_name: vc513
           infrastructure: 1
+          patch_panel_port: null
 
     Vlan:
       type: object

@@ -22,9 +22,15 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Support\Facades\DB;
+
+use IXP\Models\PatchPanel;
+use IXP\Models\PatchPanelPort;
 use IXP\Models\PhysicalInterface;
 use IXP\Models\SwitchPort;
+use IXP\Models\Switcher;
 
+use Tests\Api\Provisioning\Concerns\ProvisionsConnections;
 use Tests\TestCase;
 
 /**
@@ -42,6 +48,8 @@ use Tests\TestCase;
  */
 class PortTest extends TestCase
 {
+    use ProvisionsConnections;
+
     private function key(): static
     {
         return $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER );
@@ -128,6 +136,147 @@ class PortTest extends TestCase
 
         $response->assertStatus( 200 );
         $response->assertJsonStructure( [ 'infrastructures' => [ [ 'id', 'name', 'vlans' ] ] ] );
+    }
+
+    /**
+     * Cable switch ports to the ports of a new duplex fibre panel: the first one to a duplex
+     * pair (ports 1 and 2), the others to ports 3, 4, ... Returns the patch panel port ids by
+     * switch port id.
+     *
+     * @param  array<int,array{0:SwitchPort,1:int}>  $cabled  switch port and state
+     *
+     * @return array<int,int>
+     */
+    private function cable( array $cabled ): array
+    {
+        $ppId = DB::table( 'patch_panel' )->insertGetId( [
+            'name' => 'PP-FREE', 'colo_reference' => 'COLO-PP-FREE', 'cable_type' => PatchPanel::CABLE_TYPE_SMF,
+            'connector_type' => PatchPanel::CONNECTOR_TYPE_LC, 'port_prefix' => 'F', 'active' => 1, 'cabinet_id' => 1,
+            'colo_pp_type' => PatchPanel::COLO_PP_TYPE_DUPLEX, 'chargeable' => 0, 'location_notes' => '',
+        ] );
+
+        $ids = [];
+        $number = 1;
+
+        foreach( $cabled as $i => [ $sp, $state ] ) {
+            $ids[ $sp->id ] = DB::table( 'patch_panel_port' )->insertGetId( [
+                'patch_panel_id' => $ppId, 'number' => $number++, 'state' => $state, 'switch_port_id' => $sp->id,
+                'chargeable' => 2, 'internal_use' => 0, 'owned_by' => 0,
+                'notes' => 'marker-free-notes', 'private_notes' => 'marker-free-private', 'loa_code' => 'markerFreeLoaCode',
+            ] );
+
+            if( $i === 0 ) {
+                DB::table( 'patch_panel_port' )->insert( [
+                    'patch_panel_id' => $ppId, 'number' => $number++, 'state' => PatchPanelPort::STATE_AVAILABLE,
+                    'duplex_master_id' => $ids[ $sp->id ], 'chargeable' => 2, 'internal_use' => 0, 'owned_by' => 0,
+                ] );
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * port/free, every port, by switch port id.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    private function freePorts(): array
+    {
+        return collect( $this->provisioning( 'GET', 'port/free?limit=1000' )->assertOk()->json( 'ports' ) )
+            ->keyBy( 'switchport' )->all();
+    }
+
+    /**
+     * Each port names the patch panel port it is cabled to, or null; the fields before it are
+     * those it always had, with the same values and types, in the same order.
+     */
+    public function testEachFreePortNamesItsPatchPanelPort(): void
+    {
+        $prewired  = $this->freePort( 1 );
+        $available = $this->freePort( 2 );
+
+        $before = $this->freePorts();
+        $ppp    = $this->cable( [ [ $prewired, PatchPanelPort::STATE_PREWIRED ], [ $available, PatchPanelPort::STATE_AVAILABLE ] ] );
+        $after  = $this->freePorts();
+
+        $this->assertSame( array_keys( $before ), array_keys( $after ) );
+
+        $switches = Switcher::all()->keyBy( 'id' );
+
+        foreach( $after as $id => $port ) {
+            $this->assertSame(
+                [ 'switchport', 'name', 'type', 'switch', 'switch_name', 'infrastructure', 'patch_panel_port' ],
+                array_keys( $port )
+            );
+
+            $sp = SwitchPort::find( $id );
+
+            $this->assertSame( [
+                'switchport'     => $sp->id,
+                'name'           => $sp->name,
+                'type'           => (int)$sp->type,
+                'switch'         => $sp->switchid,
+                'switch_name'    => $switches[ $sp->switchid ]->name,
+                'infrastructure' => $switches[ $sp->switchid ]->infrastructure,
+            ], array_slice( $port, 0, 6 ) );
+
+            $this->assertSame( array_slice( $before[ $id ], 0, 6 ), array_slice( $port, 0, 6 ) );
+
+            if( !isset( $ppp[ $id ] ) ) {
+                $this->assertNull( $port[ 'patch_panel_port' ], "switch port {$id}" );
+            }
+        }
+
+        $this->assertSame( [
+            'id'                => $ppp[ $prewired->id ],
+            'circuit_reference' => sprintf( 'PPP-%05d', $ppp[ $prewired->id ] ),
+            'name'              => 'F1/F2 (Fibre, duplex port: 1)',
+            'number'            => 1,
+            'patch_panel'       => DB::table( 'patch_panel' )->where( 'name', 'PP-FREE' )->value( 'id' ),
+            'patch_panel_name'  => 'PP-FREE',
+            'state'             => PatchPanelPort::STATE_PREWIRED,
+            'custid'            => null,
+        ], $after[ $prewired->id ][ 'patch_panel_port' ] );
+
+        $this->assertSame( 'F3', $after[ $available->id ][ 'patch_panel_port' ][ 'name' ] );
+        $this->assertSame( PatchPanelPort::STATE_AVAILABLE, $after[ $available->id ][ 'patch_panel_port' ][ 'state' ] );
+
+        $raw = $this->provisioning( 'GET', 'port/free?limit=1000' )->getContent();
+
+        foreach( [ 'marker-free-notes', 'marker-free-private', 'markerFreeLoaCode', '"notes"', '"loa_code"' ] as $secret ) {
+            $this->assertStringNotContainsString( $secret, $raw );
+        }
+    }
+
+    /**
+     * The patch panel ports are loaded per switch, not per port.
+     */
+    public function testFreePortsTakeAFixedNumberOfQueriesWhateverIsCabled(): void
+    {
+        $queries = function(): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->provisioning( 'GET', 'port/free?limit=1000' )->assertOk();
+            DB::disableQueryLog();
+
+            return count( DB::getQueryLog() );
+        };
+
+        // the first request of a key records when it was last seen; that is not the list's
+        $this->provisioning( 'GET', 'ping' )->assertOk();
+
+        $this->cable( [ [ $this->freePort( 1 ), PatchPanelPort::STATE_PREWIRED ] ] );
+        $one = $queries();
+
+        DB::table( 'patch_panel_port' )->whereNotNull( 'duplex_master_id' )->delete();
+        DB::table( 'patch_panel_port' )->delete();
+        DB::table( 'patch_panel' )->delete();
+
+        $this->cable( array_map( fn( int $skip ) => [ $this->freePort( 1, $skip ), PatchPanelPort::STATE_PREWIRED ], range( 0, 5 ) ) );
+
+        $this->assertSame( 6, count( array_filter( array_column( $this->freePorts(), 'patch_panel_port' ) ) ) );
+        $this->assertSame( $one, $queries() );
     }
 
     public function testPortEndpointsRequireSuperuser(): void

@@ -1944,6 +1944,10 @@ is accepted there.
   A port without a patch panel port is not affected.
 - The port's operational and administrative state as the poll last saw it is not considered: a
   free port is commonly shut down until it is handed out.
+- Each port names the patch panel port it is cabled to in `patch_panel_port` - or `null`: which
+  cross-connect an order for the port would use, and whether it is prewired or still to be made.
+  The first fields of a port of `GET /patch-panel-port` (see "Patch panels" below); `custid` is
+  always `null` here. The six fields before it are as they always were.
 
 ```http
 GET /port/free?infrastructure=1&limit=50
@@ -1953,9 +1957,15 @@ GET /port/free?infrastructure=1&limit=50
 {
   "ports": [
     { "switchport": 412, "name": "xe-0/0/9", "type": 0,
-      "switch": 7, "switch_name": "swi1-fra", "infrastructure": 1 }
+      "switch": 7, "switch_name": "swi1-fra", "infrastructure": 1,
+      "patch_panel_port": { "id": 12, "circuit_reference": "PPP-00012",
+        "name": "F1/F2 (Fibre, duplex port: 1)", "number": 1, "patch_panel": 4,
+        "patch_panel_name": "FR5-MMR-01", "state": 8, "custid": null } },
+    { "switchport": 413, "name": "xe-0/0/10", "type": 0,
+      "switch": 7, "switch_name": "swi1-fra", "infrastructure": 1,
+      "patch_panel_port": null }
   ],
-  "count": 1,
+  "count": 2,
   "truncated": false
 }
 ```
@@ -2244,9 +2254,10 @@ GET /patch-panel-port?facility=2&connector_type=3&state=1
 ```
 
 A prewired port's `switchport` is the port to order, on `switch` - when `GET /port/free` offers
-it, which it does unless the switch port is taken or out of service. For an available one the
-cross-connect to a switch port is still to be made: the switch ports to choose from are those
-`GET /port/free?switch=<id>` offers on the switches `GET /switch` places in facility 2.
+it, which it does unless the switch port is taken or out of service; there, too, the port names
+its `patch_panel_port`. For an available one the cross-connect to a switch port is still to be
+made: the switch ports to choose from are those `GET /port/free?switch=<id>` offers on the
+switches `GET /switch` places in facility 2.
 
 ## Onboarding
 
