@@ -103,6 +103,8 @@ class ConnectionController extends Common
      * Differences from the web wizard, all deliberate:
      *
      *   - `ipv4address`/`ipv6address` may be "auto".
+     *   - The switch port must be one GET port/free offers (switchPortRejection()), on the
+     *     infrastructure of the VLAN (infrastructureRejection()) - 422 otherwise.
      *   - What the web would show the operator without refusing - IRRDB filtering on a route
      *     server client whose member has no IRRDB source, the channel group and bundle name the
      *     LAG bookkeeping set or could not set - is returned as `warnings` (CollectsAlerts).
@@ -127,8 +129,9 @@ class ConnectionController extends Common
         $vlan = Vlan::findOrFail( $r->input( 'vlanid' ) );
 
         // Reject a switch port which is taken, is not a member port, or sits on another
-        // switch, before anything is written:
-        if( $error = self::switchPortRejection( $r->input( 'switch' ), $r->input( 'switchportid' ) ) ) {
+        // switch, or another infrastructure than the VLAN, before anything is written:
+        if( ( $error = self::switchPortRejection( $r->input( 'switch' ), $r->input( 'switchportid' ) ) )
+                || ( $error = self::infrastructureRejection( $vlan, SwitchPort::findOrFail( $r->input( 'switchportid' ) ) ) ) ) {
             return response()->json( [ 'message' => $error ], 422 );
         }
 
@@ -469,5 +472,55 @@ class ConnectionController extends Common
         }
 
         return OrderablePorts::rejection( $sp );
+    }
+
+    /**
+     * Reject a VLAN and a switch port of different infrastructures.
+     *
+     * An infrastructure is one switching fabric with its own VLANs; a port of one cannot carry
+     * a VLAN of another. Both often use the same tag for their peering LAN, so ids mixed up by
+     * a caller produce a connection the switch configures in its own VLAN of that tag, while the
+     * member's address and route server sessions belong to the other fabric's peering LAN. The
+     * web does not check this - an operator picks both from lists - and the switch must belong
+     * to an infrastructure there, so one without counts as a mismatch.
+     *
+     * Static for the onboarding endpoint and the physical interface writes.
+     *
+     * @param  Vlan        $vlan
+     * @param  SwitchPort  $sp
+     *
+     * @return string|null  an error message, or null when they belong together
+     */
+    public static function infrastructureRejection( Vlan $vlan, SwitchPort $sp ): ?string
+    {
+        $infrastructure = $sp->switcher?->infrastructure;
+
+        if( $infrastructure !== null && (int)$infrastructure === (int)$vlan->infrastructureid ) {
+            return null;
+        }
+
+        return "VLAN {$vlan->name} belongs to infrastructure {$vlan->infrastructureid}, switch port {$sp->name} to "
+            . ( $infrastructure === null ? 'none' : "infrastructure {$infrastructure}" ) . ' (switch '
+            . ( $sp->switcher?->name ?? 'none' ) . '). A connection\'s VLANs and ports must be on the same infrastructure.';
+    }
+
+    /**
+     * Reject a switch port on another infrastructure than one of a connection's VLANs - see
+     * infrastructureRejection().
+     *
+     * @param  VirtualInterface  $vi
+     * @param  SwitchPort        $sp
+     *
+     * @return string|null
+     */
+    public static function connectionInfrastructureRejection( VirtualInterface $vi, SwitchPort $sp ): ?string
+    {
+        foreach( Vlan::whereIn( 'id', VlanInterface::where( 'virtualinterfaceid', $vi->id )->select( 'vlanid' ) )->get() as $vlan ) {
+            if( $error = self::infrastructureRejection( $vlan, $sp ) ) {
+                return $error;
+            }
+        }
+
+        return null;
     }
 }

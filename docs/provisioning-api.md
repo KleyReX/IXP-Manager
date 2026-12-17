@@ -1115,7 +1115,11 @@ switch, that is a `409` and nothing is created.
 
 The switch port is checked before anything is written: it must exist, belong to `switch` and be
 one `GET /port/free` offers - no physical interface, the port and its switch active, an
-orderable type - otherwise `422`. The response is `201` with the connection and `warnings`. IRRDB filtering is on unless
+orderable type - and its switch must belong to the VLAN's infrastructure, otherwise `422`. An
+infrastructure is one switching fabric with its own VLANs, and the peering LANs of two of them
+often share a tag: ids mixed up by a caller would give a connection which the switch puts into
+its own VLAN of that tag, with an address and route server sessions of the other fabric. The web
+does not check this; an operator picks both from lists. The response is `201` with the connection and `warnings`. IRRDB filtering is on unless
 `irrdbfilter: false` is sent - the column default - so a route server client of a member without
 an IRRDB source is warned about.
 
@@ -1229,7 +1233,8 @@ further member of a LAG:
 `physical_interface` and `warnings`.
 
 - **The port passes the gate every member port passes**: it exists, belongs to `switch` and is
-  one `GET /port/free` offers - otherwise `422`. The web checks none of this.
+  one `GET /port/free` offers, on the infrastructure of the connection's VLANs - otherwise
+  `422`. The web checks none of this.
 - **A LAG stays on one switch.** A port on another switch than the connection's other ports is a
   `422`; the web only warns. IXP Manager assumes no multi-chassis LAGs, and the switch
   configuration export would name ports a switch does not have.
@@ -1285,8 +1290,9 @@ once means no configuration is ever generated for a 10G setting on a 100G port. 
 /physical-interface/{pi}` answers it too, always empty).
 
 On the web a move is a side effect of the edit form, which checks nothing about the target: a
-taken port ends in a `500`. Here the target passes the same gate as a new port (`422`), a LAG
-member stays on its LAG's switch (`422`), and the connection's channel group is validated again
+taken port ends in a `500`. Here the target passes the same gate as a new port (`422`) - a port
+on another infrastructure than the connection's VLANs included - a LAG member stays on its LAG's
+switch (`422`), and the connection's channel group is validated again
 on the new switch, which may already use it - `409`, and nothing moves. Asking for the port the
 interface is already on moves nothing. The new port becomes a peering port, or a reseller port if
 the old one was; the old one keeps its type, as on the web, and is free for the next order.
@@ -2062,9 +2068,10 @@ the same moment queues rather than deadlocks.
 - **No duplicate endpoint for VLAN interfaces.** The web's "duplicate VLAN interface" is
   `POST /connection/{vi}/vlan-interface` plus `POST /vlan-interface/{vli}/mac` here — or, to move
   rather than copy, `PATCH` with `vlanid`.
-- **The VLAN's infrastructure is not checked against the connection's switch.** Neither the web
-  nor `POST /member/{cust}/connection` checks it; doing it here alone would make the endpoints
-  disagree.
+- **A VLAN interface's VLAN is not checked against the infrastructure of the connection's
+  switch.** Creating a connection, and adding or moving one of its ports, refuses a VLAN and a
+  port of different infrastructures; adding a VLAN interface, or moving one to another VLAN,
+  does not check it yet, and neither does the web.
 - **Reference data is not changed here.** No endpoint changes a VLAN, a switch, a facility, a
   rack or a vendor, and an IRRDB source can be found or created but not changed or deleted;
   those remain web UI operations.

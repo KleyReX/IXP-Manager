@@ -636,4 +636,63 @@ class ConnectionTest extends TestCase
 
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'onbmtu' )->first() );
     }
+
+    /**
+     * A free port on a switch of the other infrastructure than VLAN 1's (CI data: switch 2,
+     * infrastructure 2).
+     */
+    private function portOfTheOtherInfrastructure(): SwitchPort
+    {
+        $sp = SwitchPort::whereIn( 'type', [ SwitchPort::TYPE_UNSET, SwitchPort::TYPE_PEERING ] )
+            ->whereDoesntHave( 'physicalInterface' )
+            ->whereHas( 'switcher', fn( $q ) => $q->where( 'active', true )->where( 'infrastructure', '!=', Vlan::findOrFail( 1 )->infrastructureid ) )
+            ->firstOrFail();
+
+        return $sp;
+    }
+
+    /**
+     * A VLAN and a switch port of different infrastructures: a port of one fabric cannot carry
+     * a VLAN of another. Both peering LANs often have the same tag, so mixed up ids would give
+     * a connection the switch puts into its own VLAN, with an address of the other's.
+     */
+    public function testAVlanAndAPortOfDifferentInfrastructuresAreRejected(): void
+    {
+        $cust = $this->createMember( self::PREFIX . 'infra' );
+        $sp   = $this->portOfTheOtherInfrastructure();
+
+        $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+            $this->payload( Vlan::findOrFail( 1 ), $sp )
+        )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', "VLAN Peering LAN 1 belongs to infrastructure 1, switch port {$sp->name} to "
+                . "infrastructure {$sp->switcher->infrastructure} (switch {$sp->switcher->name}). A connection's VLANs and "
+                . 'ports must be on the same infrastructure.' );
+
+        $this->assertSame( 0, VirtualInterface::where( 'custid', $cust->id )->count() );
+        $this->assertNull( PhysicalInterface::where( 'switchportid', $sp->id )->first() );
+    }
+
+    /**
+     * The same for the connection of an onboarding: nothing of the order is created.
+     */
+    public function testAnOnboardedVlanAndPortOfDifferentInfrastructuresAreRejected(): void
+    {
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', [
+            'member'     => [
+                'name'              => 'Connection Test infra',
+                'shortname'         => self::PREFIX . 'onbinfra',
+                'abbreviatedName'   => self::PREFIX . 'onbinfra',
+                'type'              => Customer::TYPE_FULL,
+                'status'            => Customer::STATUS_NORMAL,
+                'datejoin'          => '2026-01-01',
+                'autsys'            => 65551,
+            ],
+            'connection' => $this->payload( Vlan::findOrFail( 1 ), $this->portOfTheOtherInfrastructure() ),
+        ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'must be on the same infrastructure' ) );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'onbinfra' )->first() );
+    }
 }

@@ -375,6 +375,10 @@ class OnboardingController extends Common
 
         $sp = SwitchPort::findOrFail( $input[ 'switchportid' ] );
 
+        if( $error = ConnectionController::infrastructureRejection( $vlan, $sp ) ) {
+            throw new IpAllocationException( $error );
+        }
+
         $vi = VirtualInterface::create( array_merge( $input, [ 'custid' => $cust->id ] ) );
 
         PhysicalInterface::create( array_merge( $input, [

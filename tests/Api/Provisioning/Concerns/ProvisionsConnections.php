@@ -102,7 +102,10 @@ trait ProvisionsConnections
      */
     protected function createConnection( int $custId, SwitchPort $sp, array $overrides = [] ): VirtualInterface
     {
-        $vlanId = IPv4Address::whereDoesntHave( 'vlanInterface' )->value( 'vlanid' );
+        // a VLAN of the port's infrastructure, which is the only kind its connection can have
+        $vlanId = IPv4Address::whereDoesntHave( 'vlanInterface' )
+            ->whereHas( 'vlan', fn( $q ) => $q->where( 'infrastructureid', $sp->switcher?->infrastructure ) )
+            ->value( 'vlanid' );
 
         $this->assertNotNull( Vlan::find( $vlanId ), 'the CI dataset has no VLAN with a free address' );
 

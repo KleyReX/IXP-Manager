@@ -2788,7 +2788,9 @@ paths:
         when it does not exist, belongs to a different switch than `switch` names, or is not one
         `GET /port/free` offers: it already has a physical interface, it or its switch is
         inactive, or its type is not orderable (*unset* or *peering*, see
-        `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`).
+        `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`). Its switch must belong to the infrastructure
+        of `vlanid`: the peering LANs of two infrastructures often share a tag, and mixed up ids
+        would put the member into one fabric's VLAN with an address of the other's.
       requestBody:
         required: true
         content:
@@ -2984,6 +2986,13 @@ paths:
                   summary: switch taken out of service between listing and ordering
                   value:
                     message: Switch port xe-0/0/9 is on a switch which is not active.
+                otherInfrastructure:
+                  summary: the VLAN and the switch port belong to different infrastructures
+                  value:
+                    message: >-
+                      VLAN Peering LAN 1 belongs to infrastructure 1, switch port xe-0/0/9 to
+                      infrastructure 2 (switch vc513). A connection's VLANs and ports must be on
+                      the same infrastructure.
                 portInactive:
                   summary: switch port taken out of service
                   value:
@@ -3461,6 +3470,8 @@ paths:
         - the switch port does not exist, belongs to another switch than `switch`, or is not one
           `GET /port/free` offers (a physical interface, the port or its switch inactive, a type
           which is not orderable) - `422`, as for `POST /member/{cust}/connection`;
+        - the port's switch belongs to another infrastructure than the connection's VLANs -
+          `422`;
         - the port is on another switch than the connection's other ports - `422`, a LAG cannot
           span switches; `409` when a concurrent request moved them there while this one waited
           for the connection's lock;
@@ -3797,8 +3808,9 @@ paths:
 
         On the web a move is a side effect of the edit form, which checks nothing about the
         target: a taken port ends in a `500` on the unique index. Here the target passes the
-        gate of `POST /member/{cust}/connection` (`422`), a LAG member stays on the switch of the
-        LAG's other members (`422`), and the connection's channel group is validated again on the
+        gate of `POST /member/{cust}/connection` (`422`) - a port on another infrastructure than
+        the connection's VLANs included - a LAG member stays on the switch of the LAG's other
+        members (`422`), and the connection's channel group is validated again on the
         new switch, which may already use it (`409`, rolled back). Asking for the port the
         interface is already on moves nothing.
 

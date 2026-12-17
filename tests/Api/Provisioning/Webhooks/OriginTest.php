@@ -153,7 +153,8 @@ class OriginTest extends TestCase
             'member'     => $this->memberPayload( 'whonb' ),
             'user'       => [ 'name' => 'Onboarding User', 'username' => 'whonbuser', 'email' => 'whonb@example.com', 'privs' => User::AUTH_CUSTADMIN ],
             'connection' => [
-                'vlanid'        => \IXP\Models\IPv4Address::whereDoesntHave( 'vlanInterface' )->value( 'vlanid' ),
+                'vlanid'        => \IXP\Models\IPv4Address::whereDoesntHave( 'vlanInterface' )
+                    ->whereHas( 'vlan', fn( $q ) => $q->where( 'infrastructureid', $sp->switcher->infrastructure ) )->value( 'vlanid' ),
                 'switch'        => $sp->switchid,
                 'switchportid'  => $sp->id,
                 'speed'         => 10000,

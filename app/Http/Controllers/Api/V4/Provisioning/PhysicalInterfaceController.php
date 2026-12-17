@@ -113,6 +113,8 @@ class PhysicalInterfaceController extends Common
      *     same answer POST member/{cust}/connection gives;
      *   - a port on another switch than the connection's other ports - 422, or 409 when they
      *     were moved there while this request waited for the connection's lock;
+     *   - a port on another infrastructure than the connection's VLANs - 422
+     *     (ConnectionController::infrastructureRejection());
      *   - a second port on a connection which is not LAG framed - 409. The switch
      *     configuration export renders only the first port of such a connection, so the new
      *     port would never be configured. LAG framing is switched on with PATCH
@@ -141,7 +143,7 @@ class PhysicalInterfaceController extends Common
 
         $sp = SwitchPort::findOrFail( $r->input( 'switchportid' ) );
 
-        if( $error = self::lagSwitchRejection( $vi, $sp ) ) {
+        if( ( $error = self::lagSwitchRejection( $vi, $sp ) ) || ( $error = ConnectionController::connectionInfrastructureRejection( $vi, $sp ) ) ) {
             return response()->json( [ 'message' => $error ], 422 );
         }
 
@@ -262,8 +264,9 @@ class PhysicalInterfaceController extends Common
      *
      * On the web a move is a side effect of the edit form, which checks nothing about the
      * target: a taken port ends in a 500 on the unique index. Here the target passes the same
-     * gate as a new connection's port and must keep a LAG on one switch, which is checked again
-     * under the connection's lock (409 if a concurrent move has changed that). The connection's
+     * gate as a new connection's port, must be on the infrastructure of the connection's VLANs,
+     * and must keep a LAG on one switch, which is checked again under the connection's lock (409
+     * if a concurrent move has changed that). The connection's
      * channel group is validated again afterwards: the new switch may already use it, which
      * the web does not notice. Asking for the port the interface is already on moves nothing.
      *
@@ -300,7 +303,8 @@ class PhysicalInterfaceController extends Common
 
         $sp = SwitchPort::findOrFail( $target );
 
-        if( $moving && $vi && ( $error = self::lagSwitchRejection( $vi, $sp, $pi ) ) ) {
+        if( $moving && $vi && ( ( $error = self::lagSwitchRejection( $vi, $sp, $pi ) )
+                || ( $error = ConnectionController::connectionInfrastructureRejection( $vi, $sp ) ) ) ) {
             return response()->json( [ 'message' => $error ], 422 );
         }
 

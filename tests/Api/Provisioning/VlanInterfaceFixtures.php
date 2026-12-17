@@ -30,6 +30,7 @@ use IXP\Models\{
     IPv6Address,
     SwitchPort,
     VirtualInterface,
+    Vlan,
     VlanInterface
 };
 
@@ -77,11 +78,15 @@ trait VlanInterfaceFixtures
         return Customer::where( 'shortname', $shortname )->firstOrFail();
     }
 
-    protected function freeSwitchPort(): SwitchPort
+    /**
+     * A free member port, on a switch of the infrastructure given if one is.
+     */
+    protected function freeSwitchPort( ?int $infrastructure = null ): SwitchPort
     {
         $sp = SwitchPort::whereIn( 'type', [ SwitchPort::TYPE_UNSET, SwitchPort::TYPE_PEERING ] )
             ->whereDoesntHave( 'physicalInterface' )
-            ->whereHas( 'switcher', fn( $q ) => $q->where( 'active', true ) )
+            ->whereHas( 'switcher', fn( $q ) => $q->where( 'active', true )
+                ->when( $infrastructure !== null, fn( $q ) => $q->where( 'infrastructure', $infrastructure ) ) )
             ->orderBy( 'id' )
             ->first();
 
@@ -93,11 +98,12 @@ trait VlanInterfaceFixtures
     /**
      * A new member with a connection: one VLAN interface in VLAN 1, IPv4 only, route server
      * client with IRRDB filtering - and, the member having no IRRDB source, the IRRDB warning.
+     * The port is on the infrastructure of the VLAN, which a connection's ports must be.
      */
     protected function createConnection( string $shortname, array $overrides = [] ): VirtualInterface
     {
         $cust = $this->createMember( $shortname );
-        $sp   = $this->freeSwitchPort();
+        $sp   = $this->freeSwitchPort( Vlan::findOrFail( $overrides[ 'vlanid' ] ?? 1 )->infrastructureid );
 
         $this->withKey()->postJson( self::BASE . "/member/{$cust->id}/connection", array_merge( [
             'vlanid'        => 1,

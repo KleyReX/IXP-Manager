@@ -506,13 +506,13 @@ class PhysicalInterfaceTest extends TestCase
      */
     public function testMovingAndChangingTheSpeedInOneStep(): void
     {
-        $new = $this->freePort( 2 );
+        $new = $this->freePort( 1 );
 
         $response = $this->provisioning( 'POST', 'physical-interface/' . self::PLAIN_PI . '/move', [
-            'switch'        => 2,
+            'switch'        => 1,
             'switchportid'  => $new->id,
             'speed'         => 10000,
-        ] )->assertOk()->assertJsonPath( 'physical_interface.switch', 2 )->assertJsonPath( 'physical_interface.speed', 10000 );
+        ] )->assertOk()->assertJsonPath( 'physical_interface.switchport', $new->id )->assertJsonPath( 'physical_interface.speed', 10000 );
 
         $this->assertEqualsCanonicalizing( [ 'switchportid', 'speed' ], $response->json( 'changed' ) );
     }
@@ -535,6 +535,36 @@ class PhysicalInterfaceTest extends TestCase
             ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'already assigned' ) );
 
         $this->assertSame( 8, PhysicalInterface::findOrFail( self::PLAIN_PI )->switchportid );
+    }
+
+    /**
+     * A move to a switch of another infrastructure than the connection's VLANs (CI data: the
+     * plain connection is in VLAN 1, infrastructure 1; switch 2 is infrastructure 2).
+     */
+    public function testMovingToAnotherInfrastructureIsRefused(): void
+    {
+        $this->provisioning( 'POST', 'physical-interface/' . self::PLAIN_PI . '/move', [ 'switch' => 2, 'switchportid' => $this->freePort( 2 )->id ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'must be on the same infrastructure' ) );
+
+        $this->assertSame( 8, (int)PhysicalInterface::findOrFail( self::PLAIN_PI )->switchportid );
+    }
+
+    /**
+     * A port for a connection which has none - the web can leave one so - is checked against
+     * the connection's VLANs too.
+     */
+    public function testAddingAPortOfAnotherInfrastructureIsRefused(): void
+    {
+        DB::table( 'physicalinterface' )->where( 'id', self::PLAIN_PI )->delete();
+
+        $this->provisioning( 'POST', 'connection/' . self::PLAIN . '/physical-interface', [
+            'switch' => 2, 'switchportid' => $this->freePort( 2 )->id, 'speed' => 1000,
+        ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'must be on the same infrastructure' ) );
+
+        $this->assertSame( 0, PhysicalInterface::where( 'virtualinterfaceid', self::PLAIN )->count() );
     }
 
     public function testMovingWithoutATargetIsRejected(): void
@@ -565,6 +595,10 @@ class PhysicalInterfaceTest extends TestCase
     public function testTheChannelGroupIsCheckedOnTheNewSwitch(): void
     {
         $taken = VirtualInterface::findOrFail( self::LAG_ONE_PORT )->channelgroup;   // on switch2
+
+        // the CI data has one switch per infrastructure: switch 2 joins the plain connection's,
+        // so that the move is to another switch the connection's VLAN can be on
+        DB::table( 'switch' )->where( 'id', 2 )->update( [ 'infrastructure' => 1 ] );
 
         $this->provisioning( 'PATCH', 'connection/' . self::PLAIN, [ 'lag_framing' => true, 'channelgroup' => $taken ] )
             ->assertOk()
