@@ -47,8 +47,9 @@ use IXP\Support\Provisioning\SideEffect;
  * Provisioning API - Billing and Registration Details Controller
  *
  * Reads and changes a member's registered company details and billing details - the web's
- * "Billing / Registration Details" form. POST member creates both records empty; this is how
- * an external system fills them without writing to the database.
+ * "Billing / Registration Details" form. POST member and POST onboarding create both records -
+ * the registered name set to the member's name, everything else empty; this is how an external
+ * system fills them without writing to the database.
  *
  * update() mirrors CustomerController::storeBillingAndRegDetails() rather than calling it, for
  * the usual reason (redirects, flash messages), and departs from it deliberately in three
