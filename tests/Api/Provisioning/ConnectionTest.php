@@ -585,4 +585,55 @@ class ConnectionTest extends TestCase
             ->assertStatus( 422 )
             ->assertJsonValidationErrors( [ 'ipv4hostname' ] );
     }
+
+    /**
+     * The MTU is validated as on the web's virtual interface form and by PATCH connection/{vi}:
+     * 1 to 64000. A connection created with 0 or more could not be changed by any later PATCH,
+     * which validates the whole record.
+     */
+    public function testAnMtuOutsideTheWebRangeIsRejected(): void
+    {
+        $cust = $this->createMember( self::PREFIX . 'mtu' );
+
+        foreach( [ 0, 64001 ] as $mtu ) {
+            $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+                $this->payload( $this->vlanWithFreeAddresses(), $this->freeSwitchPort(), [ 'mtu' => $mtu ] )
+            )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'mtu' ] );
+        }
+
+        $this->assertSame( 0, VirtualInterface::where( 'custid', $cust->id )->count() );
+
+        $id = $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+            $this->payload( $this->vlanWithFreeAddresses(), $this->freeSwitchPort(), [ 'mtu' => 9000 ] )
+        )->assertStatus( 201 )->json( 'connection.id' );
+
+        $this->key()->patchJson( "/admin/api/v4/provisioning/connection/{$id}", [ 'description' => 'changed' ] )->assertOk();
+    }
+
+    /**
+     * The same rule for the connection of an onboarding.
+     */
+    public function testAnOnboardedConnectionWithAnMtuOutsideTheWebRangeIsRejected(): void
+    {
+        foreach( [ 0, 64001 ] as $mtu ) {
+            $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', [
+                'member'     => [
+                    'name'              => 'Connection Test mtu',
+                    'shortname'         => self::PREFIX . 'onbmtu',
+                    'abbreviatedName'   => self::PREFIX . 'onbmtu',
+                    'type'              => Customer::TYPE_FULL,
+                    'status'            => Customer::STATUS_NORMAL,
+                    'datejoin'          => '2026-01-01',
+                    'autsys'            => 65551,
+                ],
+                'connection' => $this->payload( $this->vlanWithFreeAddresses(), $this->freeSwitchPort(), [ 'mtu' => $mtu ] ),
+            ] )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'connection.mtu' ] );
+        }
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'onbmtu' )->first() );
+    }
 }

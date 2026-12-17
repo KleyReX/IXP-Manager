@@ -27,6 +27,7 @@ use IXP\Http\Requests\Api\V4\Provisioning\StoreUser;
 use IXP\Http\Requests\Api\V4\Provisioning\StoreConnection;
 use IXP\Http\Requests\Api\V4\Provisioning\UpdateCustomer;
 use IXP\Http\Requests\Customer\Store as WebStoreCustomer;
+use IXP\Http\Requests\StoreVirtualInterface as WebStoreVirtualInterface;
 use IXP\Http\Requests\StoreVirtualInterfaceWizard as WebStoreWizard;
 use IXP\Http\Requests\User\Store as WebStoreUser;
 use IXP\Models\Customer;
@@ -249,6 +250,25 @@ class RulesParityTest extends TestCase
             array_intersect_key( StoreConnection::delta(), $web->rules() ),
             'The connection delta shadows a rule which already exists upstream - it belongs in overrides().'
         );
+    }
+
+    /**
+     * The fields the connection delta adds which the web's virtual interface form has too - the
+     * name, the description, the MTU - are validated as there, and so as PATCH connection/{vi}
+     * validates them. With a looser rule a connection could be created which no PATCH would
+     * accept any more.
+     */
+    public function testConnectionDeltaFollowsTheVirtualInterfaceForm(): void
+    {
+        $web    = ( new WebStoreVirtualInterface )->rules();
+        $shared = array_intersect_key( StoreConnection::delta(), $web );
+
+        $this->assertEqualsCanonicalizing( [ 'name', 'description', 'mtu' ], array_keys( $shared ) );
+
+        foreach( $shared as $field => $rule ) {
+            $this->assertEqualsCanonicalizing( explode( '|', $web[ $field ] ), explode( '|', $rule ),
+                "The connection delta validates '{$field}' otherwise than the virtual interface form." );
+        }
     }
 
     /**

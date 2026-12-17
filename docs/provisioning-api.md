@@ -1922,7 +1922,10 @@ string reached `IdnValidate`, whose `idn_to_ascii()` throws a `TypeError` - a `5
 `422`, for `POST /member/{cust}/connection` and the connection section of `POST /onboarding`
 alike. `RulesParityTest` holds the override to exactly the wizard rule plus `bail`. The delta adds
 the fields the wizard has no form control for: `name`, `description`, `mtu`, `lag_framing`,
-`fastlacp` and `busyhost`.
+`fastlacp` and `busyhost`. `name`, `description` and `mtu` take the rules of the web's virtual
+interface form - an MTU from 1 to 64000 - which `PATCH /connection/{vi}` validates the whole
+record against; a connection created with an MTU outside them could not be changed by any later
+`PATCH`.
 
 (`rate_limit` and `autoneg` were in that delta until this branch was rebased from v7.3.1 onto
 `main`, where upstream had added them to the wizard request itself. RulesParityTest failed on

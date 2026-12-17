@@ -22,6 +22,7 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use IXP\Http\Requests\StoreVirtualInterface;
 use IXP\Http\Requests\StoreVirtualInterfaceWizard;
 use IXP\Models\Customer;
 use IXP\Models\PhysicalInterface;
@@ -54,14 +55,21 @@ class StoreConnection extends StoreVirtualInterfaceWizard
     /**
      * Rules added on top of the inherited wizard rules.
      *
+     * The wizard has no form control for the name, the description and the MTU; the web's
+     * virtual interface form has, and they take its rules - which PATCH connection/{vi}
+     * (UpdateConnection) validates the whole record against. A value this accepted beyond them,
+     * an MTU of 0 say, made every later PATCH of the connection fail on a field it did not send.
+     *
      * @return array<string,mixed>
      */
     public static function delta(): array
     {
+        $web = ( new StoreVirtualInterface )->rules();
+
         return [
-            'name'          => 'nullable|string|max:255',
-            'description'   => 'nullable|string|max:255',
-            'mtu'           => 'nullable|integer|min:0',
+            'name'          => $web[ 'name' ],
+            'description'   => $web[ 'description' ],
+            'mtu'           => $web[ 'mtu' ],
             'lag_framing'   => 'boolean',
             'fastlacp'      => 'boolean',
             'busyhost'      => 'boolean',

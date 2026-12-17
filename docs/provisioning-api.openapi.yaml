@@ -7858,7 +7858,8 @@ components:
 
         Validated by `StoreConnection`, which is `IXP\Http\Requests\StoreVirtualInterfaceWizard`
         plus a delta of `name`, `description`, `mtu`, `lag_framing`, `fastlacp` and `busyhost` —
-        all fillable columns an unattended caller has no other way to set — with
+        all fillable columns an unattended caller has no other way to set; `name`, `description`
+        and `mtu` with the rules of the web's virtual interface form, as `PATCH` has them — with
         `ipv4address` / `ipv6address` replaced so that they also accept `"auto"`, and
         `ipv4hostname` / `ipv6hostname` replaced by the wizard's rule with `bail` in front.
 
@@ -7918,7 +7919,8 @@ components:
           maxLength: 255
         mtu:
           type: [ integer, 'null' ]
-          minimum: 0
+          minimum: 1
+          maximum: 64000
         trunk:
           type: boolean
         lag_framing:
