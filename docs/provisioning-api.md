@@ -148,6 +148,11 @@ see *Validation* below.
 }
 ```
 
+`shortname` is lower-case letters and digits only (`^[a-z0-9]+$`), at most 30 characters, and
+unique. The web rule enforces the format in full since upstream #1205; before, a shortname only
+had to contain one such character, so existing members may hold others — see *Changing a
+member* for how those are treated. `datejoin` and `dateleave` are `Y-m-d`.
+
 `peeringdb_oauth` — whether the member's users may log in with their PeeringDB account — is
 accepted on creation as well as on change. Left out, it takes the database default, which is
 `true`, as in the web form, where the box is ticked for a new member. The `member` section of

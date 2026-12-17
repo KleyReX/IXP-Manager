@@ -152,6 +152,24 @@ class MemberRequestTest extends TestCase
     }
 
     /**
+     * A new shortname is lower-case letters and digits only - the web rule since #1205, which
+     * used to accept anything containing one such character. POST member and the member section
+     * of an onboarding order refuse anything else.
+     */
+    public function testANewShortnameIsLowerCaseLettersAndDigitsOnly(): void
+    {
+        foreach( [ 'prov-req', 'Provreq', 'prov_req', 'prov.req' ] as $shortname ) {
+            $this->key()->postJson( '/admin/api/v4/provisioning/member', $this->payload( $shortname ) )
+                ->assertStatus( 422 )->assertJsonValidationErrors( [ 'shortname' ] );
+
+            $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', [ 'member' => $this->payload( $shortname ) ] )
+                ->assertStatus( 422 )->assertJsonValidationErrors( [ 'member.shortname' ] );
+        }
+
+        $this->assertSame( 0, Customer::where( 'name', 'like', 'Provisioning Request Test prov%' )->count() );
+    }
+
+    /**
      * Regression: `cust` in the body of a create ended in a 500 - the inherited unique rule
      * dereferenced it as the route member. An `id` is ignored as well.
      */
