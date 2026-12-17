@@ -78,7 +78,7 @@ info:
     | `IXP_API_PROVISIONING_ALLOWED_IPS` | `""` | comma-separated addresses / CIDR, IPv4 and IPv6; a malformed entry matches nothing |
     | `IXP_API_PROVISIONING_RATE_LIMIT` | `60` | requests per minute per user (the key's owner); `0` disables |
     | `IXP_API_PROVISIONING_MANAGE_SUPERUSERS` | `false` | let the API grant superuser privileges and change superusers (see below) |
-    | `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` | `0,1` | switch port types which can be ordered: `0` unset, `1` peering; nothing else counts |
+    | `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` | `0,1` | switch port types which can be ordered: `0` unset, `1` peering; nothing else counts, and a value with neither means `1` |
 
     ## Conventions
 

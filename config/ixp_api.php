@@ -291,7 +291,9 @@ return [
         | The switch port types an ordering system may give a member - offered by
         | GET port/free and accepted wherever a port is ordered. Comma-separated
         | type numbers; only 0 (unset) and 1 (peering) count, anything else is
-        | ignored, and nothing usable means the default "0,1".
+        | ignored. Empty means the default "0,1"; a value with nothing usable in
+        | it - a typo such as "peering" - means "1", so that a mistake restricts
+        | ordering rather than widening it.
         |
         | The SNMP poll adds every new interface as an unset port. An installation
         | which classifies its member ports as peering can set "1", so that an

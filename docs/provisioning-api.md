@@ -1619,7 +1619,8 @@ takes a switch port applies the same rule, so a port offered here is accepted th
   installation which classifies its member ports as *peering* can set
   `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES=1`: then only those are offered and accepted, and
   nothing the poll adds is sold before someone has looked at it. The default, `0,1`, keeps
-  *unset* ports orderable, as the web UI does.
+  *unset* ports orderable, as the web UI does. Only `0` and `1` count; a value with neither -
+  `peering`, say - is read as `1`, so that a typo restricts ordering rather than widening it.
 - An inactive port - taken out of service in the web UI, typically because it no longer exists
   on the switch: the poll leaves such a port in the database - is never offered nor accepted.
 - The port's operational and administrative state as the poll last saw it is not considered: a

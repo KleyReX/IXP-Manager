@@ -69,15 +69,25 @@ final class OrderablePorts
 
     /**
      * The orderable types as configured: a comma separated list of switch port type numbers,
-     * of which only those of a member port count. Nothing usable configured means the default.
+     * of which only those of a member port count.
+     *
+     * Nothing configured means the default. A value with nothing usable in it - "peering" for
+     * "1", say - means peering only: the setting exists to restrict ordering, so a mistake in
+     * it restricts rather than silently falls back to the wider default.
      *
      * @return array<int,int>
      */
     public static function types(): array
     {
+        $configured = trim( config( 'ixp_api.provisioning.orderable_port_types' ) );
+
+        if( $configured === '' ) {
+            return self::MEMBER_TYPES;
+        }
+
         $types = [];
 
-        foreach( explode( ',', config( 'ixp_api.provisioning.orderable_port_types' ) ) as $type ) {
+        foreach( explode( ',', $configured ) as $type ) {
             $type = trim( $type );
 
             if( ctype_digit( $type ) && in_array( (int)$type, self::MEMBER_TYPES, true ) ) {
@@ -88,7 +98,7 @@ final class OrderablePorts
         $types = array_unique( $types );
         sort( $types );
 
-        return $types === [] ? self::MEMBER_TYPES : $types;
+        return $types === [] ? [ SwitchPort::TYPE_PEERING ] : $types;
     }
 
     /**

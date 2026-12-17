@@ -228,7 +228,8 @@ class OrderablePortsTest extends TestCase
 
     /**
      * Only member port types count: an infrastructure type is never orderable, whatever is
-     * configured, and nothing usable configured is the default.
+     * configured. Nothing configured is the default; a value with nothing usable in it is
+     * peering only - a typo restricts ordering, rather than widening it to the default.
      */
     public function testTheConfiguredTypesAreLimitedToMemberPorts(): void
     {
@@ -236,9 +237,11 @@ class OrderablePortsTest extends TestCase
             '0,1'        => [ 0, 1 ],
             '1'          => [ 1 ],
             ' 1 , 3 '    => [ 1 ],
-            '3,6,7'      => [ 0, 1 ],
+            '3,6,7'      => [ 1 ],
             ''           => [ 0, 1 ],
-            'peering'    => [ 0, 1 ],
+            ' '          => [ 0, 1 ],
+            'peering'    => [ 1 ],
+            '1;'         => [ 1 ],
             '1,1'        => [ 1 ],
             '1,0'        => [ 0, 1 ],
         ];
@@ -254,6 +257,25 @@ class OrderablePortsTest extends TestCase
 
         $this->assertNotContains( $core->id, $this->offered() );
         $this->order( $core )->assertStatus( 422 );
+    }
+
+    /**
+     * A typo where peering only was meant: an unset port the SNMP poll added is neither offered
+     * nor accepted.
+     */
+    public function testAnUnusableSettingOffersPeeringPortsOnly(): void
+    {
+        config( [ 'ixp_api.provisioning.orderable_port_types' => 'peering' ] );
+
+        $unset   = $this->freePortOfType( SwitchPort::TYPE_UNSET );
+        $peering = $this->freePortOfType( SwitchPort::TYPE_PEERING, 1 );
+
+        $this->assertNotContains( $unset->id, $this->offered() );
+        $this->assertContains( $peering->id, $this->offered() );
+
+        $this->order( $unset )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', "Switch port {$unset->name} has type 0, which this installation does not offer for ordering (orderable types: 1)." );
     }
 
     // ---- one predicate -----------------------------------------------------------------------------
