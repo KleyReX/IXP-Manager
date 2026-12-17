@@ -85,6 +85,11 @@ class ConnectionLockingTest extends TestCase
         . 'from `physicalinterface` where `virtualinterfaceid` = \?\)$/';
 
     /**
+     * The lock on a connection's row, as LagBookkeeping::lockConnection() takes it.
+     */
+    private const string CONNECTION_LOCK = '/^select `id` from `virtualinterface` where `virtualinterface`.`id` = \? limit 1 for update$/';
+
+    /**
      * lagSwitchRejection() for a port which is moving: the other ports' switches.
      */
     private const string SWITCHES_OF_OTHERS = '/^select distinct `switchid` from `switchport` where `id` in \(select '
@@ -317,5 +322,56 @@ class ConnectionLockingTest extends TestCase
 
         $this->assertTrue( $ran, 'the simulated competing request never ran' );
         $this->assertSame( 1, (int)VirtualInterface::findOrFail( self::LAG_TWO_PORTS )->channelgroup );
+    }
+
+    // ---- DELETE connection/{vi} ----------------------------------------------------------------
+
+    /**
+     * Removing a connection locks its switches and its row before it reads what to remove.
+     */
+    public function testRemovingAConnectionLocksItBeforeReadingIt(): void
+    {
+        $vi = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
+
+        $transactions = $this->transactionQueries(
+            fn() => $this->provisioning( 'DELETE', "connection/{$vi->id}" )->assertOk()
+        );
+
+        $this->assertLockedBeforeFirstPlainRead(
+            $this->transactionWith( $transactions, '/^delete from `virtualinterface`/' ),
+            [ self::SWITCH_LOCK, self::CONNECTION_LOCK ]
+        );
+    }
+
+    /**
+     * A port added to the connection by a request this one waited for is removed as the others
+     * are - by deletePi(), which here unlinks its reseller fanout port and says so - and not by
+     * the foreign key's cascade, after that request had answered 201, without a word.
+     */
+    public function testAPortAddedWhileTheRemovalWaitedIsRemovedAsTheOthers(): void
+    {
+        $vi    = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
+        $added = null;
+
+        // after the connection's ports were first read - whether it belongs to a core bundle
+        $this->interveneBeforeTransaction( '/ from `coreinterfaces` where /', 1, function() use ( $vi, &$added ) {
+            $added = PhysicalInterface::create( [
+                'switchportid'          => $this->freePort( self::SWITCH )->id,
+                'virtualinterfaceid'    => $vi->id,
+                'status'                => PhysicalInterface::STATUS_CONNECTED,
+                'speed'                 => 10000,
+                'duplex'                => 'full',
+            ] );
+
+            $added->switchPort->update( [ 'type' => SwitchPort::TYPE_PEERING ] );
+            $this->linkFanout( $added );
+        }, $ran );
+
+        $response = $this->provisioning( 'DELETE', "connection/{$vi->id}" )->assertOk();
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertNull( PhysicalInterface::find( $added->id ) );
+        $this->assertCount( 1, array_filter( $response->json( 'warnings' ),
+            fn( $w ) => str_starts_with( $w, "Physical interface {$added->id} of connection {$vi->id} was linked to reseller fanout port" ) ) );
     }
 }

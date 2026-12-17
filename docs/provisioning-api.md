@@ -2016,7 +2016,9 @@ or a physical interface therefore runs in one transaction which first locks the 
 switches involved, then the connection's row. Creating a connection - `POST
 /member/{cust}/connection` and the connection of `POST /onboarding` - locks the switch of its port
 before it reads or writes anything else. The same lock means two removals cannot each take one of
-a connection's last two ports. Which switches to lock is read before the transaction; if a
+a connection's last two ports. `DELETE /connection/{vi}` takes the locks too, and reads what to
+remove under them: a port or VLAN interface which a request it waited for added is removed with
+the others, rather than by the foreign keys' cascade without any record of it. Which switches to lock is read before the transaction; if a
 request this one waited for has moved a port of the connection to a switch not locked, or to
 another switch than a new port's - a LAG across two switches - the answer is `409` and nothing is
 written: retry the request.

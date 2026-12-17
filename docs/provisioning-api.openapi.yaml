@@ -3453,14 +3453,24 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            The virtual interface belongs to a core bundle. Nothing was deleted — remove the
-            core bundle first.
+            The virtual interface belongs to a core bundle - remove the core bundle first - or a
+            concurrent request moved one of its ports to another switch while this one waited
+            for the connection's lock - retry. Nothing was deleted.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                message: This connection belongs to a core bundle. Delete the core bundle first.
+              examples:
+                coreBundle:
+                  summary: a connection of a core bundle
+                  value:
+                    message: This connection belongs to a core bundle. Delete the core bundle first.
+                switchesChanged:
+                  summary: a concurrent request moved a port of the connection to another switch
+                  value:
+                    message: >-
+                      The physical interfaces of connection 501 were moved to another switch while
+                      this request was waiting for it. Nothing was changed - retry the request.
         '422':
           $ref: '#/components/responses/InvalidCorrelationId'
         '429':

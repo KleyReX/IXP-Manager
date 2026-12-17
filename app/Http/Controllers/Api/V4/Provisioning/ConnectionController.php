@@ -431,21 +431,44 @@ class ConnectionController extends Common
      * endpoint's answer; what it did to a reseller fanout link - another member's port, which
      * the caller would otherwise not hear of - is, as `warnings`.
      *
+     * The connection is locked as every other write of it locks it (lockConnection()), and torn
+     * down as it is under the lock. A physical or VLAN interface which a request this one waited
+     * for added would otherwise be missing from what was read before, and go with the
+     * connection by the foreign keys' ON DELETE CASCADE - after that request had answered 201,
+     * with no model event, so no log entry and no webhook. Whether the connection belongs to a
+     * core bundle is asked again under the lock for the same reason.
+     *
      * @param  VirtualInterface  $vi
      *
      * @return JsonResponse
      */
     public function destroy( VirtualInterface $vi ): JsonResponse
     {
+        $coreBundle = 'This connection belongs to a core bundle. Delete the core bundle first.';
+
         if( $vi->getCoreBundle() ) {
-            return response()->json( [
-                'message' => 'This connection belongs to a core bundle. Delete the core bundle first.',
-            ], 409 );
+            return response()->json( [ 'message' => $coreBundle ], 409 );
         }
 
-        $custName = $vi->customer?->name ?? 'unknown';
+        $custName  = $vi->customer?->name ?? 'unknown';
+        $switchIds = self::switchIdsOf( $vi );
 
-        $receipt = DB::transaction( fn() => $this->tearDownConnection( $vi ) );
+        try {
+            $receipt = DB::transaction( function() use ( $vi, $switchIds, $coreBundle ) {
+                $this->lockConnection( $vi, $switchIds );
+
+                // a fresh instance, whose relations are read under the lock - see above
+                $current = VirtualInterface::findOrFail( $vi->id );
+
+                if( $current->getCoreBundle() ) {
+                    throw new ConnectionConflict( $coreBundle );
+                }
+
+                return $this->tearDownConnection( $current );
+            }, attempts: 3 );
+        } catch( ConnectionConflict $e ) {
+            return response()->json( [ 'message' => $e->getMessage() ], 409 );
+        }
 
         Log::notice( "Provisioning API: deleted connection {$vi->id} for {$custName} as "
             . Auth::user()->username );
