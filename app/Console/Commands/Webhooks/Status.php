@@ -29,6 +29,7 @@ use IXP\Console\Commands\Command;
 use IXP\Models\WebhookDelivery;
 
 use IXP\Services\Webhooks\{
+    Deliverer,
     Endpoints,
     Recorder
 };
@@ -37,8 +38,8 @@ use IXP\Services\Webhooks\{
  * Show the state of the outgoing webhooks: configuration, backlog, failures.
  *
  * With --check it doubles as a monitoring probe: the exit code is 1 when an endpoint is
- * misconfigured, an event has been given up on, or the oldest undelivered event has waited longer
- * than --max-wait minutes.
+ * misconfigured, an event has been given up on, the receiver rejects every event, or the oldest
+ * undelivered event has waited longer than --max-wait minutes.
  *
  * @author     KleyReX
  * @category   IXP
@@ -121,6 +122,11 @@ class Status extends Command
                     . "{$head->attempts} attempt(s)"
                     . ( $head->next_attempt_at ? ', next ' . $head->next_attempt_at->toDateTimeString() : '' )
                     . ( $head->last_error ? ", last error: {$head->last_error}" : '' ) );
+
+                if( $head->status === WebhookDelivery::STATUS_RETRYING && in_array( $head->last_http_status, Deliverer::PERMANENT, true ) ) {
+                    $problems[] = "endpoint {$name}: the receiver rejects every event (HTTP {$head->last_http_status}), the queue is held - "
+                        . 'check its signature verification and clock';
+                }
 
                 if( $waiting >= (int)$this->option( 'max-wait' ) ) {
                     $problems[] = "endpoint {$name}: the oldest undelivered event has waited {$waiting} minutes";

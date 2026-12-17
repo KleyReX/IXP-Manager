@@ -96,6 +96,8 @@ base64-decoded part of the secret after `whsec_`. A receiver must:
 - verify **over the raw body**, before decoding the JSON;
 - reject a timestamp more than five minutes from its own clock (replays);
 - compare in constant time, and accept the request if **any** of the signatures matches;
+- answer a request that does not verify - wrong or missing signature, timestamp missing or out of
+  range - with **`401`**, never with `400` or `422` (see below);
 - answer `2xx` within the timeout (10 seconds) and do the work afterwards.
 
 ```php
@@ -142,8 +144,20 @@ example must verify (with the clock at `1614265330`):
 | Response | Outcome |
 | --- | --- |
 | any `2xx` | delivered |
-| `400`, `405`, `410`, `413`, `415`, `422` | the receiver rejects the event itself: given up at once, not retried |
+| `400`, `405`, `410`, `413`, `415`, `422` | the receiver rejects the event itself: given up at once, not retried - unless it rejected the events before as well, see below |
 | anything else - `5xx`, `408`, `409`, `429`, `401`/`403`/`404` (typical while a receiver deploys), a `3xx`, a timeout, a connection or TLS error | retried |
+
+Keep `400` and `422` for a correctly signed event the receiver refuses on its merits. A request
+that does not verify is `401`, an error of the receiver's own `5xx`: both are retried, so a
+secret not yet rotated on the receiver's side or a clock that is off costs time, not events.
+Note that some webhook libraries' examples answer a failed verification with `400` - here that
+would give the event up.
+
+As a safeguard, a receiver that rejects every event is taken to be broken rather than the
+events: once the last three deliveries an endpoint finished were all rejected, a further
+rejection is retried on the schedule like any other failure and holds back the queue, instead of
+the whole backlog becoming dead letters within a minute. `webhooks:status --check` reports it;
+the first event the receiver accepts ends it.
 
 ## The envelope
 
@@ -486,10 +500,13 @@ it would act on the echo of its own writes. The contract:
 | Command | |
 | --- | --- |
 | `webhooks:deliver [--endpoint=] [--limit=1000] [--time=50]` | Delivers what is due. Scheduled every minute (in the background, without overlapping). Also turns into events the changes of units of work whose process died after committing, once they are five minutes old. |
-| `webhooks:status [--check] [--max-wait=15]` | Configuration problems, deliveries per status, the oldest undelivered event and its last error, the last delivery. With `--check` the exit code is 1 when an endpoint is misconfigured, an event was given up on, or the oldest undelivered event has waited longer than `--max-wait` minutes - for monitoring. |
+| `webhooks:status [--check] [--max-wait=15]` | Configuration problems, deliveries per status, the oldest undelivered event and its last error, the last delivery. With `--check` the exit code is 1 when an endpoint is misconfigured, an event was given up on, the receiver rejects every event, or the oldest undelivered event has waited longer than `--max-wait` minutes - for monitoring. |
 | `webhooks:retry {delivery*} [--failed] [--skipped] [--endpoint=] [--since=]` | Puts deliveries back into the queue, afresh: no attempts, due now, a new age window. |
 | `webhooks:ping [endpoint]` | Sends a signed `webhook.ping` now and prints the response. Works while webhooks are disabled. |
 | `webhooks:prune [--days=]` | Deletes events past `IXP_WEBHOOKS_RETENTION_DAYS` whose deliveries are all finished. Scheduled daily at 04:21. |
+
+Monitor `webhooks:status --check`: dead letters are not sent again by themselves, and
+`webhooks:prune` deletes them with everything else once they are past the retention period.
 
 Failed attempts are logged as warnings, dead letters and recording failures as errors - with
 the event id, type, endpoint name, host and HTTP status; never the body, a secret or the full

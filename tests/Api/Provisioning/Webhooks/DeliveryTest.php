@@ -34,6 +34,7 @@ use IXP\Models\{
 
 use IXP\Services\Webhooks\{
     Backoff,
+    Deliverer,
     Signer
 };
 
@@ -254,6 +255,75 @@ class DeliveryTest extends TestCase
         $this->assertSame( 1, $first->attempts );
         $this->assertSame( 422, $first->last_http_status );
         $this->assertSame( WebhookDelivery::STATUS_DELIVERED, $second->status );
+    }
+
+    /**
+     * A receiver which rejects every event - a secret it does not have after a rotation, a clock
+     * that is off, a deployment refusing a field, answered with 400 or 422 - does not turn the
+     * whole queue into dead letters: after a few rejections in a row the head is retried on the
+     * schedule and holds back the rest, until the receiver accepts again. Then a single rejection
+     * is final again.
+     */
+    public function testAReceiverRejectingEveryEventHoldsTheQueue(): void
+    {
+        $this->enable( [], [], false );
+
+        $sequence = Http::fakeSequence( self::URL );
+
+        for( $i = 0; $i < Deliverer::REJECTION_STREAK + 2; $i++ ) {
+            $sequence->push( 'invalid signature', 400 );
+        }
+
+        $sequence->push( '', 200 )->push( '', 200 )->push( '', 200 )->push( '{"error":"unknown field"}', 422 );
+
+        for( $i = 1; $i <= Deliverer::REJECTION_STREAK + 3; $i++ ) {
+            $this->recordEvent( "Event {$i}" );
+        }
+
+        $stats = $this->deliverWebhooks()[ 'default' ];
+
+        $this->assertSame( Deliverer::REJECTION_STREAK, $stats[ 'failed' ] );
+        $this->assertSame( 1, $stats[ 'retrying' ] );
+        $this->assertSame( 'the receiver rejects every event, holding the queue', $stats[ 'stopped' ] );
+        Http::assertSentCount( Deliverer::REJECTION_STREAK + 1 );
+
+        $expected = array_merge(
+            array_fill( 0, Deliverer::REJECTION_STREAK, WebhookDelivery::STATUS_FAILED ),
+            [ WebhookDelivery::STATUS_RETRYING, WebhookDelivery::STATUS_PENDING, WebhookDelivery::STATUS_PENDING ]
+        );
+
+        $this->assertSame( $expected, $this->deliveries()->pluck( 'status' )->all() );
+
+        $held = $this->deliveries()[ Deliverer::REJECTION_STREAK ];
+
+        $this->assertSame( 400, $held->last_http_status );
+        $this->assertEqualsWithDelta( now()->addMinute()->getTimestamp(), $held->next_attempt_at->getTimestamp(), 7 );
+
+        $this->artisan( 'webhooks:status --check' )
+            ->expectsOutputToContain( 'the receiver rejects every event (HTTP 400), the queue is held' )
+            ->assertFailed();
+
+        // the retry is rejected as well: still held, nothing more given up on
+        $this->travelTo( $held->next_attempt_at );
+        $this->deliverWebhooks();
+
+        $this->assertSame( $expected, $this->deliveries()->pluck( 'status' )->all() );
+        $this->assertSame( 2, $held->fresh()->attempts );
+
+        // the receiver is fixed: the held event and the rest go out, in order
+        $this->travelTo( $held->fresh()->next_attempt_at );
+
+        $this->assertSame( 3, $this->deliverWebhooks()[ 'default' ][ 'delivered' ] );
+
+        $positions = array_map( fn( $pair ) => json_decode( $pair[ 0 ]->body(), true )[ 'data' ][ 'position' ], Http::recorded()->all() );
+
+        $this->assertSame( [ 'Event 4', 'Event 5', 'Event 6' ], array_slice( $positions, -3 ) );
+
+        // a receiver which accepts events again rejects one for good reason: given up at once
+        $this->recordEvent( 'Event 7' );
+
+        $this->assertSame( 1, $this->deliverWebhooks()[ 'default' ][ 'failed' ] );
+        $this->assertSame( 422, $this->deliveries()->last()->last_http_status );
     }
 
     /**

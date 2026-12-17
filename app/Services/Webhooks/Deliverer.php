@@ -64,6 +64,14 @@ use IXP\Models\{
  *     not followed), a timeout, a connection or TLS error: retried on the Backoff schedule until
  *     the attempts or the age run out, then given up
  *
+ * A receiver which rejects every event is not rejecting events, it is broken: a secret it does
+ * not have after a rotation, a clock that is off, a deployment that refuses a new field, all
+ * answered with 400 or 422. Once the last REJECTION_STREAK deliveries an endpoint finished were
+ * all rejected, a rejection is no longer taken at its word: the head is retried on the schedule
+ * and holds back the queue, as for any other failure, instead of the whole backlog turning into
+ * dead letters within a minute. webhooks:status --check reports it. The first delivery the
+ * receiver accepts again ends that.
+ *
  * The body is sent exactly as stored; only the timestamp and the signatures are made per attempt.
  * TLS certificates are verified. Bodies are never logged, and neither are secrets or full URLs.
  *
@@ -81,6 +89,11 @@ final class Deliverer
      * @var array<int,int>
      */
     public const array PERMANENT = [ 400, 405, 410, 413, 415, 422 ];
+
+    /**
+     * Rejections in a row after which the next one is retried rather than given up on.
+     */
+    public const int REJECTION_STREAK = 3;
 
     /**
      * Seconds a claim outlives the request timeout.
@@ -193,7 +206,9 @@ final class Deliverer
             $stats[ $outcome ]++;
 
             if( $outcome === WebhookDelivery::STATUS_RETRYING ) {
-                $stats[ 'stopped' ] = 'delivery failed, will retry';
+                $stats[ 'stopped' ] = in_array( $head->last_http_status, self::PERMANENT, true )
+                    ? 'the receiver rejects every event, holding the queue'
+                    : 'delivery failed, will retry';
                 break;
             }
         }
@@ -299,15 +314,40 @@ final class Deliverer
             return WebhookDelivery::STATUS_DELIVERED;
         }
 
-        $status = $response->status();
-        $body   = trim( Str::limit( preg_replace( '/\s+/', ' ', (string)$response->body() ), 200 ) );
+        $status   = $response->status();
+        $body     = trim( Str::limit( preg_replace( '/\s+/', ' ', (string)$response->body() ), 200 ) );
+        $rejected = in_array( $status, self::PERMANENT, true );
+        $held     = $rejected && $this->rejectsEverything( $endpoint );
 
         return $this->failure(
             $endpoint, $d, $event, $status,
             "HTTP {$status}" . ( $body !== '' ? ": {$body}" : '' ),
             in_array( $status, [ 429, 503 ], true ) ? $response->header( 'Retry-After' ) : null,
-            in_array( $status, self::PERMANENT, true )
+            $rejected && !$held,
+            $held
         );
+    }
+
+    /**
+     * Whether each of the last deliveries the endpoint finished was rejected by the receiver -
+     * so that a rejection says more about the receiver than about the event.
+     *
+     * @param  Endpoint  $endpoint
+     *
+     * @return bool
+     */
+    private function rejectsEverything( Endpoint $endpoint ): bool
+    {
+        $last = WebhookDelivery::where( 'endpoint', $endpoint->name )
+            ->whereIn( 'status', [ WebhookDelivery::STATUS_DELIVERED, WebhookDelivery::STATUS_FAILED ] )
+            ->orderByDesc( 'updated_at' )
+            ->orderByDesc( 'id' )
+            ->limit( self::REJECTION_STREAK )
+            ->get( [ 'id', 'status', 'last_http_status' ] );
+
+        return $last->count() === self::REJECTION_STREAK
+            && $last->every( fn( WebhookDelivery $d ) => $d->status === WebhookDelivery::STATUS_FAILED
+                && in_array( $d->last_http_status, self::PERMANENT, true ) );
     }
 
     /**
@@ -319,12 +359,13 @@ final class Deliverer
      * @param  int|null         $status      the HTTP status, if there was a response
      * @param  string           $error
      * @param  string|null      $retryAfter
-     * @param  bool             $permanent
+     * @param  bool             $permanent   the receiver rejected the event: give up at once
+     * @param  bool             $held        the receiver rejected it, as it did the events before
      *
      * @return string
      */
     private function failure( Endpoint $endpoint, WebhookDelivery $d, WebhookEvent $event, ?int $status, string $error,
-                              ?string $retryAfter, bool $permanent ): string
+                              ?string $retryAfter, bool $permanent, bool $held = false ): string
     {
         $age      = now()->getTimestamp() - ( $d->queued_at ?? $d->created_at ?? now() )->getTimestamp();
         $what     = "event {$event->uuid} ({$event->type}, delivery {$d->id}) to endpoint {$endpoint->name} ({$endpoint->host()})";
@@ -360,7 +401,9 @@ final class Deliverer
         ] );
 
         Log::warning( "Webhooks: could not deliver {$what}, attempt {$d->attempts}: {$reason}; next attempt at "
-            . $next->toDateTimeString() );
+            . $next->toDateTimeString()
+            . ( $held ? '; the receiver rejected the ' . self::REJECTION_STREAK . ' events before as well, so the queue '
+                . 'is held rather than every event given up on - check its signature verification and clock' : '' ) );
 
         return WebhookDelivery::STATUS_RETRYING;
     }
