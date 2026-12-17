@@ -65,7 +65,7 @@ class UserRulesParityTest extends TestCase
 
     /**
      * A payload carrying every field of the edit form - for which the API applies the web
-     * rules in full (UpdateUser drops only the rules of fields left out while empty).
+     * rules in full (UpdateUser drops only the rules of fields left out).
      */
     private const array COMPLETE = [
         'name'              => 'Parity Test',
@@ -155,7 +155,7 @@ class UserRulesParityTest extends TestCase
     }
 
     /**
-     * The one leniency: a field which is not in the (completed) request loses its rules. A field
+     * The one leniency: a field which is not sent loses its rules, whatever is stored. A field
      * which is sent - null included - keeps them.
      */
     public function testOnlyFieldsLeftOutLoseTheirRules(): void

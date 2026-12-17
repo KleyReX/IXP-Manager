@@ -73,8 +73,9 @@ info:
     - **`PATCH` changes only what it is given.** A field left out keeps its value; a field sent
       as `null` is cleared, or refused where the web form requires it. The request is completed
       with the stored values and validated as the web edit form would validate the whole
-      record; the response carries `changed`, the fields which actually changed - empty when
-      the PATCH matched what was stored.
+      record - users and contacts excepted, whose PATCH validates only the fields sent; the
+      response carries `changed`, the fields which actually changed - empty when the PATCH
+      matched what was stored.
     - `201` for something created, `200` for a read, a change, a delete or an idempotent no-op
       (including a `POST` which found what it would have created: `POST /irrdb-source`), `404`
       for an unknown id, `409` for a conflict which is not a validation problem - the state of a
@@ -1325,10 +1326,14 @@ paths:
       description: |
         Changes any subset of the contact's fields, its roles, and the member it belongs to. A
         field that is left out keeps its value; a field sent as `null` is cleared - except
-        `name`, which the web rules require. `UpdateContact` completes the request with the
-        contact's current values and runs the result through the rules `POST` uses, so the
-        change is validated as the web edit form validates it; only the fields actually sent
-        are written.
+        `name`, which the web rules require. `UpdateContact` validates each field sent with the
+        rule `POST` uses for it, as the web edit form does; only the fields sent are validated
+        and written.
+
+        - **A stored value which is not sent is not validated.** Values from before the
+          current rules - a phone number such as `069/1234567`, `notes` longer than 255
+          characters, an empty `name` - do not block a change to another field. Sent, such a
+          value is refused like any other.
 
         - **`roles` is only touched when it is sent.** The web edit form always posts the
           complete form and detaches every active group missing from `roles[]`. Sent, `roles`
@@ -1411,8 +1416,8 @@ paths:
                   changed. Read the contact again and retry.
         '422':
           description: |
-            The completed record failed validation, a role cannot be given (see `POST`), a group
-            the contact would join is full, or the contact cannot move because a group it takes
+            A sent field failed validation, a role cannot be given (see `POST`), a group the
+            contact would join is full, or the contact cannot move because a group it takes
             along is full at the new member. Nothing is written.
           content:
             application/json:
@@ -1646,15 +1651,14 @@ paths:
       description: |
         Mirrors the superuser path of `UserController@update`. Takes any subset of the web edit
         form's fields; a field left out keeps its value, a field sent as `null` is cleared - or
-        refused where the web form requires it. `UpdateUser` completes the request with the
-        user's current values and validates it with the web rules (`User\Update`) plus
-        `enabled`, held to them by `UserRulesParityTest`.
+        refused where the web form requires it. `UpdateUser` validates each field sent with the
+        web rule for it (`User\Update`) plus `enabled`, held to them by `UserRulesParityTest`.
 
-        - A field which is empty today and not sent is not part of the change: its rules are
-          dropped, so a legacy user without a `name` can still be disabled.
-        - A stored value is validated in full: a username from before the current rule makes
-          every PATCH a `422` until the same PATCH sends a valid one - as in the web form.
-        - A sent `email` is lowercased, as on creation; one merely carried along is not.
+        - Only the fields sent are validated and written. A stored value from before the
+          current rules - no `name`, an `authorisedMobile` such as `069/1234567`, a username
+          with upper case - does not block a change to another field, so such a user can still
+          be disabled. A value which is sent is validated in full.
+        - A sent `email` is lowercased, as on creation; one which is not sent is left as it is.
         - Disabling ends the user's remember-me sessions, as the web edit does. API keys and
           app passwords stay; IXP Manager refuses the keys of a disabled user.
         - A PATCH which matches what is stored writes nothing, not even `lastupdatedby`.
@@ -1710,7 +1714,7 @@ paths:
                   provisioning API out: ApiAuthenticate refuses every key of a disabled user.
                   Disable it in the web UI, or with another superuser's key.
         '422':
-          description: The completed record failed validation. Nothing is written.
+          description: A sent field failed validation. Nothing is written.
           content:
             application/json:
               schema:

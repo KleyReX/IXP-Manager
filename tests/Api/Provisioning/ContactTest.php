@@ -329,6 +329,40 @@ class ContactTest extends TestCase
     }
 
     /**
+     * Stored values may predate the current rules: phone numbers before IsPhone, notes before
+     * their limit of 255 characters, contacts without a name. A field which is not sent is
+     * neither validated nor written, so such a value never blocks a change to another field.
+     * Sent, it is validated in full.
+     */
+    public function testAStoredValueWhichIsNotSentIsNotValidated(): void
+    {
+        $notes = str_repeat( 'Legacy note. ', 25 );
+
+        DB::table( 'contact' )->where( 'id', 2 )->update( [
+            'name' => '', 'phone' => '069/1234567', 'mobile' => '+49 (0)69 / 123 456-0', 'notes' => $notes,
+        ] );
+
+        $this->patchContact( 2, [ 'email' => 'noc@example.net' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'email' ] );
+
+        $contact = Contact::findOrFail( 2 );
+
+        $this->assertSame( '', $contact->name );
+        $this->assertSame( '069/1234567', $contact->phone );
+        $this->assertSame( '+49 (0)69 / 123 456-0', $contact->mobile );
+        $this->assertSame( $notes, $contact->notes );
+
+        $this->patchContact( 2, [ 'phone' => '069/1234567', 'notes' => $notes ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'phone', 'notes' ] );
+
+        $this->patchContact( 2, [ 'phone' => '+49 69 1234567' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'phone' ] );
+    }
+
+    /**
      * The name is required by the web rules, so it can be changed but not cleared.
      */
     public function testTheNameCannotBeCleared(): void

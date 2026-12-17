@@ -212,7 +212,8 @@ class ContactParityTest extends TestCase
      */
     public function testEveryWrittenFieldIsValidatedAndFillable(): void
     {
-        $rules = UpdateContact::create( '/', 'PATCH', [] )->rules();
+        // a PATCH validates the fields it sends, so send them all:
+        $rules = UpdateContact::create( '/', 'PATCH', array_fill_keys( UpdateContact::FIELDS, 'x' ) )->rules();
 
         $this->assertEmpty( array_diff( UpdateContact::FIELDS, array_keys( $rules ) ),
             'UpdateContact::FIELDS names a field without a validation rule.' );

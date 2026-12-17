@@ -221,9 +221,9 @@ class PortalUserController extends Controller
      * Change a user.
      *
      * Mirrors the superuser path of UserController@update. Fields the request does not mention
-     * keep their value - UpdateUser fills them in before validation, so the change is validated
-     * as the web edit form would validate it - and only validated fields reach the model. A
-     * PATCH which matches what is stored writes nothing, not even `lastupdatedby`.
+     * keep their value: UpdateUser validates the fields sent, each with the web edit form's
+     * rule, and leaves the stored values of the others alone, and only validated fields reach
+     * the model. A PATCH which matches what is stored writes nothing, not even `lastupdatedby`.
      *
      * Disabling a user ends their remember-me sessions, as the web edit does
      * (UserController.php:370-373). It leaves their API keys and app passwords in place, as the

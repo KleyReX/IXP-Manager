@@ -80,7 +80,8 @@ Three operational points:
   `GET`. There is no `PUT`: nothing is replaced wholesale.
 - **`PATCH` changes only what it is given.** A field left out keeps its value; a field sent as
   `null` is cleared, or refused where the web form requires it. The request is completed with
-  the stored values and validated as the web edit form would validate the whole record, and the
+  the stored values and validated as the web edit form would validate the whole record — users
+  and contacts excepted, whose PATCH validates only the fields sent (see there) — and the
   response carries `changed`: the fields which actually changed, empty when the PATCH matched
   what was stored.
 - **Ids in a path are digits.** `member/2abc` matches no route and is a `404`; it is never looked
@@ -660,10 +661,13 @@ place.
 
 `PATCH /contact/{contact}` takes any subset of the fields above, plus `custid`. A field that is
 left out keeps its value; a field sent as `null` is cleared — except `name`, which the web rules
-require. The change is validated as the web edit form validates it: the request is completed
-with the contact's current values and runs through the same rules. Only the fields actually sent
-are written.
+require. Each field sent is validated with the web edit form's rule for it; fields not sent are
+neither validated nor written.
 
+- **A stored value which is not sent is not validated.** Contacts may carry values from before
+  the current rules — a phone number such as `069/1234567` from before `IsPhone`, `notes` longer
+  than 255 characters, an empty `name`. They do not block a change of roles or of the address.
+  Sent, such a value is refused like any other.
 - **`roles` is only touched when it is sent.** The web edit form always posts the complete form
   and detaches every active group missing from `roles[]`; a PATCH of a phone number therefore
   must not, and does not, strip the contact of its roles. Sent, `roles` is the complete set, and
@@ -815,20 +819,20 @@ even `lastupdatedby`.
 { "enabled": false }
 ```
 
-The request is completed with the user's current values and validated with the web edit form's
-rules, plus `enabled` — the same delta as creation. Things worth knowing:
+Each field sent is validated with the web edit form's rule for it, plus `enabled` — the same delta
+as creation. Things worth knowing:
 
 - **Disabling ends the user's remember-me sessions**, as the web edit does. Their API keys and app
   passwords stay; IXP Manager refuses the keys of a disabled user, and enabling the user again
   restores them.
-- **A field which is empty today and not sent is not part of the change.** Many legacy users have
-  no `name`, which the web form requires; disabling one of them must not fail on that. Its rules
-  are dropped, so it is neither validated nor written.
-- **A stored value is validated in full.** A username from before the current rule — upper case,
-  an `@` — makes every PATCH of that user a `422` until the same PATCH sends a valid `username`.
-  The web edit form behaves the same way.
+- **Only the fields sent are validated and written.** Stored values may predate the current
+  rules: many legacy users have no `name`, which the web form requires, an `authorisedMobile`
+  such as `069/1234567` was valid before `IsPhone`, a username with upper case or an `@` before
+  the username rule. None of them blocks a change to another field — disabling such a user works.
+  The web edit form, which posts every field, refuses such changes until the value is corrected.
+  A value which is sent is validated in full.
 - **A sent `email` is stored lowercased**, as on creation. The web edit stores it as typed; an
-  address which is merely carried along is not rewritten.
+  address which is not sent is not rewritten.
 - **`authorisedMobile` follows the phone number rule**, as on creation: the inherited
   `IXP\Rules\IsPhone`, 7 to 25 characters of digits, spaces and `+ - ( ) .`.
 - Fields outside the form (`custid`, `creator`, `password`, the web's `disabled`, `privs`, ...)
@@ -1699,11 +1703,13 @@ payloads to the web and to the API and asserts that the same fields fail.
 
 PATCH requests are completed with the record's current values before validation, so a change is
 validated as the web edit form would validate the whole record. The completion is for
-validation only: members, contacts, billing details, connections, physical interfaces and VLAN
-interfaces write only the fields sent, so that a change another request made to a different
-field in the meantime is not undone by values read before it. For members and billing details,
-what the rules find wrong with a stored value which is not sent is ignored as well — see
-*Changing a member*.
+validation only: members, billing details, connections, physical interfaces and VLAN interfaces
+write only the fields sent, so that a change another request made to a different field in the
+meantime is not undone by values read before it. For members and billing details, what the rules
+find wrong with a stored value which is not sent is ignored as well — see *Changing a member*.
+Users and contacts are not completed at all: their rules validate each field on its own, so the
+API validates and writes only the fields sent, and a stored value from before the current rules
+does not block a change to another field.
 
 ### Members
 
@@ -1762,12 +1768,12 @@ uses.
 
 The web validates contacts inline, in `ContactController::checkForm()`, so there is no web form
 request to extend. `StoreContact` reproduces those rules — the superuser branch, which requires
-`custid` — and adds `roles` as its delta; `UpdateContact` completes a PATCH with the current
-values before the same rules run. `ContactParityTest` holds the copy to the original: it
-captures the rules `checkForm()` hands to the validator and compares them with the copy, so an
-upstream change fails a test at merge time; it sends the same invalid payloads to the web form
-and to the API and asserts that the same fields fail; and it compares the rows and group links
-both entry points leave behind.
+`custid` — and adds `roles` as its delta; `UpdateContact` applies the same rules to the fields a
+PATCH sends. `ContactParityTest` holds the copy to the original: it captures the rules
+`checkForm()` hands to the validator and compares them with the copy, so an upstream change fails
+a test at merge time; it sends the same invalid payloads to the web form and to the API and
+asserts that the same fields fail; and it compares the rows and group links both entry points
+leave behind.
 
 ### Users
 

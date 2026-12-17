@@ -458,6 +458,42 @@ class PortalUserTest extends TestCase
     }
 
     /**
+     * Stored values may predate the current rules. A field which is not sent is neither
+     * validated nor written, so such a value never blocks a change to another field - above
+     * all, disabling the account of somebody who has left. Sent, it is validated in full.
+     */
+    public function testAStoredValueWhichIsNotSentIsNotValidated(): void
+    {
+        $cust = $this->createMember( 'portalold' );
+        $user = $this->createUser( $cust, 'portalold-noc' );
+
+        // valid under the rules before IsPhone and the username rule:
+        DB::table( 'user' )->where( 'id', $user->id )->update( [ 'authorisedMobile' => '069/1234567', 'username' => 'PortalOld@NOC' ] );
+
+        $this->patchUser( $user->id, [ 'enabled' => false ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'enabled' ] );
+
+        $after = $user->fresh();
+
+        $this->assertSame( 1, (int)$after->disabled );
+        $this->assertSame( '069/1234567', $after->authorisedMobile );
+        $this->assertSame( 'PortalOld@NOC', $after->username );
+
+        $this->patchUser( $user->id, [ 'authorisedMobile' => '069/1234567' ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'authorisedMobile' ] );
+
+        $this->patchUser( $user->id, [ 'username' => 'PortalOld@NOC' ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'username' ] );
+
+        $this->patchUser( $user->id, [ 'authorisedMobile' => '+49 69 1234567', 'username' => 'portalold-noc' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'username', 'authorisedMobile' ] );
+    }
+
+    /**
      * Likewise a legacy NULL in `disabled` must stay NULL when the PATCH is about something else.
      */
     public function testALegacyNullDisabledIsNotRewritten(): void

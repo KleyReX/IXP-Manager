@@ -22,22 +22,23 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Illuminate\Support\Arr;
-
 use IXP\Models\Contact;
 
 /**
  * Provisioning API - UpdateContact request
  *
- * A change to a contact is validated the way the web edit form validates it, as UpdateCustomer
- * does for members: the request is completed with the contact's current value for every field
- * it does not mention, and the result runs through StoreContact's rules - checkForm()'s rules
- * plus the delta. Like UpdateCustomer, a field which is empty today and not sent stays absent
- * rather than being filled in.
+ * A change to a contact is validated the way the web edit form validates it: every field the
+ * request sends runs through StoreContact's rule for that field - checkForm()'s rules plus the
+ * delta. ContactParityTest holds those rules to the web's.
  *
- * One difference to UpdateCustomer: the completed values serve validation only. What is
- * written are the fields the caller sent - writing the others back would at best change
- * nothing and at worst undo a change somebody made between the completion and the write.
+ * Unlike the web form, which posts every field, only the fields sent are validated and
+ * written; a field which is not sent loses its rules. Stored values may predate the current
+ * rules - a phone number such as `069/1234567` was valid before IsPhone, `notes` of more than
+ * 255 characters before that limit, and a legacy contact may have no `name` - and validating
+ * them would refuse an unrelated change, a new role or address, over a value nobody asked to
+ * change. None of the rules depends on another field, so a sent field is validated exactly as
+ * in the full form; a value that is sent - `null` included - is validated in full. Writing
+ * only sent fields also cannot undo a change somebody else made to another field meanwhile.
  *
  * `custid` is the member the contact belongs to, required by the web rules for a superuser.
  * Left out it keeps its value; sent, it moves the contact to that member, as the web edit form
@@ -54,26 +55,28 @@ use IXP\Models\Contact;
 class UpdateContact extends StoreContact
 {
     /**
-     * The fields a PATCH may change, and which are completed from the contact when absent.
+     * The fields a PATCH may change, each validated only when sent.
      */
     public const array FIELDS = [ 'name', 'position', 'email', 'phone', 'mobile', 'notes', 'custid' ];
 
     /**
-     * The fields the caller sent, as opposed to those completed from the contact.
+     * Get the validation rules that apply to the request: StoreContact's, less those of the
+     * fields which are not sent. For a request which carries every field, exactly StoreContact's.
      *
-     * @var array<int,string>
-     */
-    private array $sent = [];
-
-    /**
-     * The validated contact columns the caller sent.
-     *
-     * @return array<string,mixed>
+     * @return array<string,string|array>
      */
     #[\Override]
-    public function contactAttributes(): array
+    public function rules(): array
     {
-        return Arr::only( $this->validated(), array_intersect( self::COLUMNS, $this->sent ) );
+        $rules = parent::rules();
+
+        foreach( self::FIELDS as $field ) {
+            if( !$this->exists( $field ) ) {
+                unset( $rules[ $field ] );
+            }
+        }
+
+        return $rules;
     }
 
     /**
@@ -88,13 +91,16 @@ class UpdateContact extends StoreContact
      */
     public function memberId( Contact $contact ): int
     {
-        return in_array( 'custid', $this->sent, true )
-            ? (int)$this->validated()[ 'custid' ]
-            : (int)$contact->custid;
+        $validated = $this->validated();
+
+        return array_key_exists( 'custid', $validated ) ? (int)$validated[ 'custid' ] : (int)$contact->custid;
     }
 
     /**
-     * Complete the request with the contact's current values before it is validated.
+     * Keep body keys named like a route parameter from shadowing it.
+     *
+     * Unlike StoreContact, the member is not taken from the route: this route names the
+     * contact, and `custid` is a field of the change.
      *
      * @return void
      */
@@ -102,28 +108,5 @@ class UpdateContact extends StoreContact
     protected function prepareForValidation(): void
     {
         $this->forgetRouteParameterKeys();
-
-        $contact = $this->route( 'contact' );
-
-        if( !$contact instanceof Contact ) {
-            return;
-        }
-
-        $current = [];
-
-        foreach( self::FIELDS as $field ) {
-            if( $this->exists( $field ) ) {
-                $this->sent[] = $field;
-                continue;
-            }
-
-            $value = $contact->getAttribute( $field );
-
-            if( $value !== null && $value !== '' ) {
-                $current[ $field ] = $value;
-            }
-        }
-
-        $this->merge( $current );
     }
 }
