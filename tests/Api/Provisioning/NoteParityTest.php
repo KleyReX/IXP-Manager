@@ -40,7 +40,7 @@ use Tests\TestCase;
  * Assert that the provisioning API writes member notes as the web UI does.
  *
  * NoteController mirrors Api\V4\Customer\Note\CustomerNotesController rather than calling it, so
- * a change upstream would not reach the API by itself. This test creates, changes and deletes
+ * a change to the web controller would not reach the API by itself. This test creates, changes and deletes
  * notes both ways and compares the rows left behind and the events fired - the events are what
  * sends the emails.
  *
@@ -48,8 +48,8 @@ use Tests\TestCase;
  * and text, changes only the fields a PATCH sends, names the visibility `private` rather than
  * `public`, and leaves the key owner's read marker alone.
  *
- * If this test fails after a merge, upstream has changed how notes are written. Decide
- * deliberately whether to follow, then update NoteController.
+ * If this test fails, the web has changed how notes are written. Decide deliberately whether
+ * to follow, then update NoteController.
  *
  * @author     KleyReX
  * @category   IXP

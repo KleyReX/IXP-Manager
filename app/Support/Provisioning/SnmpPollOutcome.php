@@ -33,7 +33,7 @@ use IXP\Models\SwitchPort;
  *   missing     ports with an ifIndex the switch did not report - left as they are; the poll
  *               never deletes nor deactivates a port
  *   duplicates  ports with the ifIndex of another port of the switch, which the poll updated in
- *               their stead (see upstream issue #840)
+ *               their stead (see issue #840)
  *   manual      ports without an ifIndex - added by hand, never polled
  *
  * and what is worth a look, as warnings: missing ports, duplicates, a new port with the name of

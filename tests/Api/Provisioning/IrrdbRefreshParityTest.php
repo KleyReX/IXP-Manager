@@ -40,8 +40,7 @@ use Tests\TestCase;
  * over the protocol, IRRDB filtered - and throws IrrdbManage, which redirects back with an
  * alert. That check is inline and cannot be called from elsewhere, so MemberIrrdb::refusal()
  * repeats it and this test holds the two to the same verdict, and the same message, for every
- * combination of the VLAN interface flags it reads. If upstream changes the web rule, this
- * test fails.
+ * combination of the VLAN interface flags it reads. If the web rule changes, this test fails.
  *
  * One deliberate difference is not covered: the API also refuses a member without an IRRDB
  * source, which the web does not check (see IrrdbRefreshTest).
