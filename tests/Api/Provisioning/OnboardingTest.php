@@ -22,6 +22,8 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Database\Connection;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
@@ -30,6 +32,7 @@ use IXP\Http\Middleware\Provisioning\ShortCircuitKnownReference;
 use IXP\Models\Customer;
 use IXP\Models\IPv4Address;
 use IXP\Models\PhysicalInterface;
+use IXP\Models\ProvisioningReference;
 use IXP\Models\SwitchPort;
 use IXP\Models\User;
 use IXP\Models\VirtualInterface;
@@ -590,6 +593,63 @@ class OnboardingTest extends TestCase
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'no longer exists' ) );
 
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'gone' )->first() );
+    }
+
+    /**
+     * A repeat which raced its first call is answered with that call's result.
+     *
+     * Two simultaneous requests of one order both pass the middleware and the controller's own
+     * check before either has committed. The second one's reference is then refused by the
+     * unique index, and by that time the first one has recorded it. The first call is simulated
+     * by recording the reference just before the second one's transaction starts - for a member
+     * of an earlier order, as the first call's own would have the shortname this one validated.
+     */
+    public function testARepeatWhichRacedTheFirstCallIsAnsweredWithItsResult(): void
+    {
+        $earlier = $this->order( 'racefirst' );
+        unset( $earlier[ 'user' ], $earlier[ 'connection' ] );
+
+        $member = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $earlier )
+            ->assertStatus( 201 )
+            ->json( 'member.id' );
+
+        $order = $this->order( 'racerepeat' );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $owner    = DB::table( 'api_keys' )->where( 'token_identifier', explode( '_', self::API_KEY_SUPERUSER )[ 1 ] )->value( 'user_id' );
+        $recorded = false;
+
+        DB::connection()->beforeStartingTransaction( function( Connection $db ) use ( &$recorded, $order, $member, $owner ) {
+            if( $recorded ) {
+                return;
+            }
+
+            $recorded = true;
+
+            $db->table( 'provisioning_references' )->insert( [
+                'reference'    => $order[ 'reference' ],
+                'model_type'   => Customer::class,
+                'model_id'     => $member,
+                'request_hash' => ProvisioningReference::fingerprint( $order ),
+                'created_by'   => $owner,
+                'created_at'   => now(),
+            ] );
+        } );
+
+        // proof that the order got as far as its writes, and so was answered from the catch:
+        $writes = 0;
+        DB::listen( function( QueryExecuted $q ) use ( &$writes ) {
+            $writes += (int)str_starts_with( $q->sql, 'insert into `cust`' );
+        } );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'member.id', $member );
+
+        $this->assertTrue( $recorded );
+        $this->assertSame( 1, $writes, 'the order was answered before its writes - the race was not exercised' );
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'racerepeat' )->first() );
     }
 
     /**
