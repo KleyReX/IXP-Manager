@@ -22,6 +22,8 @@ namespace IXP\Support\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Database\Eloquent\Builder;
+
 use IXP\Models\IPv4Address;
 use IXP\Models\IPv6Address;
 use IXP\Models\Vlan;
@@ -41,6 +43,11 @@ use IXP\Models\VlanInterface;
  * pages (IpAddressController::store(), which adds a whole network at once) - IXP Manager has no
  * command for it - so allocation never mints a new address: it only claims an existing,
  * unclaimed one.
+ *
+ * "auto" takes the numerically lowest free address it may hand out (eligible()): a row which
+ * does not hold a readable address of the family, and the network's own addresses the web adds
+ * along with the others (AutoAddressPolicy), are never handed out. An explicit address is not
+ * restricted by either, as in the web UI.
  *
  * Changing an existing VLAN interface adds one exception: the addresses that interface holds
  * itself are not taken from its point of view. claim() accepts the interface as `$except` for
@@ -73,25 +80,49 @@ class IpAllocator
      * nothing else can claim the same row. Called outside one, the lock is pointless and two
      * concurrent callers can be handed the same address.
      *
+     * @param  Vlan  $vlan
+     * @param  bool  $ipv6
+     *
+     * @return IPv4Address|IPv6Address|null  null when no address may be handed out
+     */
+    public function nextFree( Vlan $vlan, bool $ipv6 = false ): IPv4Address|IPv6Address|null
+    {
+        return $this->eligible( $vlan, $ipv6 )
+            ->lockForUpdate()
+            ->first();
+    }
+
+    /**
+     * The free addresses of the given protocol which "auto" may hand out, in the order it takes
+     * them. Not locked: nextFree() locks what it takes.
+     *
      * Ordering is numeric rather than lexical - INET_ATON / INET6_ATON, matching
-     * VlanAggregator::ipAddresses() - so that .10 does not come before .9.
+     * VlanAggregator::ipAddresses() - so that .10 does not come before .9, and by id among
+     * equal numbers, so that the order is stable.
+     *
+     * A row which does not hold a readable address of the family is never handed out. The
+     * numeric form of such a row is NULL, which an ascending sort puts first, and a short form
+     * such as `10.1` is a different address to INET_ATON() than to anybody reading it - either
+     * way "auto" took it before any other.
      *
      * @param  Vlan  $vlan
      * @param  bool  $ipv6
      *
-     * @return IPv4Address|IPv6Address|null  null when the pool is exhausted
+     * @return Builder<IPv4Address>|Builder<IPv6Address>
      */
-    public function nextFree( Vlan $vlan, bool $ipv6 = false ): IPv4Address|IPv6Address|null
+    public function eligible( Vlan $vlan, bool $ipv6 = false ): Builder
     {
         /** @var class-string<IPv4Address|IPv6Address> $model */
-        $model   = $ipv6 ? IPv6Address::class : IPv4Address::class;
-        $orderBy = $ipv6 ? 'INET6_ATON' : 'INET_ATON';
+        $model = $ipv6 ? IPv6Address::class : IPv4Address::class;
+        $fn    = AddressNetwork::numericFunction( $ipv6 );
 
-        return $model::where( 'vlanid', $vlan->id )
+        $query = $model::where( 'vlanid', $vlan->id )
             ->whereDoesntHave( 'vlanInterface' )
-            ->orderByRaw( "{$orderBy}(address) ASC" )
-            ->lockForUpdate()
-            ->first();
+            ->whereRaw( AddressNetwork::readableSql( $ipv6 ) )
+            ->orderByRaw( "{$fn}(address) ASC" )
+            ->orderBy( 'id' );
+
+        return AutoAddressPolicy::for( $vlan, $ipv6 )->apply( $query );
     }
 
     /**
@@ -139,15 +170,40 @@ class IpAllocator
             }
 
             if( !( $ip = $this->nextFree( $vlan, $ipv6 ) ) ) {
-                throw new IpAllocationException(
-                    "No free {$proto} address left in VLAN {$vlan->name} (id {$vlan->id})."
-                );
+                throw new IpAllocationException( $this->exhausted( $vlan, $ipv6, $proto ) );
             }
 
             return $ip;
         }
 
         return $this->claimExplicit( $vlan, $requested, $ipv6, $proto, $except );
+    }
+
+    /**
+     * Why "auto" found nothing: the pool has no free address left, or it has some, but none
+     * which "auto" may hand out.
+     *
+     * @param  Vlan    $vlan
+     * @param  bool    $ipv6
+     * @param  string  $proto
+     *
+     * @return string
+     */
+    private function exhausted( Vlan $vlan, bool $ipv6, string $proto ): string
+    {
+        /** @var class-string<IPv4Address|IPv6Address> $model */
+        $model = $ipv6 ? IPv6Address::class : IPv4Address::class;
+
+        $free = $model::where( 'vlanid', $vlan->id )->whereDoesntHave( 'vlanInterface' )->count();
+
+        if( $free === 0 ) {
+            return "No free {$proto} address left in VLAN {$vlan->name} (id {$vlan->id}).";
+        }
+
+        return "No {$proto} address in VLAN {$vlan->name} (id {$vlan->id}) can be allocated automatically: "
+            . ( $free === 1 ? 'the one free address is' : "each of the {$free} free addresses is" )
+            . ' the network, broadcast or subnet-router anycast address of a network of the VLAN, or not a readable '
+            . "{$proto} address. Name an address explicitly, or add addresses to the pool.";
     }
 
     /**
@@ -192,7 +248,7 @@ class IpAllocator
         /** @var class-string<IPv4Address|IPv6Address> $model */
         $model = $ipv6 ? IPv6Address::class : IPv4Address::class;
 
-        $normalised = $this->normalise( $address, $ipv6 );
+        $normalised = AddressNetwork::canonical( $address, $ipv6 );
 
         if( $normalised === null ) {
             throw new IpAllocationException( "{$address} is not a valid {$proto} address." );
@@ -221,30 +277,5 @@ class IpAllocator
         }
 
         return $ip;
-    }
-
-    /**
-     * Normalise an address to its canonical form, or null if it is not valid.
-     *
-     * @param  string  $address
-     * @param  bool    $ipv6
-     *
-     * @return string|null
-     */
-    private function normalise( string $address, bool $ipv6 ): ?string
-    {
-        $flag = $ipv6 ? FILTER_FLAG_IPV6 : FILTER_FLAG_IPV4;
-
-        if( filter_var( $address, FILTER_VALIDATE_IP, $flag ) === false ) {
-            return null;
-        }
-
-        if( ( $packed = @inet_pton( $address ) ) === false ) {
-            return null;
-        }
-
-        $canonical = @inet_ntop( $packed );
-
-        return $canonical === false ? null : $canonical;
     }
 }

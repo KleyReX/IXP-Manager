@@ -1289,6 +1289,15 @@ wizard.
 address because an operator picks one from a list rendered in the browser; an unattended caller
 has no list.
 
+`"auto"` takes the numerically lowest free address of the VLAN's pool which it may hand out. It
+never hands out a row which does not hold a readable address of the family, nor the network's
+own addresses, which the web UI adds to a pool along with the rest of a network: the network and
+the broadcast address of an IPv4 network of /30 or shorter, and the subnet-router anycast address
+(the first address) of an IPv6 network of /126 or shorter. A /31, a /32, a /127 and a /128 have
+none. The networks are the VLAN's network information (`networkinfo`),
+every row of the family; keep it right - without it nothing is excluded on this account. When
+the pool has free addresses but none which `"auto"` may take, the `422` says so.
+
 An explicit address must already exist in the VLAN's pool. This is stricter than the web path,
 which creates the address record on demand — for an unattended caller that turns a typo into a
 stray address that nothing will ever clean up.

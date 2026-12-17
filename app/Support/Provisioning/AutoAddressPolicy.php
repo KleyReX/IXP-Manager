@@ -1,0 +1,157 @@
+<?php
+
+namespace IXP\Support\Provisioning;
+
+/*
+ * Copyright (C) 2026 KleyReX. All Rights Reserved.
+ *
+ * This file is part of IXP Manager.
+ *
+ * IXP Manager is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation, version v2.0 of the License.
+ *
+ * IXP Manager is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License v2.0
+ * along with IXP Manager.  If not, see:
+ *
+ * http://www.gnu.org/licenses/gpl-2.0.html
+ */
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Log;
+
+use IPTools\Network;
+
+use IXP\Models\NetworkInfo;
+use IXP\Models\Vlan;
+
+/**
+ * The free addresses of a VLAN's pool which `"auto"` never hands out.
+ *
+ * The web UI fills a pool a network at a time (IpAddressController::store()) and adds every
+ * address of it: 192.0.2.0/24 becomes 192.0.2.0 to 192.0.2.255, and an IPv6 network includes
+ * its first address. An operator picking from the web's list leaves the network's own
+ * addresses alone; `"auto"`, which takes the numerically lowest free address, handed the first
+ * of them out before any other. None of them is a member's address:
+ *
+ *   - the network and the broadcast address of an IPv4 network of /30 or shorter. A /31 has
+ *     neither (RFC 3021), a /32 is one host.
+ *   - the subnet-router anycast address of an IPv6 network of /126 or shorter, its first
+ *     address (RFC 4291 2.6.1). A /127 has none (RFC 6164), a /128 is one host.
+ *
+ * The networks are the VLAN's network information (`networkinfo`): every row of the family,
+ * as the schema permits several. A row which is not a network - an address that cannot be
+ * read, a prefix length out of range - excludes nothing and is logged. A VLAN without network
+ * information excludes nothing on this account. A host address in the row is masked to its
+ * network, as the web's IPTools does.
+ *
+ * Explicit addresses are not subject to any of this: the web lets an operator assign any
+ * address, and the API follows it there.
+ *
+ * Everything is compared numerically - INET_ATON / INET6_ATON, as the allocation is ordered -
+ * so the notation an address is stored in does not matter, and a range costs no more than a
+ * single address.
+ *
+ * @author     KleyReX
+ * @category   IXP
+ * @package    IXP\Support\Provisioning
+ * @copyright  Copyright (C) 2026 KleyReX
+ * @license    http://www.gnu.org/licenses/gpl-2.0.html GNU GPL V2.0
+ */
+final class AutoAddressPolicy
+{
+    /**
+     * @param  bool                                                  $ipv6
+     * @param  list<array{first:string,last:string,reason:string}>  $exclude  canonical, first <= last
+     */
+    private function __construct(
+        public readonly bool $ipv6,
+        public readonly array $exclude,
+    ) {}
+
+    /**
+     * The policy for one address family of a VLAN.
+     *
+     * @param  Vlan  $vlan
+     * @param  bool  $ipv6
+     *
+     * @return self
+     */
+    public static function for( Vlan $vlan, bool $ipv6 ): self
+    {
+        return new self( $ipv6, self::networkAddresses( $vlan, $ipv6 ) );
+    }
+
+    /**
+     * Restrict a query of the family's address table to what `"auto"` may hand out.
+     *
+     * The query must already be restricted to readable addresses (AddressNetwork::readableSql()):
+     * the numeric form of anything else is NULL, and NULL is neither inside nor outside a range.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TModel>  $q
+     *
+     * @return Builder<TModel>
+     */
+    public function apply( Builder $q ): Builder
+    {
+        $fn = AddressNetwork::numericFunction( $this->ipv6 );
+
+        foreach( $this->exclude as $range ) {
+            $q->whereRaw( "NOT ({$fn}(address) BETWEEN {$fn}(?) AND {$fn}(?))", [ $range[ 'first' ], $range[ 'last' ] ] );
+        }
+
+        return $q;
+    }
+
+    /**
+     * The network, broadcast and subnet-router anycast addresses of the VLAN's networks.
+     *
+     * @param  Vlan  $vlan
+     * @param  bool  $ipv6
+     *
+     * @return list<array{first:string,last:string,reason:string}>
+     */
+    private static function networkAddresses( Vlan $vlan, bool $ipv6 ): array
+    {
+        $max     = $ipv6 ? 128 : 32;
+        $exclude = [];
+
+        $rows = NetworkInfo::where( 'vlanid', $vlan->id )
+            ->where( 'protocol', $ipv6 ? 6 : 4 )
+            ->orderBy( 'id' )
+            ->get();
+
+        foreach( $rows as $row ) {
+            $network = AddressNetwork::canonical( (string)$row->network, $ipv6 );
+            $length  = filter_var( $row->masklen, FILTER_VALIDATE_INT, [ 'options' => [ 'min_range' => 0, 'max_range' => $max ] ] );
+
+            if( $network === null || $length === false ) {
+                Log::warning( "Provisioning API: network information {$row->id} of VLAN {$vlan->id} is not an IPv"
+                    . ( $ipv6 ? '6' : '4' ) . ' network; "auto" excludes no address on its account' );
+                continue;
+            }
+
+            $parsed = Network::parse( "{$network}/{$length}" );
+            $cidr   = $parsed->getCIDR();
+            $first  = (string)$parsed->getNetwork();
+
+            if( !$ipv6 && $length <= 30 ) {
+                $exclude[] = [ 'first' => $first, 'last' => $first, 'reason' => "network address of {$cidr}" ];
+
+                $last      = (string)$parsed->getBroadcast();
+                $exclude[] = [ 'first' => $last, 'last' => $last, 'reason' => "broadcast address of {$cidr}" ];
+            } else if( $ipv6 && $length <= 126 ) {
+                $exclude[] = [ 'first' => $first, 'last' => $first, 'reason' => "subnet-router anycast address of {$cidr}" ];
+            }
+        }
+
+        return $exclude;
+    }
+}

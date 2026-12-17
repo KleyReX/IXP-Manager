@@ -123,6 +123,10 @@ info:
       which allocates the numerically next free address of that family from the VLAN's pool
       under a row lock inside the request's transaction. The web wizard has no equivalent: an
       operator picks from a list rendered in the browser, an unattended caller has no list.
+      `"auto"` never hands out a row which does not hold a readable address, nor the network
+      and broadcast address of an IPv4 network of /30 or shorter, nor the subnet-router anycast
+      address of an IPv6 network of /126 or shorter - the networks being the VLAN's network
+      information. An explicit address is not restricted by this.
     - **Explicit addresses must already be in the pool.** `IpAllocator::claim()` is consulted
       before `setIp()`, which would otherwise create the address record on the fly — for an
       unattended caller that turns a typo into a stray address record nothing will clean up.

@@ -31,6 +31,7 @@ use IXP\Models\VlanInterface;
 use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
 
+use Tests\Api\Provisioning\Concerns\PoolVlan;
 use Tests\TestCase;
 
 /**
@@ -44,6 +45,8 @@ use Tests\TestCase;
  */
 class IpAllocatorTest extends TestCase
 {
+    use PoolVlan;
+
     private function allocator(): IpAllocator
     {
         return new IpAllocator();
@@ -135,6 +138,44 @@ class IpAllocatorTest extends TestCase
 
             $this->assertNotNull( $auto );
             $this->assertSame( $next->id, $auto->id );
+        } );
+    }
+
+    /**
+     * A row which does not hold a readable address of its family is never handed out.
+     * Regression test: INET_ATON() reads such a row as NULL, which sorts first, or - `10.1` -
+     * as an address it does not hold, and "auto" handed it out before any other.
+     */
+    public function testUnreadableStoredAddressIsNeverHandedOut(): void
+    {
+        $vlan = $this->poolVlan();
+
+        $this->storeInPool( $vlan, false, 'garbage', '10.1', ' 10.0.0.2', '198.51.100.7' );
+        $this->storeInPool( $vlan, true, 'garbage', '10.0.0.1', 'fe80::1%eth0', '2001:db8:99::7' );
+
+        DB::transaction( function() use ( $vlan ) {
+            $this->assertSame( '198.51.100.7', $this->allocator()->nextFree( $vlan )->address );
+            $this->assertSame( '2001:db8:99::7', $this->allocator()->nextFree( $vlan, true )->address );
+        } );
+
+        $this->assertSame( [ '198.51.100.7' ], $this->allocator()->eligible( $vlan )->pluck( 'address' )->all() );
+        $this->assertSame( [ '2001:db8:99::7' ], $this->allocator()->eligible( $vlan, true )->pluck( 'address' )->all() );
+    }
+
+    /**
+     * eligible() is the order nextFree() takes addresses in.
+     */
+    public function testEligibleOrderMatchesNextFree(): void
+    {
+        $vlan = $this->vlanWithAddresses();
+
+        DB::transaction( function() use ( $vlan ) {
+            foreach( [ false, true ] as $ipv6 ) {
+                $this->assertSame(
+                    $this->allocator()->eligible( $vlan, $ipv6 )->value( 'id' ),
+                    $this->allocator()->nextFree( $vlan, $ipv6 )->id
+                );
+            }
         } );
     }
 
