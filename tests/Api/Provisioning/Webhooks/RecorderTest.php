@@ -233,28 +233,75 @@ class RecorderTest extends TestCase
 
         $unit = (string)DB::table( Recorder::TABLE )->value( 'unit_id' );
 
-        // the unit's process is another one, with a connection of its own
-        config()->set( 'database.connections.webhooks_unit', config( 'database.connections.' . config( 'database.default' ) ) );
-        $other = DB::connection( 'webhooks_unit' );
-
+        // the unit's process is another one, with a connection of its own ...
         DB::selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ Recorder::unitLock( $unit ) ] );
-        $this->assertSame( 1, (int)$other->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ Recorder::unitLock( $unit ) ] )->l );
+        $this->assertSame( 1, (int)$this->otherConnection()->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ Recorder::unitLock( $unit ) ] )->l );
 
-        // ... and that process now ends its unit without flushing
+        // ... and this one only sweeps
         $this->app->instance( Recorder::class, new Recorder );
 
         $this->travel( 6 )->minutes();
 
         $this->assertSame( 0, app( Recorder::class )->sweep(), 'the unit is still running' );
 
-        DB::purge( 'webhooks_unit' );
-
-        for( $i = 0; $i < 20 && DB::selectOne( 'SELECT IS_USED_LOCK(?) AS l', [ Recorder::unitLock( $unit ) ] )->l !== null; $i++ ) {
-            usleep( 50000 );
-        }
+        $this->closeOtherConnection( Recorder::unitLock( $unit ) );
 
         $this->assertSame( 1, app( Recorder::class )->sweep(), 'the process died' );
         $this->assertSame( 'Left behind', $this->onlyEnvelope( 'contact.updated' )[ 'data' ][ 'position' ] );
+    }
+
+    /**
+     * The end of a unit of work does not wait long for a flush lock another process holds - a
+     * request would keep its client waiting - but leaves its changes to the sweep.
+     */
+    public function testAUnitDoesNotWaitLongForABusyFlushLock(): void
+    {
+        $this->enableWebhooks( [], [ 'deliver_after_response' => false ] );
+
+        $this->assertSame( 1, (int)$this->otherConnection()->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ Recorder::flushLock() ] )->l );
+
+        Contact::findOrFail( 2 )->update( [ 'position' => 'Flushed later' ] );
+
+        $started = microtime( true );
+        app( Recorder::class )->finish();
+
+        $this->assertLessThan( 5, microtime( true ) - $started, 'finish() waited too long for the flush lock' );
+        $this->assertSame( [], $this->eventTypes() );
+        $this->assertSame( 1, DB::table( Recorder::TABLE )->count(), 'left to the sweep' );
+
+        $this->closeOtherConnection( Recorder::flushLock() );
+        $this->travel( 6 )->minutes();
+
+        $this->assertSame( 1, app( Recorder::class )->sweep() );
+        $this->assertSame( 'Flushed later', $this->onlyEnvelope( 'contact.updated' )[ 'data' ][ 'position' ] );
+    }
+
+    /**
+     * A backlog is turned into events a chunk at a time, and the flush lock is taken for each
+     * chunk rather than for the whole backlog, so that nobody waits for all of it.
+     */
+    public function testTheFlushLockIsTakenPerChunk(): void
+    {
+        $this->enableWebhooks( [], [ 'deliver_after_response' => false ] );
+
+        // left behind by a dead process: 250 resources created and removed again
+        DB::table( Recorder::TABLE )->insert( array_map( fn( int $i ) => [
+            'unit_id' => '00000000-0000-7000-8000-000000000001', 'resource_type' => 'contact', 'resource_id' => 900000 + $i,
+            'before' => null, 'context' => '{}', 'created_at' => now()->subHour(),
+        ], range( 1, 250 ) ) );
+
+        $locks = 0;
+
+        DB::listen( function( $query ) use ( &$locks ) {
+            if( str_contains( $query->sql, 'GET_LOCK' ) && in_array( Recorder::flushLock(), $query->bindings, true ) ) {
+                $locks++;
+            }
+        } );
+
+        app( Recorder::class )->sweep();
+
+        $this->assertSame( 0, DB::table( Recorder::TABLE )->count() );
+        $this->assertGreaterThan( 1, $locks, 'the flush lock was held for the whole backlog' );
     }
 
     /**

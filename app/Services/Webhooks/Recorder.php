@@ -70,9 +70,12 @@ use IXP\Support\Provisioning\ApiKeyResolver;
  * the rows of a unit merely running long - a command, an upgrade script - are left to it, however
  * old they are. Taking them from under it would lose its later changes of the same resources.
  *
- * Flushes, from all processes, are serialised by a database lock, and the "after" snapshot is
- * read under it: the event recorded later has always seen at least as much as the one recorded
- * before it, so a receiver which applies events in `sequence` order ends with the current state.
+ * Flushes, from all processes, are serialised a chunk of rows at a time by a database lock, and
+ * the "after" snapshot is read under it: the event recorded later has always seen at least as much
+ * as the one recorded before it, so a receiver which applies events in `sequence` order ends with
+ * the current state. The lock is held for one chunk, not for a whole backlog, and waited for
+ * briefly: whoever cannot get it leaves its rows to the next sweep rather than keep a client
+ * waiting.
  *
  * Nothing in here may break the write it observes. Errors are logged and swallowed - except a
  * deadlock or lock timeout of the writer's own transaction, which must reach the writer so that
@@ -104,9 +107,15 @@ final class Recorder
     public const int SWEEP_AFTER_SECONDS = 300;
 
     /**
-     * Pending rows turned into events per transaction.
+     * Pending rows turned into events per transaction, and per hold of the flush lock.
      */
-    private const int CHUNK = 200;
+    private const int CHUNK = 100;
+
+    /**
+     * Seconds to wait for the flush lock. It is held for a chunk at a time, so it is never busy
+     * for long; a unit of work which cannot get it in time leaves its rows to the sweep.
+     */
+    private const int LOCK_WAIT = 2;
 
     /**
      * The named database lock which serialises flushes.
@@ -697,7 +706,10 @@ final class Recorder
     }
 
     /**
-     * Turn pending rows into events, a chunk per transaction, under the flush lock.
+     * Turn pending rows into events, a chunk per transaction, each under the flush lock.
+     *
+     * Each chunk reads its "after" snapshots, takes its event ids and commits while it holds the
+     * lock, so the order of events across processes holds chunk by chunk.
      *
      * @param  Closure  $scope  narrows the pending rows to those to turn into events
      *
@@ -708,43 +720,41 @@ final class Recorder
         $this->flushing = true;
 
         try {
-            return $this->locked( function() use ( $scope ) {
-                $events = 0;
+            $events = 0;
 
-                do {
-                    [ $processed, $recorded ] = DB::transaction( function() use ( $scope ) {
-                        $rows = $scope( DB::table( self::TABLE ) )->orderBy( 'id' )->limit( self::CHUNK )->get();
+            do {
+                [ $processed, $recorded ] = $this->locked( fn() => DB::transaction( function() use ( $scope ) {
+                    $rows = $scope( DB::table( self::TABLE ) )->orderBy( 'id' )->limit( self::CHUNK )->get();
 
-                        if( $rows->isEmpty() ) {
-                            return [ 0, 0 ];
-                        }
+                    if( $rows->isEmpty() ) {
+                        return [ 0, 0 ];
+                    }
 
-                        $endpoints = Endpoints::all();
-                        $recorded  = 0;
+                    $endpoints = Endpoints::all();
+                    $recorded  = 0;
 
-                        foreach( $rows as $row ) {
-                            try {
-                                $recorded += $this->emitOne( $row, $endpoints ) ? 1 : 0;
-                            } catch( Throwable $e ) {
-                                if( $this->causedByConcurrencyError( $e ) ) {
-                                    throw $e;
-                                }
-
-                                Log::error( "Webhooks: dropped the change of {$row->resource_type} {$row->resource_id}: "
-                                    . get_class( $e ) . ': ' . $e->getMessage() );
+                    foreach( $rows as $row ) {
+                        try {
+                            $recorded += $this->emitOne( $row, $endpoints ) ? 1 : 0;
+                        } catch( Throwable $e ) {
+                            if( $this->causedByConcurrencyError( $e ) ) {
+                                throw $e;
                             }
+
+                            Log::error( "Webhooks: dropped the change of {$row->resource_type} {$row->resource_id}: "
+                                . get_class( $e ) . ': ' . $e->getMessage() );
                         }
+                    }
 
-                        DB::table( self::TABLE )->whereIn( 'id', $rows->pluck( 'id' )->all() )->delete();
+                    DB::table( self::TABLE )->whereIn( 'id', $rows->pluck( 'id' )->all() )->delete();
 
-                        return [ $rows->count(), $recorded ];
-                    } );
+                    return [ $rows->count(), $recorded ];
+                } ) );
 
-                    $events += $recorded;
-                } while( $processed === self::CHUNK );
+                $events += $recorded;
+            } while( $processed === self::CHUNK );
 
-                return $events;
-            } );
+            return $events;
         } finally {
             $this->flushing = false;
         }
@@ -830,9 +840,7 @@ final class Recorder
      * Run a callback holding the flush lock.
      *
      * A MySQL/MariaDB named lock: held per connection, released by RELEASE_LOCK() or when the
-     * connection ends, so a crashed process cannot leave it held. Named locks are server-wide,
-     * so the name includes the database: installations sharing a server do not wait for each
-     * other.
+     * connection ends, so a crashed process cannot leave it held.
      *
      * @param  Closure  $callback
      *
@@ -840,23 +848,33 @@ final class Recorder
      */
     private function locked( Closure $callback ): mixed
     {
-        $db = DB::connection();
-
         if( !self::namedLocks() ) {
             return $callback();
         }
 
-        $lock = self::FLUSH_LOCK . '_' . substr( sha1( (string)$db->getDatabaseName() ), 0, 16 );
+        $db   = DB::connection();
+        $lock = self::flushLock();
 
-        if( (int)( $db->selectOne( 'SELECT GET_LOCK(?, 10) AS l', [ $lock ] )->l ?? 0 ) !== 1 ) {
-            throw new RuntimeException( 'the webhook flush lock could not be acquired within 10 seconds' );
+        if( (int)( $db->selectOne( 'SELECT GET_LOCK(?, ?) AS l', [ $lock, self::LOCK_WAIT ], false )->l ?? 0 ) !== 1 ) {
+            throw new RuntimeException( 'the webhook flush lock could not be acquired within ' . self::LOCK_WAIT . ' seconds' );
         }
 
         try {
             return $callback();
         } finally {
-            $db->selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ $lock ] );
+            $db->selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ $lock ], false );
         }
+    }
+
+    /**
+     * The name of the flush lock. Named locks are server-wide, so the name includes the
+     * database: installations sharing a server do not wait for each other.
+     *
+     * @return string
+     */
+    public static function flushLock(): string
+    {
+        return self::FLUSH_LOCK . '_' . substr( sha1( (string)DB::connection()->getDatabaseName() ), 0, 16 );
     }
 
     /**

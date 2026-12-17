@@ -22,6 +22,10 @@ namespace IXP\Console\Commands\Webhooks;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Throwable;
+
+use Illuminate\Support\Facades\Log;
+
 use IXP\Console\Commands\Command;
 
 use IXP\Services\Webhooks\{
@@ -70,7 +74,15 @@ class Deliver extends Command
             return self::SUCCESS;
         }
 
-        $swept = $recorder->sweep();
+        try {
+            $swept = $recorder->sweep();
+        } catch( Throwable $e ) {
+            // the events already recorded are delivered all the same; the next run sweeps again
+            $swept = 0;
+
+            Log::error( 'Webhooks: could not record the events left behind by unfinished units of work; '
+                . 'the next run tries again: ' . get_class( $e ) . ': ' . $e->getMessage() );
+        }
 
         if( $swept && $this->isVerbosityNormal() ) {
             $this->line( "Recorded {$swept} event(s) left behind by unfinished units of work." );

@@ -104,6 +104,26 @@ class CommandsTest extends TestCase
         Http::assertSentCount( 1 );
     }
 
+    /**
+     * A sweep that cannot get the flush lock - another process holds it - does not stop
+     * webhooks:deliver from delivering what has been recorded already.
+     */
+    public function testDeliverGoesOnWhenTheSweepCannotRun(): void
+    {
+        $this->enable();
+
+        $this->recordEvent( 'Recorded' );
+
+        $this->assertSame( 1, (int)$this->otherConnection()->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ Recorder::flushLock() ] )->l );
+
+        $this->artisan( 'webhooks:deliver' )->assertSuccessful();
+
+        Http::assertSentCount( 1 );
+        $this->assertSame( WebhookDelivery::STATUS_DELIVERED, WebhookDelivery::firstOrFail()->status );
+
+        $this->closeOtherConnection( Recorder::flushLock() );
+    }
+
     public function testStatus(): void
     {
         $this->enable( [ 'skip_api_keys' => '7' ] );
