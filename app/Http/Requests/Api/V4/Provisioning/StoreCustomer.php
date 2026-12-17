@@ -22,6 +22,10 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use DateTime;
+
+use Illuminate\Validation\Validator;
+
 use IXP\Http\Requests\Api\V4\Provisioning\Concerns\StripsInputKeys;
 use IXP\Http\Requests\Customer\Store;
 use IXP\Models\Customer;
@@ -45,6 +49,12 @@ use IXP\Models\Customer;
  * both post it and the column is fillable, but no web rule names it. Without a rule here
  * validated() would drop it and a member could only ever be created with the database default.
  *
+ * The join and leave dates are taken as `Y-m-d` only. Laravel's `date` rule also passes
+ * "24.11.2026" or "11/24/2026"; the value reaches the database as sent, and MySQL - which IXP
+ * Manager runs without strict mode - stores a date it cannot read as 0000-00-00 instead of
+ * refusing it. `dateleave` has its rule in the delta. `datejoin` is the web's rule, which the
+ * delta must not shadow, so it is checked after the rules have run (see fieldErrors()).
+ *
  * @author     KleyReX
  * @category   IXP
  * @package    IXP\Http\Requests\Api\V4\Provisioning
@@ -65,7 +75,7 @@ class StoreCustomer extends Store
     public static function delta(): array
     {
         return [
-            'dateleave'             => 'nullable|date',
+            'dateleave'             => 'nullable|date_format:Y-m-d',
             'MD5Support'            => 'nullable|string|in:' . implode( ',', array_keys( Customer::$MD5_SUPPORT ) ),
             'isReseller'            => 'boolean',
             'isResold'              => 'boolean',
@@ -87,6 +97,73 @@ class StoreCustomer extends Store
     public function rules(): array
     {
         return array_merge( parent::rules(), self::delta() );
+    }
+
+    /**
+     * Configure the validator instance.
+     *
+     * The inherited hook - Customer\Store::checkReseller() - stays; the checks this class adds
+     * run before it.
+     *
+     * @param  Validator  $validator
+     *
+     * @return void
+     */
+    #[\Override]
+    public function withValidator( Validator $validator ): void
+    {
+        $validator->after( fn( Validator $validator ) => $this->checkFields( $validator ) );
+
+        parent::withValidator( $validator );
+    }
+
+    /**
+     * The checks of single fields which the rules leave open, as field => message.
+     *
+     * Public, because the member section of an onboarding order needs them too: StoreOnboarding
+     * copies this class's rules, and a hook of this class does not run there.
+     *
+     * @return array<string,string>
+     */
+    public function fieldErrors(): array
+    {
+        $errors = [];
+
+        if( $this->exists( 'datejoin' ) && ( $value = $this->input( 'datejoin' ) ) !== null && !self::isDate( $value ) ) {
+            $errors[ 'datejoin' ] = 'The datejoin does not match the format Y-m-d.';
+        }
+
+        return $errors;
+    }
+
+    /**
+     * Whether a value is a calendar date written exactly as `Y-m-d` - the date_format rule's test.
+     *
+     * @param  mixed  $value
+     *
+     * @return bool
+     */
+    public static function isDate( mixed $value ): bool
+    {
+        return is_string( $value )
+            && ( $date = DateTime::createFromFormat( '!Y-m-d', $value ) ) !== false
+            && $date->format( 'Y-m-d' ) === $value;
+    }
+
+    /**
+     * Add the errors of fieldErrors() for fields the rules have not refused already.
+     *
+     * @param  Validator  $validator
+     *
+     * @return void
+     */
+    protected function checkFields( Validator $validator ): void
+    {
+        foreach( $this->fieldErrors() as $field => $message ) {
+            if( !$validator->errors()->has( $field ) ) {
+                $validator->errors()->add( $field, $message );
+            }
+        }
     }
 
     /**

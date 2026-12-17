@@ -767,6 +767,23 @@ class OnboardingTest extends TestCase
     }
 
     /**
+     * The member section takes the join and leave dates as Y-m-d only, as POST member does.
+     */
+    public function testOnboardingDatesMustBeYmd(): void
+    {
+        foreach( [ 'datejoin' => 'mj', 'dateleave' => 'ml' ] as $field => $suffix ) {
+            $order = $this->order( $suffix, [ 'member' => [ $field => '24.11.2026' ] ] );
+            unset( $order[ 'user' ], $order[ 'connection' ] );
+
+            $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ "member.{$field}" ] );
+
+            $this->assertNull( Customer::where( 'shortname', self::PREFIX . $suffix )->first() );
+        }
+    }
+
+    /**
      * Unvalidated fields must not reach the models.
      *
      * Regression test: the onboarding path used the raw request array, so any fillable column

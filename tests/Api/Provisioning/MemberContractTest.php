@@ -217,6 +217,37 @@ class MemberContractTest extends TestCase
     }
 
     /**
+     * The join and leave dates are taken as Y-m-d only. Laravel's `date` rule also passes
+     * "24.11.2026" or "11/24/2026", and MySQL - which IXP Manager runs without strict mode -
+     * stores a date it cannot read as 0000-00-00 instead of refusing it.
+     */
+    public function testDatesMustBeYmd(): void
+    {
+        foreach( [ '24.11.2026', '11/24/2026', '1 November 2026', '2026-11-24T23:30:00-05:00', '2026-11-24 00:00:00', '2026-02-30', 20261124 ] as $i => $date ) {
+            foreach( [ 'datejoin' => 'j', 'dateleave' => 'l' ] as $field => $suffix ) {
+                $shortname = "provtestdate{$i}{$suffix}";
+
+                $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+                    ->postJson( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( $shortname ), [ $field => $date ] ) )
+                    ->assertStatus( 422 )
+                    ->assertJsonValidationErrors( [ $field ] );
+
+                $this->assertNull( $this->fetchCustomer( $shortname ), "{$field} {$date} created a member" );
+            }
+        }
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->postJson( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( 'provtestdateok' ),
+                [ 'datejoin' => '2026-11-24', 'dateleave' => '2027-01-31' ] ) )
+            ->assertStatus( 201 );
+
+        $row = DB::table( 'cust' )->where( 'shortname', 'provtestdateok' )->first();
+
+        $this->assertSame( '2026-11-24', $row->datejoin );
+        $this->assertSame( '2027-01-31', $row->dateleave );
+    }
+
+    /**
      * A duplicate shortname must be rejected, not silently create a second member.
      */
     public function testDuplicateShortnameIsRejected(): void

@@ -6055,12 +6055,16 @@ components:
         datejoin:
           type: string
           format: date
-          description: Any string Laravel's `date` rule accepts; `Y-m-d` is the sane choice.
+          description: |
+            `Y-m-d` and a real calendar date; anything else - `24.11.2026`, `11/24/2026`, a time
+            or an offset - is `422`. The inherited web rule (`date`) would pass those, and MySQL
+            without strict mode stores a date it cannot read as `0000-00-00`.
         dateleave:
           type: [ string, 'null' ]
           format: date
           description: |
             The column the schema actually has. Validated by the API delta and persisted.
+            `Y-m-d` only, as `datejoin`.
         dateleft:
           type: [ string, 'null' ]
           format: date

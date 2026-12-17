@@ -248,6 +248,32 @@ class MemberUpdateTest extends TestCase
             ->assertJsonPath( 'changed', [ 'dateleave' ] );
     }
 
+    /**
+     * The join and leave dates are taken as Y-m-d only. "30.11.2026" passed Laravel's `date`
+     * rule, and MySQL without strict mode stored it as 0000-00-00: the member had left as far as
+     * every export was concerned, and the response still said 200.
+     */
+    public function testDatesMustBeYmd(): void
+    {
+        $cust   = $this->createMember( 'provupddate' );
+        $before = (array)DB::table( 'cust' )->where( 'id', $cust->id )->first();
+
+        foreach( [ '30.11.2026', '11/30/2026', '1 December 2026', '2026-11-30T23:30:00-05:00', '2026-11-30 00:00:00', '2026-02-30', 20261130 ] as $date ) {
+            foreach( [ 'datejoin', 'dateleave' ] as $field ) {
+                $this->patchMember( $cust->id, [ $field => $date ] )
+                    ->assertStatus( 422 )
+                    ->assertJsonValidationErrors( [ $field ] );
+            }
+        }
+
+        $this->assertEquals( $before, (array)DB::table( 'cust' )->where( 'id', $cust->id )->first(), 'a refused PATCH must not write anything' );
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->getJson( "/admin/api/v4/provisioning/member/{$cust->id}" )
+            ->assertJsonPath( 'member.is_current', true )
+            ->assertJsonPath( 'member.dateleave', null );
+    }
+
     public function testUnknownMemberIs404(): void
     {
         $this->patchMember( 99999999, [ 'dateleave' => '2026-11-01' ] )->assertNotFound();

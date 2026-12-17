@@ -222,10 +222,29 @@ class StoreOnboarding extends FormRequest
     public function withValidator( $validator ): void
     {
         $validator->after( function( $validator ) {
+            $this->checkMember( $validator );
             $this->checkSuperuserPrivilege( $validator );
             $this->checkReseller( $validator );
             $this->checkConnectionAddresses( $validator );
         } );
+    }
+
+    /**
+     * The checks StoreCustomer runs after its rules, for the member section.
+     *
+     * @param  \Illuminate\Contracts\Validation\Validator  $validator
+     *
+     * @return void
+     */
+    private function checkMember( $validator ): void
+    {
+        $member = StoreCustomer::create( '/', 'POST', (array)$this->input( 'member', [] ) );
+
+        foreach( $member->fieldErrors() as $field => $message ) {
+            if( !$validator->errors()->has( "member.{$field}" ) ) {
+                $validator->errors()->add( "member.{$field}", $message );
+            }
+        }
     }
 
     /**

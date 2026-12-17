@@ -1654,6 +1654,14 @@ names the schema actually uses.
 column is fillable, but no web rule names it, so `validated()` dropped it. `UpdateCustomer` adds
 nothing of its own — its rules and delta are `StoreCustomer`'s.
 
+`datejoin` and `dateleave` are taken as `Y-m-d` only — in `POST /member`, `PATCH /member/{cust}`
+and the `member` section of `POST /onboarding`. The web rule `date` also passes `24.11.2026` or
+`11/24/2026`; such a value reaches the database as sent, and MySQL, which IXP Manager runs without
+strict mode, stores a date it cannot read as `0000-00-00` — for a leave date, a member which has
+left as far as every export is concerned. `dateleave` is checked by its delta rule
+(`date_format:Y-m-d`); `datejoin` keeps the web rule, which the delta must not shadow, and is
+checked after it.
+
 `UpdateBillingRegistration` extends the web's `Customer\BillingInformation`; its delta is
 `purchaseOrderRequired` (boolean), which the web form posts but no web rule validates — the
 web writes `$r->all()`, this API only validated fields. `MemberRulesParityTest` holds it to the
