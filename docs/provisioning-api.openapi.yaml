@@ -13,9 +13,10 @@ info:
     It exists because API v4 is otherwise a read and export surface: it publishes switch
     configuration, route server configuration, Nagios targets and DNS data, but has no endpoint
     which creates a member, a user or a port. Those live only in the web controllers, whose
-    route group carries the `web` middleware — and `VerifyCsrfToken` excepts only `login`, so
-    those POST endpoints cannot be called from outside a browser at all. This API sits in its
-    own route group without `web`, authenticated by API key alone.
+    route group carries the `web` middleware — and its `PreventRequestForgery` accepts a POST
+    only with the session's CSRF token or a same-origin `Sec-Fetch-Site` header, so those
+    endpoints are built for the browser. This API sits in its own route group without `web`,
+    authenticated by API key alone.
 
     ## The API is OFF by default
 

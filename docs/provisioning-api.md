@@ -9,9 +9,10 @@ configuration, route server configuration, Nagios targets and DNS data, but has 
 which creates a member, a user or a port. Those live only in the web controllers.
 
 > **Note on the existing endpoints.** The POST endpoints under `admin/api/v4` — including
-> `switch/{s}/switch-port-prewired` — cannot be called from outside a browser. That route group
-> carries the `web` middleware, and `VerifyCsrfToken` excepts only `login`. This API sits in its
-> own route group without `web`, authenticated by API key alone.
+> `switch/{s}/switch-port-prewired` — are built for the browser. That route group carries the
+> `web` middleware, whose `PreventRequestForgery` accepts a request only with the session's CSRF
+> token or a same-origin `Sec-Fetch-Site` header. This API sits in its own route group without
+> `web`, authenticated by API key alone.
 
 ## Off by default
 
@@ -1985,10 +1986,10 @@ The MAC addresses an operator registers for a VLAN interface (`Layer2Address`) �
 automation turns into port security or MAC filters. The MACs a switch has learned are a different
 thing and not part of this API.
 
-The web endpoints for this exist, but sit in the `web` route group and so cannot be called
-without a browser's CSRF token; they also answer `200` for a refusal. These endpoints apply the
-same checks — as validation rules, held to the web's verdicts by `MacAddressRulesParityTest` —
-and raise the same events.
+The web endpoints for this exist, but sit in the `web` route group and so are built for the
+browser (session, CSRF token or same-origin header); they also answer `200` for a refusal. These
+endpoints apply the same checks — as validation rules, held to the web's verdicts by
+`MacAddressRulesParityTest` — and raise the same events.
 
 ```json
 { "mac": "00:1A:2B:3C:4D:5E" }
@@ -2565,10 +2566,10 @@ the webhooks do not report address pools.
 
 ### IRRDB sources
 
-A member refers to its IRRDB source by id - `irrdb` in the member payload - while PeeringDB
-names it in its `irr_as_set`, as in `RIPE::AS-EXAMPLE`. The web customer form turns one into
-the other in the browser, creating the source when it is missing, through an endpoint that
-needs a CSRF token. These are the same operations for a machine:
+A member refers to its IRRDB source by id - `irrdb` in the member payload - while PeeringDB names
+it in its `irr_as_set`, as in `RIPE::AS-EXAMPLE`. The web customer form turns one into the other
+in the browser, creating the source when it is missing, through an endpoint built for the browser
+(session, CSRF token or same-origin header). These are the same operations for a machine:
 
 ```http
 GET  /irrdb-source
