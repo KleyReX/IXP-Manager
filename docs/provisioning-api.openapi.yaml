@@ -214,6 +214,10 @@ tags:
     description: |
       A connection's presence in one VLAN - addresses, hostnames, route server and other
       sessions - and the MAC addresses configured for it.
+  - name: IRRDB data
+    description: |
+      The prefixes and ASNs fetched for a member from its IRRDB source with bgpq3 / bgpq4, from
+      which the route server filters of an IRRDB filtered member are built.
   - name: Reference data
     description: |
       What an ordering system looks up to place an order and to keep its own records in step:
@@ -5074,6 +5078,61 @@ paths:
                   This installation notifies every change to MAC addresses by email, but the
                   address to notify (ixp_fe.layer2-addresses.email_on_change_dest) is not a valid
                   email address. Nothing was deleted. Correct the configuration, then retry.
+
+  /member/{cust}/irrdb:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/CustomerId'
+    get:
+      tags: [ IRRDB data ]
+      operationId: showMemberIrrdb
+      summary: Read a member's IRRDB data - source, query, and what is stored since when
+      description: |
+        The member's IRRDB source, the query utility of the installation, per protocol whether
+        the member is IRRDB filtered and what bgpq3 / bgpq4 is asked for, and per kind and
+        protocol how many prefixes and ASNs are stored and when they were last updated. Reads
+        only. The entries themselves are not listed; the web UI lists them.
+      responses:
+        '200':
+          description: The member's IRRDB data.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ irrdb ]
+                properties:
+                  irrdb:
+                    $ref: '#/components/schemas/IrrdbStatus'
+              example:
+                irrdb:
+                  custid: 97
+                  source:
+                    id: 1
+                    host: whois.ripe.net
+                    source: RIPE
+                    notes: null
+                    member_count: 187
+                    created_at: null
+                    updated_at: null
+                  querier: bgpq3
+                  filtered: { ipv4: true, ipv6: false }
+                  query: { ipv4: AS-EXAMPLE, ipv6: AS-EXAMPLE }
+                  prefix:
+                    ipv4: { count: 1843, updated_at: '2026-12-17T06:00:12+00:00' }
+                    ipv6: { count: 0, updated_at: null }
+                  asn:
+                    ipv4: { count: 12, updated_at: '2026-12-17T06:00:14+00:00' }
+                    ipv6: { count: 0, updated_at: null }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /ping:
     parameters:
@@ -10048,6 +10107,80 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MacAddress'
+
+    IrrdbStatus:
+      type: object
+      title: IrrdbStatus
+      description: |
+        A member's IRRDB data, as `IrrdbPresenter::summary()` builds it.
+      required: [ custid, source, querier, filtered, query, prefix, asn ]
+      properties:
+        custid:
+          type: integer
+        source:
+          oneOf:
+            - $ref: '#/components/schemas/IrrdbSource'
+            - type: 'null'
+          description: The member's IRRDB source, or null for none.
+        querier:
+          type: [ string, 'null' ]
+          enum: [ bgpq3, bgpq4, null ]
+          description: |
+            The query utility of the installation (`IXP_IRRDB_UTILITY`). Null when it is `none`
+            or unknown, or its executable cannot be found - no IRRDB query can run then.
+        filtered:
+          type: object
+          description: |
+            Per protocol: a route server client over the protocol and IRRDB filtered on any VLAN
+            interface. Only then is the IRRDB queried for the protocol; for one which is not, an
+            update deletes the stored data.
+          required: [ ipv4, ipv6 ]
+          properties:
+            ipv4:
+              type: boolean
+            ipv6:
+              type: boolean
+        query:
+          type: object
+          description: |
+            Per protocol, what bgpq3 / bgpq4 is asked for: the AS macro for the protocol
+            (`peeringmacrov6`, else `peeringmacro`), else the AS number as `as<n>`.
+          required: [ ipv4, ipv6 ]
+          properties:
+            ipv4:
+              type: string
+            ipv6:
+              type: string
+        prefix:
+          $ref: '#/components/schemas/IrrdbStored'
+        asn:
+          $ref: '#/components/schemas/IrrdbStored'
+
+    IrrdbStored:
+      type: object
+      title: IrrdbStored
+      description: |
+        Per protocol, how many entries of one kind - prefixes or ASNs - are stored, and when they
+        were last updated successfully (`irrdb_update_logs`; null for never). An update which
+        deleted the data of a protocol that is not filtered, or which kept it because the IRRDB
+        answered with nothing, does not count.
+      required: [ ipv4, ipv6 ]
+      properties:
+        ipv4:
+          $ref: '#/components/schemas/IrrdbStoredProtocol'
+        ipv6:
+          $ref: '#/components/schemas/IrrdbStoredProtocol'
+
+    IrrdbStoredProtocol:
+      type: object
+      title: IrrdbStoredProtocol
+      required: [ count, updated_at ]
+      properties:
+        count:
+          type: integer
+        updated_at:
+          type: [ string, 'null' ]
+          format: date-time
 
     Pong:
       type: object

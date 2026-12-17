@@ -1859,6 +1859,49 @@ VLAN is an empty list, not a `404`. A `mac` which is not twelve hex digits is a 
 `DELETE /mac/{l2a}` answers `{"deleted": true, "warnings": []}`. Adding a MAC answers the MAC
 and `warnings` as well; both are empty unless the change notification failed.
 
+## IRRDB data
+
+```http
+GET  /admin/api/v4/provisioning/member/{cust}/irrdb
+```
+
+The prefixes and ASNs IXP Manager fetches for a member from its IRRDB source with bgpq3 or
+bgpq4, from which the route server filters of an IRRDB filtered member are built. The scheduled
+`irrdb:update-prefix-db` and `irrdb:update-asn-db` commands keep them up to date; the web UI
+lists them per member and protocol.
+
+`GET /member/{cust}/irrdb` reports what is stored and where it comes from. It reads only:
+
+```json
+{ "irrdb": { "custid": 97,
+    "source": { "id": 1, "host": "whois.ripe.net", "source": "RIPE", "notes": null,
+                "member_count": 187, "created_at": null, "updated_at": null },
+    "querier": "bgpq3",
+    "filtered": { "ipv4": true, "ipv6": false },
+    "query": { "ipv4": "AS-EXAMPLE", "ipv6": "AS-EXAMPLE" },
+    "prefix": { "ipv4": { "count": 1843, "updated_at": "2026-12-17T06:00:12+00:00" },
+                "ipv6": { "count": 0, "updated_at": null } },
+    "asn":    { "ipv4": { "count": 12, "updated_at": "2026-12-17T06:00:14+00:00" },
+                "ipv6": { "count": 0, "updated_at": null } } } }
+```
+
+- `source` is the member's IRRDB source as `GET /irrdb-source/{irrdbconfig}` shows it, or null.
+- `querier` is the query utility of the installation, `bgpq3` or `bgpq4` - null when
+  `IXP_IRRDB_UTILITY` is `none` or unknown, or its executable cannot be found.
+- `filtered`, per protocol: a route server client over the protocol and IRRDB filtered (on any
+  VLAN interface) - the rule of the web UI and of the update itself. Only then is the IRRDB
+  queried for the protocol; for a protocol which is not filtered, an update deletes what is
+  stored.
+- `query`, per protocol: exactly what bgpq3 / bgpq4 is asked for - the member's AS macro for
+  the protocol (`peeringmacrov6`, else `peeringmacro`), else its AS number as `as<n>`.
+- `count` is the number of entries stored. `updated_at` is the last successful update, as
+  `irrdb_update_logs` records it, null for never. An update which deleted the data of a protocol
+  that is not filtered, or which kept the stored data because the IRRDB answered with nothing,
+  does not count.
+
+The entries themselves are not listed - a member can have hundreds of thousands. The web UI
+lists them.
+
 ## Reference data
 
 ```http
@@ -2685,6 +2728,9 @@ the same moment queues rather than deadlocks.
   endpoints only read; allocating a port to a member, its state changes and the LoA stay in the
   web UI, which also sends the emails that go with them. Which port suits an order is the
   caller's choice: the API lists what is there and applies no rule of preference.
+- **No list of a member's IRRDB entries.** `GET /member/{cust}/irrdb` counts the prefixes and
+  ASNs stored for a member, but does not list them - a member can have hundreds of thousands.
+  The web UI lists them.
 
 ## Webhooks
 
@@ -2696,7 +2742,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 43 paths with 66 operations, 96 schemas, every field derived from the controllers,
+build step. 44 paths with 67 operations, 99 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
