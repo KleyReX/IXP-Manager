@@ -40,7 +40,7 @@ All keys are read by `config/ixp_api.php` (`ixp_api.webhooks`).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `IXP_WEBHOOKS_ENABLED` | `false` | Master switch. While false no change is recorded and nothing is sent; changes made meanwhile are never sent later. |
+| `IXP_WEBHOOKS_ENABLED` | `false` | Master switch. While false no change is recorded and nothing is sent; changes made meanwhile are never sent later. Events still waiting when it is switched off are sent once it is switched on again - unless they are older than `IXP_WEBHOOKS_MAX_AGE_HOURS` by then: `webhooks:prune` gives those up. |
 | `IXP_WEBHOOKS_URL` | *(empty)* | Where events are `POST`ed. Empty means there is no endpoint. Must be `https://` unless `IXP_WEBHOOKS_ALLOW_HTTP` is true. |
 | `IXP_WEBHOOKS_SECRET` | *(empty)* | Signing secret, `whsec_` followed by the base64 of at least 24 random bytes (32 recommended). Without a usable secret nothing is sent - events queue up until it is fixed. |
 | `IXP_WEBHOOKS_SECRET_PREVIOUS` | *(empty)* | The secret being rotated out. While set, every request carries two signatures, one per secret. |
@@ -504,7 +504,7 @@ it would act on the echo of its own writes. The contract:
 | `webhooks:status [--check] [--max-wait=15]` | Configuration problems, deliveries per status, the oldest undelivered event and its last error, the last delivery. With `--check` the exit code is 1 when an endpoint is misconfigured, an event was given up on, the receiver rejects every event, or the oldest undelivered event has waited longer than `--max-wait` minutes - for monitoring. |
 | `webhooks:retry {delivery*} [--failed] [--skipped] [--now] [--endpoint=] [--since=]` | Puts deliveries back into the queue, afresh: no attempts, due now, a new age window. With `--now` instead: makes the deliveries waiting for their next attempt due at once, keeping their attempts and age - once a receiver is back after an outage, rather than waiting for the head's next attempt (up to a day) with everything behind it. |
 | `webhooks:ping [endpoint]` | Sends a signed `webhook.ping` now and prints the response. Works while webhooks are disabled. |
-| `webhooks:prune [--days=]` | Deletes events past `IXP_WEBHOOKS_RETENTION_DAYS` whose deliveries are all finished. Scheduled daily at 04:21. |
+| `webhooks:prune [--days=]` | Deletes events past `IXP_WEBHOOKS_RETENTION_DAYS` whose deliveries are all finished. Gives up on deliveries older than `IXP_WEBHOOKS_MAX_AGE_HOURS` which cannot be made - webhooks disabled, or the endpoint no longer configured - and deletes changes of that age never turned into events. Scheduled daily at 04:21, also while webhooks are disabled. |
 
 Monitor `webhooks:status --check`: dead letters are not sent again by themselves, and
 `webhooks:prune` deletes them with everything else once they are past the retention period.
@@ -543,8 +543,9 @@ What is **not** reported, or not completely:
   renamed or deactivated does not re-send its ports (`switch_name`, `free`).
 - **Values computed from the date** - `is_current`, `has_left` - change at midnight without a
   write and so without an event.
-- **Deliveries to an endpoint removed from the configuration** stay pending; `webhooks:status`
-  lists them.
+- **Deliveries to an endpoint removed from the configuration** stay pending until they are older
+  than `IXP_WEBHOOKS_MAX_AGE_HOURS`; then `webhooks:prune` gives them up. `webhooks:status` lists
+  them.
 
 ### For code that removes rows with the query builder
 

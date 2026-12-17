@@ -318,6 +318,85 @@ class CommandsTest extends TestCase
     }
 
     /**
+     * Switched off, webhooks deliver nothing and record nothing - so prune finishes what is left
+     * once it is older than the maximum age: deliveries are given up on, and then pruned with the
+     * rest; changes never turned into events are deleted. Younger ones are kept for when webhooks
+     * are switched on again.
+     */
+    public function testPruneCleansUpAfterWebhooksAreSwitchedOff(): void
+    {
+        $this->enable();
+
+        $old = $this->recordEvent( 'Never delivered' );
+
+        // a unit of work which died before its changes became events
+        Contact::findOrFail( 3 )->update( [ 'position' => 'Never recorded' ] );
+        DB::selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ Recorder::unitLock( (string)DB::table( Recorder::TABLE )->value( 'unit_id' ) ) ] );
+        $this->app->instance( Recorder::class, new Recorder );
+
+        $this->travel( 73 )->hours();
+
+        $young = $this->recordEvent( 'Recent' );
+
+        DB::table( Recorder::TABLE )->insert( [
+            'unit_id' => '00000000-0000-7000-8000-000000000002', 'resource_type' => 'contact', 'resource_id' => 2,
+            'before' => null, 'context' => '{}', 'created_at' => now()->subHour(),
+        ] );
+
+        config()->set( 'ixp_api.webhooks.enabled', false );
+
+        $this->artisan( 'webhooks:prune' )
+            ->expectsOutputToContain( 'Gave up on 1 delivery(ies) older than 72 hours' )
+            ->expectsOutputToContain( 'Deleted 1 change(s) older than 72 hours' )
+            ->assertSuccessful();
+
+        $delivery = WebhookDelivery::where( 'webhook_event_id', $old->id )->firstOrFail();
+
+        $this->assertSame( WebhookDelivery::STATUS_FAILED, $delivery->status );
+        $this->assertSame( 'expired: webhooks are disabled', $delivery->last_error );
+        $this->assertNull( $delivery->next_attempt_at );
+        $this->assertSame( WebhookDelivery::STATUS_PENDING, WebhookDelivery::where( 'webhook_event_id', $young->id )->value( 'status' ) );
+        $this->assertSame( [ '00000000-0000-7000-8000-000000000002' ], DB::table( Recorder::TABLE )->pluck( 'unit_id' )->all() );
+
+        $this->travel( 30 )->days();
+        $this->artisan( 'webhooks:prune' )->assertSuccessful();
+
+        $this->assertNull( WebhookEvent::find( $old->id ), 'pruned once past the retention period' );
+        $this->assertNotNull( WebhookEvent::find( $young->id ), 'still waiting' );
+    }
+
+    /**
+     * Deliveries to an endpoint removed from the configuration are given up on once older than
+     * the maximum age; those to a configured endpoint are left to the deliverer, and the old
+     * changes of a unit of work still running to it.
+     */
+    public function testPruneGivesUpOnARemovedEndpoint(): void
+    {
+        $this->enable();
+
+        config()->set( 'ixp_api.webhooks.endpoints.removed', config( 'ixp_api.webhooks.endpoints.default' ) );
+
+        $event = $this->recordEvent( 'Two endpoints' );
+
+        $this->assertSame( 2, WebhookDelivery::where( 'webhook_event_id', $event->id )->count() );
+
+        config()->set( 'ixp_api.webhooks.endpoints', [ 'default' => config( 'ixp_api.webhooks.endpoints.default' ) ] );
+
+        $this->travel( 73 )->hours();
+
+        // a unit of work still running for days
+        Contact::findOrFail( 3 )->update( [ 'position' => 'Still running' ] );
+        DB::table( Recorder::TABLE )->update( [ 'created_at' => now()->subHours( 100 ) ] );
+
+        $this->artisan( 'webhooks:prune' )->assertSuccessful();
+
+        $this->assertSame( WebhookDelivery::STATUS_FAILED, WebhookDelivery::where( 'endpoint', 'removed' )->value( 'status' ) );
+        $this->assertSame( 'expired: the endpoint is no longer configured', WebhookDelivery::where( 'endpoint', 'removed' )->value( 'last_error' ) );
+        $this->assertSame( WebhookDelivery::STATUS_PENDING, WebhookDelivery::where( 'endpoint', 'default' )->value( 'status' ) );
+        $this->assertSame( 1, DB::table( Recorder::TABLE )->count(), 'the running unit keeps its changes' );
+    }
+
+    /**
      * Registered from the service provider, not app/Console/Kernel.php.
      */
     public function testTheSchedule(): void

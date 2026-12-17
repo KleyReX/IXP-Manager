@@ -22,7 +22,12 @@ namespace IXP\Console\Commands\Webhooks;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\{
+    DB,
+    Log,
+    Schema
+};
 
 use IXP\Console\Commands\Command;
 
@@ -31,17 +36,31 @@ use IXP\Models\{
     WebhookEvent
 };
 
+use IXP\Services\Webhooks\{
+    Endpoints,
+    Recorder
+};
+
 /**
  * Delete old webhook events.
  *
  * Scheduled daily by WebhookServiceProvider - also while webhooks are disabled, so that switching
  * them off does not leave the history behind for good. An event goes once it is older than the
  * retention period and none of its deliveries is still to happen; its deliveries go with it. An
- * event still waiting for an endpoint - one that was down, or removed from the configuration - is
- * kept until it is delivered, given up on or re-queued.
+ * event still waiting for an endpoint which is down is kept until it is delivered, given up on or
+ * re-queued.
  *
- * Events carry personal data (contacts, users, billing details), which is why they are not kept
- * forever.
+ * What nothing else would ever finish is finished here, once older than the maximum age
+ * (IXP_WEBHOOKS_MAX_AGE_HOURS) - the age at which webhooks:deliver gives a delivery up:
+ *
+ *   - deliveries which cannot be made, because webhooks are disabled or their endpoint is no
+ *     longer configured, are given up on (status failed), and pruned with the rest later;
+ *   - changes never turned into events - left behind while webhooks were disabled, or by a unit
+ *     of work whose events could not be recorded - are deleted: an event made of them now would
+ *     report a state long gone, long after the fact. A unit of work still running keeps them.
+ *
+ * Events and pending changes carry personal data (contacts, users, billing details), which is why
+ * they are not kept forever.
  *
  * @author     KleyReX
  * @category   IXP
@@ -71,6 +90,21 @@ class Prune extends Command
             return self::SUCCESS;
         }
 
+        $hours   = max( 1, config( 'ixp_api.webhooks.max_age_hours', 72 ) );
+        $expired = $this->expire( now()->subHours( $hours ) );
+        $dropped = Recorder::orphaned( DB::table( Recorder::TABLE )->where( 'created_at', '<', now()->subHours( $hours ) ) )->delete();
+
+        if( $expired ) {
+            Log::warning( "Webhooks: gave up on {$expired} delivery(ies) older than {$hours} hours which could not be made "
+                . '(webhooks disabled, or the endpoint no longer configured)' );
+            $this->line( "Gave up on {$expired} delivery(ies) older than {$hours} hours which could not be made." );
+        }
+
+        if( $dropped ) {
+            Log::warning( "Webhooks: deleted {$dropped} change(s) older than {$hours} hours which were never turned into events" );
+            $this->line( "Deleted {$dropped} change(s) older than {$hours} hours which were never turned into events." );
+        }
+
         $days   = max( 1, (int)( $this->option( 'days' ) ?: config( 'ixp_api.webhooks.retention_days', 30 ) ) );
         $before = now()->subDays( $days );
         $total  = 0;
@@ -93,5 +127,33 @@ class Prune extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Give up on the deliveries queued before a time which cannot be made: all of them while
+     * webhooks are disabled, otherwise those to an endpoint no longer configured. Deliveries to a
+     * configured endpoint are the deliverer's, which gives them up after their next attempt.
+     *
+     * @param  Carbon  $queuedBefore
+     *
+     * @return int
+     */
+    private function expire( Carbon $queuedBefore ): int
+    {
+        $enabled = Recorder::enabled();
+
+        return WebhookDelivery::whereIn( 'status', WebhookDelivery::UNFINISHED )
+            ->when( $enabled, fn( $q ) => $q->whereNotIn( 'endpoint', array_keys( Endpoints::all() ) ) )
+            ->where( fn( $q ) => $q->where( 'queued_at', '<', $queuedBefore )
+                ->orWhere( fn( $q ) => $q->whereNull( 'queued_at' )->where( 'created_at', '<', $queuedBefore ) ) )
+            // a delivery being sent right now is left alone
+            ->where( fn( $q ) => $q->where( 'status', '!=', WebhookDelivery::STATUS_DELIVERING )
+                ->orWhere( 'locked_until', '<', now() ) )
+            ->update( [
+                'status'            => WebhookDelivery::STATUS_FAILED,
+                'next_attempt_at'   => null,
+                'locked_until'      => null,
+                'last_error'        => $enabled ? 'expired: the endpoint is no longer configured' : 'expired: webhooks are disabled',
+            ] );
     }
 }
