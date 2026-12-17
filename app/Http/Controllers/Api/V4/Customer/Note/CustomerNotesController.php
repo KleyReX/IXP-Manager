@@ -104,8 +104,8 @@ class CustomerNotesController extends Controller
         $user = Auth::getUser();
         $old = clone( $cn );
 
-        $cn->title   =   e( $r->title );
-        $cn->note    =   e( $r->note  );
+        $cn->title   =   $r->title;
+        $cn->note    =   $r->note;
         $cn->private =   $r->public ? 0 : 1;
         $cn->save();
 
