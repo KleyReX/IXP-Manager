@@ -848,8 +848,11 @@ it and changes nothing:
   MACs are deleted in bulk: no `Layer2Address\Deleted` event per MAC, unlike
   `DELETE /vlan-interface/{vli}`. With webhooks enabled, each connection's `connection.deleted`
   carries its MACs as they were before.
-- **Nothing stops a new connection afterwards.** `POST /member/{cust}/connection`, onboarding and
-  the web wizard all accept a member which has left.
+- **A new connection is refused only from the day after the leave date.** From then on
+  `POST /member/{cust}/connection` answers `409` unless `"ignore_member_state": true` is sent
+  (see *Creating a connection*); for a member which stays *Suspended* it does so at once. On the
+  leave date itself, and before a leave date in the future, it accepts one; the web wizard
+  accepts one at any time.
 - **No quarantine for what it releases.** The IP addresses and switch ports are free for the next
   order the moment the request commits, as after `DELETE /connection/{vi}` or a deletion in the
   web interface. `"auto"` takes the numerically lowest free address of the VLAN, so the next order

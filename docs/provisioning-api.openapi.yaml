@@ -2698,10 +2698,12 @@ paths:
 
         Not done: nothing on switches or route servers (they follow at their next configuration
         pull); no `Layer2Address\Deleted` event per MAC (bulk delete, as
-        `DELETE /connection/{vi}`); nothing stops a new connection being ordered for the member
-        afterwards; no quarantine - the released addresses and ports can be given out again at
-        once, and `"auto"` takes the lowest free address of the VLAN, which may be one just
-        released.
+        `DELETE /connection/{vi}`); a new connection is refused only from the day after the leave
+        date - `POST /member/{cust}/connection` then answers `409` unless `ignore_member_state` is
+        sent, for a member which stays *Suspended* already from the offboarding on - and the web
+        wizard refuses none; no quarantine - the released addresses and ports can be given out
+        again at once, and `"auto"` takes the lowest free address of the VLAN, which may be one
+        just released.
       requestBody:
         required: false
         content:
