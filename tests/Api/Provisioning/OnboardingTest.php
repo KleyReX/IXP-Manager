@@ -26,6 +26,8 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 use IXP\Events\User\UserCreated as UserCreatedEvent;
 use IXP\Http\Middleware\Provisioning\ShortCircuitKnownReference;
@@ -199,6 +201,34 @@ class OnboardingTest extends TestCase
         $this->assertNotNull( VirtualInterface::where( 'custid', $cust->id )->first() );
 
         Event::assertDispatched( UserCreatedEvent::class );
+    }
+
+    /**
+     * The user's placeholder password is made as UserController@store and POST
+     * member/{cust}/user make it, with Str::password(32).
+     *
+     * Regression test: it was made with Str::random(16).
+     */
+    public function testTheUsersPlaceholderPasswordIsMadeAsTheWebMakesIt(): void
+    {
+        Event::fake( [ UserCreatedEvent::class ] );
+
+        $order = $this->order( 'pwd' );
+        unset( $order[ 'connection' ] );
+
+        Str::createRandomStringsUsing( fn( int $length ) => str_repeat( 'a', $length ) );
+
+        try {
+            $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
+        } finally {
+            Str::createRandomStringsNormally();
+        }
+
+        $hash = User::where( 'username', self::PREFIX . 'pwduser' )->value( 'password' );
+
+        $this->assertNotSame( 'unknown', Hash::info( $hash )[ 'algoName' ] );
+        $this->assertFalse( Hash::check( str_repeat( 'a', 16 ), $hash ) );
+        $this->assertFalse( Hash::check( '', $hash ) );
     }
 
     /**

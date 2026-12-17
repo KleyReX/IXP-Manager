@@ -341,7 +341,8 @@ class OnboardingController extends Common
     {
         $user = new User;
         $user->creator          = Auth::user()->username;
-        $user->password         = Hash::make( Str::random( 16 ) );
+        // as UserController@store and POST member/{cust}/user make it:
+        $user->password         = Hash::make( Str::password( 32 ) );
         $user->name             = $input[ 'name' ];
         $user->authorisedMobile = $input[ 'authorisedMobile' ] ?? null;
         $user->username         = strtolower( (string)$input[ 'username' ] );

@@ -279,7 +279,8 @@ class MemberController extends Controller
         [ $user, $c2u ] = DB::transaction( function() use ( $r, $cust ) {
             $user = new User;
             $user->creator          = Auth::user()->username;
-            $user->password         = Hash::make( Str::random( 16 ) );
+            // as UserController@store makes it - nobody knows it, and it is never returned:
+            $user->password         = Hash::make( Str::password( 32 ) );
             $user->name             = $r->input( 'name' );
             $user->authorisedMobile = $r->input( 'authorisedMobile' );
             $user->username         = strtolower( $r->string( 'username' )->toString() );

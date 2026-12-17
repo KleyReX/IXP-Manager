@@ -24,6 +24,8 @@ namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 use IXP\Events\User\UserCreated as UserCreatedEvent;
 use IXP\Models\Customer;
@@ -385,6 +387,45 @@ class MemberContractTest extends TestCase
         $this->assertSame( User::AUTH_CUSTUSER, (int)$c2u->privs );
 
         Event::assertDispatched( UserCreatedEvent::class );
+    }
+
+    /**
+     * The password a user is created with is a placeholder nobody knows, made as the web makes
+     * it: UserController@store takes Str::password(32).
+     *
+     * Regression test: the API made it with Str::random(16), which the web no longer uses - so a
+     * predictable Str::random() made a predictable password here, and only here.
+     */
+    public function testThePlaceholderPasswordIsMadeAsTheWebMakesIt(): void
+    {
+        Event::fake( [ UserCreatedEvent::class ] );
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->post( '/admin/api/v4/provisioning/member', $this->customerPayload( 'provtestpwd' ) )
+            ->assertStatus( 201 );
+
+        $cust = $this->fetchCustomer( 'provtestpwd' );
+
+        Str::createRandomStringsUsing( fn( int $length ) => str_repeat( 'a', $length ) );
+
+        try {
+            $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+                ->post( "/admin/api/v4/provisioning/member/{$cust->id}/user", [
+                    'name'      => 'Provisioning Test User',
+                    'username'  => 'provtestpwd',
+                    'email'     => 'provtestpwd@example.com',
+                    'privs'     => User::AUTH_CUSTUSER,
+                ] )
+                ->assertStatus( 201 );
+        } finally {
+            Str::createRandomStringsNormally();
+        }
+
+        $hash = User::where( 'username', 'provtestpwd' )->value( 'password' );
+
+        $this->assertNotSame( 'unknown', Hash::info( $hash )[ 'algoName' ] );
+        $this->assertFalse( Hash::check( str_repeat( 'a', 16 ), $hash ) );
+        $this->assertFalse( Hash::check( '', $hash ) );
     }
 
     /**
