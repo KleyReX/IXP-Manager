@@ -471,6 +471,43 @@ class MemberUpdateTest extends TestCase
             ->assertJsonPath( 'changed', [ 'type', 'autsys' ] );
     }
 
+    /**
+     * A PATCH which matches what is stored changes nothing and writes nothing: not
+     * `lastupdatedby`, not `updated_at` - or the member would show up in `updated_since` for no
+     * reason. JSON true against a stored 1, and false against 0, is no change.
+     */
+    public function testAPatchWhichChangesNothingWritesNothing(): void
+    {
+        $cust  = $this->createMember( 'provupdnoop' );
+        $other = User::where( 'username', 'imcustadmin' )->firstOrFail();
+
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [
+            'activepeeringmatrix' => 1, 'peeringdb_oauth' => 1, 'isReseller' => 0,
+            'lastupdatedby' => $other->id, 'updated_at' => '2026-01-02 03:04:05',
+        ] );
+
+        $before = (array)DB::table( 'cust' )->where( 'id', $cust->id )->first();
+
+        $this->patchMember( $cust->id, [
+            'activepeeringmatrix' => true, 'peeringdb_oauth' => true, 'isReseller' => false,
+            'maxprefixes' => 100, 'dateleave' => null, 'shortname' => 'provupdnoop',
+        ] )->assertOk()->assertJsonPath( 'changed', [] );
+
+        $this->patchMember( $cust->id, [ 'activepeeringmatrix' => '1', 'isReseller' => 0 ] )
+            ->assertOk()->assertJsonPath( 'changed', [] );
+
+        $this->assertEquals( $before, (array)DB::table( 'cust' )->where( 'id', $cust->id )->first() );
+
+        $this->patchMember( $cust->id, [ 'activepeeringmatrix' => false ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'activepeeringmatrix' ] );
+
+        $after = DB::table( 'cust' )->where( 'id', $cust->id )->first();
+
+        $this->assertSame( 0, (int)$after->activepeeringmatrix );
+        $this->assertNotSame( $other->id, (int)$after->lastupdatedby, 'a change is attributed to the key owner' );
+        $this->assertNotSame( '2026-01-02 03:04:05', $after->updated_at );
+    }
+
     public function testUnknownMemberIs404(): void
     {
         $this->patchMember( 99999999, [ 'dateleave' => '2026-11-01' ] )->assertNotFound();

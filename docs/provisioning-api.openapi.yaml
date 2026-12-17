@@ -654,8 +654,10 @@ paths:
         `reseller` is sent; the web edit form clears it on every save outside reseller mode.
 
         Fields outside the edit form (`id`, `creator`, the company detail ids, ...) are
-        ignored; a `cust` or `id` key is removed before validation, as at `POST /member`. The
-        change is attributed to the key's owner (`lastupdatedby`).
+        ignored; a `cust` or `id` key is removed before validation, as at `POST /member`. A
+        change is attributed to the key's owner (`lastupdatedby`). A PATCH which changes nothing
+        writes nothing - neither `lastupdatedby` nor `updated_at` - and `true` / `false` match a
+        stored `1` / `0`.
 
         **The member of the key's own user cannot be deactivated here.** `ApiAuthenticate`
         refuses the key of a user whose default member is suspended or has left, so a change
@@ -5995,8 +5997,8 @@ components:
         lastupdatedby:
           type: [ integer, 'null' ]
           description: |
-            User id of the last change through the web edit form or `PATCH /member/{cust}`;
-            null when there was none.
+            User id of the last save of the web edit form, or of the last
+            `PATCH /member/{cust}` which changed something; null when there was none.
         created_at:
           type: [ string, 'null' ]
           format: date-time

@@ -82,6 +82,11 @@ class UpdateCustomer extends StoreCustomer
     ];
 
     /**
+     * The boolean columns among FIELDS, stored as 0/1 - or NULL in a member created without one.
+     */
+    private const array FLAGS = [ 'isReseller', 'activepeeringmatrix', 'peeringdb_oauth' ];
+
+    /**
      * Complete the request with the member's current values before it is validated.
      *
      * The parent strips `cust` and `id` first: the route member, not the body, is the member
@@ -163,12 +168,21 @@ class UpdateCustomer extends StoreCustomer
      * `isResold` is no column: sent, or with `reseller`, it decides whether the reseller is
      * written or cleared, as on the web. Neither sent, the reseller is not written at all.
      *
+     * The boolean columns are normalised to 0/1: the `boolean` rule also passes true, false and
+     * their string forms, and Eloquent would count `true` against a stored 1 as a change.
+     *
      * @return array<string,mixed>
      */
     public function memberAttributes(): array
     {
         $sent       = $this->sent();
         $attributes = array_intersect_key( $this->validated(), array_flip( array_diff( $sent, [ 'isResold', 'reseller' ] ) ) );
+
+        foreach( self::FLAGS as $flag ) {
+            if( isset( $attributes[ $flag ] ) ) {
+                $attributes[ $flag ] = (int)(bool)$attributes[ $flag ];
+            }
+        }
 
         if( in_array( 'isResold', $sent, true ) || in_array( 'reseller', $sent, true ) ) {
             $attributes[ 'reseller' ] = $this->boolean( 'isResold' ) ? $this->input( 'reseller' ) : null;

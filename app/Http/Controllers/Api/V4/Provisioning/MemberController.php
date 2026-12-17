@@ -197,6 +197,10 @@ class MemberController extends Controller
      * model. The response names the attributes which actually changed, so that a caller can log
      * what it did.
      *
+     * A PATCH which changes nothing writes nothing. The web stamps `lastupdatedby`, and with it
+     * `updated_at`, on every save; here that would put an unchanged member into the
+     * `updated_since` list of every caller which replays a request.
+     *
      * @param  UpdateCustomer  $r
      * @param  Customer        $cust
      *
@@ -206,9 +210,12 @@ class MemberController extends Controller
     {
         try {
             DB::transaction( function() use ( $r, $cust ) {
-                $cust->update( array_merge( $r->memberAttributes(), [
-                    'lastupdatedby'     => Auth::id(),
-                ] ) );
+                $cust->fill( $r->memberAttributes() );
+
+                if( $cust->isDirty() ) {
+                    $cust->lastupdatedby = Auth::id();
+                    $cust->save();
+                }
 
                 // ApiAuthenticate refuses a key whose user's default member is not active, with
                 // exactly this query. A PATCH which closed or suspended that member would lock the

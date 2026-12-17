@@ -172,7 +172,7 @@ can be diffed against the caller's records whichever way it was fetched. The fie
 | `has_left` | A leave date is set — any leave date, a future one included (`Customer::hasLeft()`). PeeringDB OAuth logins, for one, are refused on that basis. |
 | `in_manrs`, `in_peeringdb` | Maintained by the scheduled MANRS and PeeringDB jobs. Read-only. |
 | `creator` | Who created the member, as a string: the user id for members created through the web UI or this API, a username on older rows. |
-| `lastupdatedby` | User id of the last change through the web edit form or `PATCH /member/{cust}`; `null` if there was none. |
+| `lastupdatedby` | User id of the last save of the web edit form, or of the last `PATCH /member/{cust}` which changed something; `null` if there was none. |
 | `created_at`, `updated_at` | ISO 8601 with offset. `datejoin` and `dateleave` are `Y-m-d`. |
 
 `is_current` and `has_left` disagree for a member whose leave date is today or in the future:
@@ -267,8 +267,11 @@ For an associate member the AS number, the peering and the NOC fields do not app
 sent back unchanged is accepted, so a member read with `GET` can be sent back as a whole.
 
 The response is the member as `GET /member/{cust}` returns it, plus `changed`: the attributes
-which actually changed, empty if the PATCH matched what was stored. Fields outside the edit form
-(`id`, `creator`, the company detail ids, ...) are ignored.
+which actually changed, empty if the PATCH matched what was stored. `true` and `false` match a
+stored `1` and `0`. A PATCH which changes nothing writes nothing — `lastupdatedby` and
+`updated_at` stay as they are, so a replayed request does not put the member into
+`updated_since`. Fields outside the edit form (`id`, `creator`, the company detail ids, ...) are
+ignored.
 
 **The member of the key's own user cannot be deactivated here.** IXP Manager refuses the key of
 a user whose default member is suspended or has left, so a PATCH of that member which sets
