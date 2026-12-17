@@ -22,6 +22,7 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use IXP\Http\Requests\Api\V4\Provisioning\Rules\BgpMd5Secret;
 use IXP\Http\Requests\Api\V4\Provisioning\StoreVlanInterface;
 use IXP\Http\Requests\Api\V4\Provisioning\UpdateVlanInterface;
 use IXP\Http\Requests\StoreVlanInterface as WebStoreVlanInterface;
@@ -143,6 +144,24 @@ class VlanInterfaceRulesParityTest extends TestCase
                     $this->assertEquals( StoreVlanInterface::bail( $web[ $field ] ), $api[ $field ],
                         "{$class}: the {$field} override is no longer the web rule with bail ({$branch})." );
                 }
+            }
+        }
+    }
+
+    /**
+     * The BGP MD5 secret overrides are the web rules with BgpMd5Secret added - nothing more, and
+     * nothing of the web rule dropped.
+     */
+    public function testTheSecretOverridesAreTheWebRulesWithTheSecretRule(): void
+    {
+        foreach( self::REQUESTS as $class => $method ) {
+            $web = WebStoreVlanInterface::create( '/', 'POST', [] )->rules();
+            $api = $class::create( '/', $method, [] )->rules();
+
+            foreach( [ 'ipv4bgpmd5secret', 'ipv6bgpmd5secret' ] as $field ) {
+                $this->assertEquals( BgpMd5Secret::appendTo( $web[ $field ] ), $api[ $field ],
+                    "{$class}: the {$field} override is no longer the web rule plus BgpMd5Secret." );
+                $this->assertSame( explode( '|', $web[ $field ] ), array_slice( $api[ $field ], 0, -1 ) );
             }
         }
     }

@@ -22,6 +22,7 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use IXP\Http\Requests\Api\V4\Provisioning\Rules\BgpMd5Secret;
 use IXP\Http\Requests\StoreVlanInterface as WebStoreVlanInterface;
 
 use IXP\Models\{
@@ -45,7 +46,7 @@ use IXP\Models\{
  * says, so the inherited `required|exists` rule validates the right value and a caller cannot
  * add an interface to a connection other than the one it addressed.
  *
- * Four rules are replaced (overrides()). Two as in StoreConnection and for the same reason:
+ * Six rules are replaced (overrides()). Two as in StoreConnection and for the same reason:
  * `ipv4address` and `ipv6address` must accept the literal "auto". Only the address *type* is
  * relaxed - an enabled family still requires an address, because a VLAN interface with
  * ipv4enabled=1 and no address renders as `neighbor  as 65551;` in the route server
@@ -53,7 +54,9 @@ use IXP\Models\{
  * VLAN, not just this peer. The syntax check the replaced `ipv4` / `ipv6` rules did is made in
  * withValidator(), with the very function StoreConnection uses. The other two are the web's
  * hostname rules with `bail` in front, which turns a 500 for a hostname that is not a string
- * into the 422 it should be; see overrides().
+ * into the 422 it should be; see overrides(). The last two are the web's rules for the BGP MD5
+ * secrets with BgpMd5Secret added: the route server configuration quotes a secret without
+ * escaping it.
  *
  * withValidator() adds one check the web does not make: a connection may have one VLAN
  * interface per VLAN. Nothing in the schema stops a second one - only the address columns are
@@ -110,6 +113,10 @@ class StoreVlanInterface extends WebStoreVlanInterface
      * such a value first. Nothing else changes: for a string, the same rules run in the same
      * order and fail on the same values.
      *
+     * The BGP MD5 secrets: the web rule, with BgpMd5Secret added - printable ASCII without
+     * space, `"` and `\`, at most 80 bytes - since the route server configuration writes the
+     * secret into a quoted string as it is.
+     *
      * @return array<string,mixed>
      */
     public function overrides(): array
@@ -117,10 +124,12 @@ class StoreVlanInterface extends WebStoreVlanInterface
         $web = parent::rules();
 
         return [
-            'ipv4address'  => ( $this->boolean( 'ipv4enabled' ) ? 'required' : 'nullable' ) . '|string|max:255',
-            'ipv6address'  => ( $this->boolean( 'ipv6enabled' ) ? 'required' : 'nullable' ) . '|string|max:255',
-            'ipv4hostname' => self::bail( $web[ 'ipv4hostname' ] ),
-            'ipv6hostname' => self::bail( $web[ 'ipv6hostname' ] ),
+            'ipv4address'      => ( $this->boolean( 'ipv4enabled' ) ? 'required' : 'nullable' ) . '|string|max:255',
+            'ipv6address'      => ( $this->boolean( 'ipv6enabled' ) ? 'required' : 'nullable' ) . '|string|max:255',
+            'ipv4hostname'     => self::bail( $web[ 'ipv4hostname' ] ),
+            'ipv6hostname'     => self::bail( $web[ 'ipv6hostname' ] ),
+            'ipv4bgpmd5secret' => BgpMd5Secret::appendTo( $web[ 'ipv4bgpmd5secret' ] ),
+            'ipv6bgpmd5secret' => BgpMd5Secret::appendTo( $web[ 'ipv6bgpmd5secret' ] ),
         ];
     }
 
@@ -131,7 +140,7 @@ class StoreVlanInterface extends WebStoreVlanInterface
      */
     public static function overriddenFields(): array
     {
-        return [ 'ipv4address', 'ipv6address', 'ipv4hostname', 'ipv6hostname' ];
+        return [ 'ipv4address', 'ipv6address', 'ipv4hostname', 'ipv6hostname', 'ipv4bgpmd5secret', 'ipv6bgpmd5secret' ];
     }
 
     /**

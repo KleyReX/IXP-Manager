@@ -96,6 +96,11 @@ class UpdateVlanInterface extends StoreVlanInterface
     ];
 
     /**
+     * The BGP MD5 secrets: validated when sent, never completed - see prepareForValidation().
+     */
+    public const array SECRETS = [ 'ipv4bgpmd5secret', 'ipv6bgpmd5secret' ];
+
+    /**
      * The fields of FIELDS the request carried, as opposed to those completed from storage.
      *
      * @var array<int,string>
@@ -146,7 +151,9 @@ class UpdateVlanInterface extends StoreVlanInterface
         $current = [ 'virtualinterfaceid' => $vli->virtualinterfaceid ];
 
         foreach( self::FIELDS as $field ) {
-            if( $this->wasSent( $field ) ) {
+            // Nor are the secrets completed: no other rule depends on them, and one stored
+            // before this API checked them (BgpMd5Secret) must not make every PATCH fail.
+            if( $this->wasSent( $field ) || in_array( $field, self::SECRETS, true ) ) {
                 continue;
             }
 

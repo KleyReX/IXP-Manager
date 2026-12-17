@@ -7909,7 +7909,9 @@ components:
         and `mtu` with the rules of the web's virtual interface form, as `PATCH` has them — and
         `ignore_member_state`, which is not stored, with
         `ipv4address` / `ipv6address` replaced so that they also accept `"auto"`, and
-        `ipv4hostname` / `ipv6hostname` replaced by the wizard's rule with `bail` in front.
+        `ipv4hostname` / `ipv6hostname` replaced by the wizard's rule with `bail` in front, and
+        `ipv4bgpmd5secret` / `ipv6bgpmd5secret` by the wizard's rule plus the check a VLAN
+        interface's secrets get.
 
         Only the address *type* is relaxed, never the requirement: a family which is enabled
         must still carry an address. Dropping that would create a VLAN interface with
@@ -8022,7 +8024,12 @@ components:
             `IdnValidate`, whose `idn_to_ascii()` would throw on it.
         ipv4bgpmd5secret:
           type: [ string, 'null' ]
-          maxLength: 255
+          maxLength: 80
+          pattern: '^[\x21\x23-\x5B\x5D-\x7E]{1,80}$'
+          description: |
+            1 to 80 printable ASCII characters other than space, `"` and `\`: the route server
+            configuration writes it into a quoted string as it is, and a TCP MD5 key has at
+            most 80 bytes. Refused with `422` otherwise.
         ipv4maxbgpprefix:
           type: [ integer, 'null' ]
         ipv4canping:
@@ -8050,7 +8057,12 @@ components:
             which is not a string is a `422`, as for `ipv4hostname`.
         ipv6bgpmd5secret:
           type: [ string, 'null' ]
-          maxLength: 255
+          maxLength: 80
+          pattern: '^[\x21\x23-\x5B\x5D-\x7E]{1,80}$'
+          description: |
+            1 to 80 printable ASCII characters other than space, `"` and `\`: the route server
+            configuration writes it into a quoted string as it is, and a TCP MD5 key has at
+            most 80 bytes. Refused with `422` otherwise.
         ipv6maxbgpprefix:
           type: [ integer, 'null' ]
         ipv6canping:
@@ -8435,8 +8447,13 @@ components:
             `ixp_fe.vlaninterfaces.hostname_required` is set - the default.
         ipv4bgpmd5secret:
           type: [ string, 'null' ]
-          maxLength: 255
-          description: Write-only. Generate it on the calling side; it is never returned.
+          maxLength: 80
+          pattern: '^[\x21\x23-\x5B\x5D-\x7E]{1,80}$'
+          description: |
+            Write-only. Generate it on the calling side; it is never returned.
+            1 to 80 printable ASCII characters other than space, `"` and `\`: the route server
+            configuration writes it into a quoted string as it is, and a TCP MD5 key has at
+            most 80 bytes. Refused with `422` otherwise.
         ipv4canping:
           type: boolean
         ipv4monitorrcbgp:
@@ -8456,7 +8473,12 @@ components:
           maxLength: 255
         ipv6bgpmd5secret:
           type: [ string, 'null' ]
-          maxLength: 255
+          maxLength: 80
+          pattern: '^[\x21\x23-\x5B\x5D-\x7E]{1,80}$'
+          description: |
+            1 to 80 printable ASCII characters other than space, `"` and `\`: the route server
+            configuration writes it into a quoted string as it is, and a TCP MD5 key has at
+            most 80 bytes. Refused with `422` otherwise.
         ipv6canping:
           type: boolean
         ipv6monitorrcbgp:
@@ -8508,7 +8530,12 @@ components:
           maxLength: 255
         ipv4bgpmd5secret:
           type: [ string, 'null' ]
-          maxLength: 255
+          maxLength: 80
+          pattern: '^[\x21\x23-\x5B\x5D-\x7E]{1,80}$'
+          description: |
+            1 to 80 printable ASCII characters other than space, `"` and `\`: the route server
+            configuration writes it into a quoted string as it is, and a TCP MD5 key has at
+            most 80 bytes. Refused with `422` otherwise.
         ipv4canping:
           type: boolean
         ipv4monitorrcbgp:
@@ -8525,7 +8552,12 @@ components:
           maxLength: 255
         ipv6bgpmd5secret:
           type: [ string, 'null' ]
-          maxLength: 255
+          maxLength: 80
+          pattern: '^[\x21\x23-\x5B\x5D-\x7E]{1,80}$'
+          description: |
+            1 to 80 printable ASCII characters other than space, `"` and `\`: the route server
+            configuration writes it into a quoted string as it is, and a TCP MD5 key has at
+            most 80 bytes. Refused with `422` otherwise.
         ipv6canping:
           type: boolean
         ipv6monitorrcbgp:

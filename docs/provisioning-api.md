@@ -1416,7 +1416,8 @@ that form — and `PATCH` — use, plus `connection`, `custid`, `mac_addresses` 
 as `GET /vlan-interface/{vli}/mac` lists them), `created_at` and `updated_at`.
 
 **MD5 secrets are write-only.** `ipv4bgpmd5secret_set` / `ipv6bgpmd5secret_set` say whether one
-is configured; the secret itself is never returned, by any endpoint. It is the member's
+is configured; the secret itself is never returned, by any endpoint. A secret is 1 to 80
+printable ASCII characters other than space, `"` and `\` - see *Validation*. It is the member's
 credential for its route server sessions — once handed over at provisioning it has no business
 in every read of the interface, nor in the logs of whatever reads it. Lost, it is replaced.
 
@@ -1932,7 +1933,8 @@ requirement stays, so an enabled address family still demands an address. `ipv4h
 `ipv6hostname` are the wizard's rule with `bail` in front: without it a hostname which is not a
 string reached `IdnValidate`, whose `idn_to_ascii()` throws a `TypeError` - a `500` instead of a
 `422`, for `POST /member/{cust}/connection` and the connection section of `POST /onboarding`
-alike. `RulesParityTest` holds the override to exactly the wizard rule plus `bail`. The delta adds
+alike. `RulesParityTest` holds the override to exactly the wizard rule plus `bail`. The MD5
+secrets are the wizard's rule plus the check described for VLAN interfaces below. The delta adds
 the fields the wizard has no form control for: `name`, `description`, `mtu`, `lag_framing`,
 `fastlacp` and `busyhost`. `name`, `description` and `mtu` take the rules of the web's virtual
 interface form - an MTU from 1 to 64000 - which `PATCH /connection/{vi}` validates the whole
@@ -1964,7 +1966,7 @@ interface in a core link.
 
 The VLAN interface requests extend the web's `StoreVlanInterface`, which serves the web's create
 and edit forms alike. The delta is empty: the web rules cover every field, and
-`virtualinterfaceid` — a hidden field there — comes from the route here. Four rules are replaced,
+`virtualinterfaceid` — a hidden field there — comes from the route here. Six rules are replaced,
 each checked by `VlanInterfaceRulesParityTest`:
 
 - `ipv4address` / `ipv6address`, to accept `"auto"`, as for connections — the conditional
@@ -1973,6 +1975,14 @@ each checked by `VlanInterfaceRulesParityTest`:
   it a hostname which is not a string reaches `IdnValidate`, whose `idn_to_ascii()` throws a
   `TypeError` — `"ipv4hostname": ["x"]` is a `500` on the web. `POST /member/{cust}/connection`
   takes the same `bail` (see above).
+- `ipv4bgpmd5secret` / `ipv6bgpmd5secret`: the web rule, and on top of it 1 to 80 printable
+  ASCII characters other than space, `"` and `\`. The route server, route collector and AS112
+  configurations write the secret into a quoted string as it is: a quote, a backslash or a line
+  break ends the string early, and the configuration of the whole VLAN fails to parse - or
+  carries what followed. A TCP MD5 key has at most 80 bytes; a longer secret is a session which
+  never comes up. `POST /member/{cust}/connection` and the connection of `POST /onboarding` check
+  their secrets the same way. `PATCH` checks a secret it is sent; a stored one it is not sent -
+  from the web UI, say, which does not check - is left as it is and does not block the change.
 
 `VlanInterfaceRulesParityTest` also fails when upstream adds a field to the edit form, so that
 whether `PATCH` takes it is decided rather than forgotten.

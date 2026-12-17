@@ -306,6 +306,73 @@ class VlanInterfaceTest extends TestCase
     }
 
     /**
+     * Secrets the route server configuration cannot carry: it writes the secret into a quoted
+     * string as it is, and a TCP MD5 key has at most 80 bytes.
+     *
+     * @return array<string,string>
+     */
+    private static function unusableSecrets(): array
+    {
+        return [
+            'double quote'  => 'ab"c',
+            'line break'    => "a\nb",
+            'backslash'     => 'a\\b',
+            'space'         => 'a b',
+            'non-ASCII'     => 'geheimß',
+            '81 bytes'      => str_repeat( 'x', 81 ),
+        ];
+    }
+
+    /**
+     * Such a secret is refused when a VLAN interface is added and when it is changed; 80
+     * printable characters are accepted.
+     */
+    public function testAnMd5SecretTheRouteServerCannotCarryIsRefused(): void
+    {
+        $vi  = $this->createConnection( 'vlitmd5bad' );
+        $vli = $vi->vlanInterfaces()->firstOrFail();
+
+        foreach( self::unusableSecrets() as $case => $secret ) {
+            foreach( [ 'ipv4bgpmd5secret', 'ipv6bgpmd5secret' ] as $field ) {
+                $this->addVlanInterface( $vi, [ $field => $secret ] )
+                    ->assertStatus( 422 )
+                    ->assertJsonValidationErrors( [ $field ], 'errors', $case );
+
+                $this->patchVlanInterface( $vli, [ $field => $secret ] )
+                    ->assertStatus( 422 )
+                    ->assertJsonValidationErrors( [ $field ], 'errors', $case );
+            }
+        }
+
+        $this->assertSame( 1, $vi->vlanInterfaces()->count() );
+        $this->assertNull( $vli->fresh()->ipv4bgpmd5secret );
+
+        // every character allowed, filled up to the 80 allowed
+        $good = substr( '!#$%&\'()*+,-./0123456789:;<=>?@AZ[]^_`az{|}~' . str_repeat( 'x', 80 ), 0, 80 );
+
+        $this->patchVlanInterface( $vli, [ 'ipv4bgpmd5secret' => $good ] )->assertOk();
+        $this->assertSame( $good, $vli->fresh()->ipv4bgpmd5secret );
+    }
+
+    /**
+     * A secret stored before the API checked secrets - by the web UI, say - does not block a
+     * PATCH which leaves it alone; one which sends it again has it checked.
+     */
+    public function testAStoredSecretTheRouteServerCannotCarryDoesNotBlockAPatch(): void
+    {
+        $vli = $this->createConnection( 'vlitmd5old' )->vlanInterfaces()->firstOrFail();
+
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'ipv4bgpmd5secret' => 'old "secret"' ] );
+
+        $this->patchVlanInterface( $vli, [ 'ipv4maxbgpprefix' => 100 ] )->assertOk();
+        $this->assertSame( 'old "secret"', $vli->fresh()->ipv4bgpmd5secret );
+
+        $this->patchVlanInterface( $vli, [ 'ipv4bgpmd5secret' => 'old "secret"' ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'ipv4bgpmd5secret' ] );
+    }
+
+    /**
      * MD5 secrets are write-only: stored, reported as set, never returned.
      */
     public function testAnMd5SecretIsStoredButNeverReturned(): void

@@ -22,6 +22,7 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use IXP\Http\Requests\Api\V4\Provisioning\Rules\BgpMd5Secret;
 use IXP\Http\Requests\StoreVirtualInterface;
 use IXP\Http\Requests\StoreVirtualInterfaceWizard;
 use IXP\Models\Customer;
@@ -98,6 +99,8 @@ class StoreConnection extends StoreVirtualInterfaceWizard
      * a TypeError for a non-string, so `"ipv4hostname": ["x"]` was a 500 here as well. With
      * `bail`, the inherited `string` rule refuses it first; for a string nothing changes.
      *
+     * The BGP MD5 secrets get BgpMd5Secret on top of the wizard's rule, as in StoreVlanInterface.
+     *
      * @return array<string,mixed>
      */
     public function overrides(): array
@@ -105,10 +108,12 @@ class StoreConnection extends StoreVirtualInterfaceWizard
         $web = parent::rules();
 
         return [
-            'ipv4address'  => ( $this->boolean( 'ipv4enabled' ) ? 'required' : 'nullable' ) . '|string|max:255',
-            'ipv6address'  => ( $this->boolean( 'ipv6enabled' ) ? 'required' : 'nullable' ) . '|string|max:255',
-            'ipv4hostname' => StoreVlanInterface::bail( $web[ 'ipv4hostname' ] ),
-            'ipv6hostname' => StoreVlanInterface::bail( $web[ 'ipv6hostname' ] ),
+            'ipv4address'      => ( $this->boolean( 'ipv4enabled' ) ? 'required' : 'nullable' ) . '|string|max:255',
+            'ipv6address'      => ( $this->boolean( 'ipv6enabled' ) ? 'required' : 'nullable' ) . '|string|max:255',
+            'ipv4hostname'     => StoreVlanInterface::bail( $web[ 'ipv4hostname' ] ),
+            'ipv6hostname'     => StoreVlanInterface::bail( $web[ 'ipv6hostname' ] ),
+            'ipv4bgpmd5secret' => BgpMd5Secret::appendTo( $web[ 'ipv4bgpmd5secret' ] ),
+            'ipv6bgpmd5secret' => BgpMd5Secret::appendTo( $web[ 'ipv6bgpmd5secret' ] ),
         ];
     }
 
@@ -122,7 +127,7 @@ class StoreConnection extends StoreVirtualInterfaceWizard
      */
     public static function overriddenFields(): array
     {
-        return [ 'ipv4address', 'ipv6address', 'ipv4hostname', 'ipv6hostname' ];
+        return [ 'ipv4address', 'ipv6address', 'ipv4hostname', 'ipv6hostname', 'ipv4bgpmd5secret', 'ipv6bgpmd5secret' ];
     }
 
     /**

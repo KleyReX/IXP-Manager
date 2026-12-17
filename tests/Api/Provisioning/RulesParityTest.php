@@ -25,6 +25,7 @@ namespace Tests\Api\Provisioning;
 use IXP\Http\Requests\Api\V4\Provisioning\StoreCustomer;
 use IXP\Http\Requests\Api\V4\Provisioning\StoreUser;
 use IXP\Http\Requests\Api\V4\Provisioning\StoreConnection;
+use IXP\Http\Requests\Api\V4\Provisioning\Rules\BgpMd5Secret;
 use IXP\Http\Requests\Api\V4\Provisioning\UpdateCustomer;
 use IXP\Http\Requests\Customer\Store as WebStoreCustomer;
 use IXP\Http\Requests\StoreVirtualInterface as WebStoreVirtualInterface;
@@ -268,6 +269,20 @@ class RulesParityTest extends TestCase
         foreach( $shared as $field => $rule ) {
             $this->assertEqualsCanonicalizing( explode( '|', $web[ $field ] ), explode( '|', $rule ),
                 "The connection delta validates '{$field}' otherwise than the virtual interface form." );
+        }
+    }
+
+    /**
+     * The connection's BGP MD5 secrets are the wizard's rule with BgpMd5Secret added, as for a
+     * VLAN interface.
+     */
+    public function testConnectionSecretOverridesAreTheWizardRulesWithTheSecretRule(): void
+    {
+        $web = WebStoreWizard::create( '/', 'POST', [] )->rules();
+        $api = StoreConnection::create( '/', 'POST', [] )->rules();
+
+        foreach( [ 'ipv4bgpmd5secret', 'ipv6bgpmd5secret' ] as $field ) {
+            $this->assertEquals( BgpMd5Secret::appendTo( $web[ $field ] ), $api[ $field ], "the {$field} override has drifted" );
         }
     }
 

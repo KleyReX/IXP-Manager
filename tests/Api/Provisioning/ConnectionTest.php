@@ -778,4 +778,43 @@ class ConnectionTest extends TestCase
             $order( self::PREFIX . 'onbassoc2', $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort(), [ 'ignore_member_state' => true ] ) )
         )->assertStatus( 201 );
     }
+
+    /**
+     * A BGP MD5 secret the route server configuration cannot carry - it writes the secret into
+     * a quoted string as it is - or longer than a TCP MD5 key can be, is refused for a new
+     * connection and the connection of an onboarding, as for a VLAN interface.
+     */
+    public function testAnMd5SecretTheRouteServerCannotCarryIsRefused(): void
+    {
+        $cust = $this->createMember( self::PREFIX . 'md5' );
+
+        foreach( [ 'ab"c', "a\nb", 'a\\b', str_repeat( 'x', 81 ) ] as $secret ) {
+            $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+                $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort(), [ 'ipv4bgpmd5secret' => $secret ] )
+            )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'ipv4bgpmd5secret' ] );
+
+            $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', [
+                'member'     => [
+                    'name'              => 'Connection Test md5',
+                    'shortname'         => self::PREFIX . 'onbmd5',
+                    'abbreviatedName'   => self::PREFIX . 'onbmd5',
+                    'type'              => Customer::TYPE_FULL,
+                    'status'            => Customer::STATUS_NORMAL,
+                    'datejoin'          => '2026-01-01',
+                    'autsys'            => 65551,
+                ],
+                'connection' => $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort(), [ 'ipv6bgpmd5secret' => $secret ] ),
+            ] )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'connection.ipv6bgpmd5secret' ] );
+        }
+
+        $this->assertSame( 0, VirtualInterface::where( 'custid', $cust->id )->count() );
+
+        $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+            $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort(), [ 'ipv4bgpmd5secret' => str_repeat( 'S3cr3t!', 4 ) ] )
+        )->assertStatus( 201 );
+    }
 }
