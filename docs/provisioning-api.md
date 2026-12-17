@@ -122,8 +122,8 @@ Four operational points:
   `GET`. There is no `PUT`: nothing is replaced wholesale.
 - **`PATCH` changes only what it is given.** A field left out keeps its value; a field sent as
   `null` is cleared, or refused where the web form requires it. The request is completed with
-  the stored values and validated as the web edit form would validate the whole record — users
-  and contacts excepted, whose PATCH validates only the fields sent (see there) — and the
+  the stored values and validated as the web edit form would validate the whole record — users,
+  contacts and notes excepted, whose PATCH validates only the fields sent (see there) — and the
   response carries `changed`: the fields which actually changed, empty when the PATCH matched
   what was stored.
 - **Ids in a path are digits.** `member/2abc` matches no route and is a `404`; it is never looked
@@ -2619,9 +2619,9 @@ validation only: members, billing details, connections, physical interfaces and 
 write only the fields sent, so that a change another request made to a different field in the
 meantime is not undone by values read before it. For members and billing details, what the rules
 find wrong with a stored value which is not sent is ignored as well — see *Changing a member*.
-Users and contacts are not completed at all: their rules validate each field on its own, so the
-API validates and writes only the fields sent, and a stored value from before the current rules
-does not block a change to another field.
+Users, contacts and notes are not completed at all: their rules validate each field on its own,
+so the API validates and writes only the fields sent, and a stored value from before the current
+rules does not block a change to another field.
 
 ### Members
 

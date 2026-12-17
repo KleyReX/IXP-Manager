@@ -88,9 +88,9 @@ info:
     - **`PATCH` changes only what it is given.** A field left out keeps its value; a field sent
       as `null` is cleared, or refused where the web form requires it. The request is completed
       with the stored values and validated as the web edit form would validate the whole
-      record - users and contacts excepted, whose PATCH validates only the fields sent; the
-      response carries `changed`, the fields which actually changed - empty when the PATCH
-      matched what was stored.
+      record - users, contacts and notes excepted, whose PATCH validates only the fields
+      sent; the response carries `changed`, the fields which actually changed - empty when
+      the PATCH matched what was stored.
     - `201` for something created, `200` for a read, a change, a delete or an idempotent no-op
       (including a `POST` which found what it would have created: `POST /irrdb-source`), `404`
       for an unknown id, `409` for a conflict which is not a validation problem - the state of a
