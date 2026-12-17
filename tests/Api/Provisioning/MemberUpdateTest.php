@@ -418,6 +418,34 @@ class MemberUpdateTest extends TestCase
     }
 
     /**
+     * A reseller which is no single id - a list or an object - is refused for a resold member
+     * of any type. Customer\Store's checks look it up with Customer::find(), which answers such
+     * a value with a collection, and compared that with the current reseller.
+     */
+    public function testAResellerWhichIsNoSingleIdIsRefused(): void
+    {
+        $reseller  = $this->createMember( 'provupdrsnsr' );
+        $full      = $this->createMember( 'provupdrsnsf' );
+        $associate = $this->createMember( 'provupdrsnsa' );
+
+        DB::table( 'cust' )->where( 'id', $reseller->id )->update( [ 'isReseller' => 1 ] );
+        DB::table( 'cust' )->whereIn( 'id', [ $full->id, $associate->id ] )->update( [ 'reseller' => $reseller->id ] );
+        DB::table( 'cust' )->where( 'id', $associate->id )->update( [ 'type' => Customer::TYPE_ASSOCIATE ] );
+
+        foreach( [ $full, $associate ] as $member ) {
+            foreach( [ [ $reseller->id ], [ 'id' => $reseller->id ] ] as $value ) {
+                $before = (array)DB::table( 'cust' )->where( 'id', $member->id )->first();
+
+                $this->patchMember( $member->id, [ 'isResold' => true, 'reseller' => $value ] )
+                    ->assertStatus( 422 )
+                    ->assertJsonValidationErrors( [ 'reseller' ] );
+
+                $this->assertEquals( $before, (array)DB::table( 'cust' )->where( 'id', $member->id )->first() );
+            }
+        }
+    }
+
+    /**
      * Customer\Store skips its reseller checks for an associate member. A change of type must
      * not sidestep them: a reseller with resold members would lose the flag.
      */

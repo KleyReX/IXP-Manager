@@ -307,6 +307,32 @@ class StoreCustomer extends Store
     }
 
     /**
+     * Customer\Store's reseller checks, run for a reseller which is a single id only.
+     *
+     * They look the reseller up with Customer::find(), which answers a list - or an object,
+     * which JSON decodes to an array - with a collection. For a resold member the comparison
+     * with its current reseller then ends in a 500 rather than a validation error. Such a
+     * value is refused here before they run, for every member type.
+     *
+     * @param  Validator  $validator
+     *
+     * @return bool If false, the request is not valid
+     */
+    #[\Override]
+    protected function checkReseller( Validator $validator ): bool
+    {
+        if( ( $reseller = $this->input( 'reseller' ) ) !== null && !is_scalar( $reseller ) ) {
+            if( !$validator->errors()->has( 'reseller' ) ) {
+                $validator->errors()->add( 'reseller', 'The selected reseller is invalid.' );
+            }
+
+            return false;
+        }
+
+        return parent::checkReseller( $validator );
+    }
+
+    /**
      * Remove input which would stand in for the route model inside the inherited rules.
      *
      * Customer\Store reads `$this->cust` - for the unique-shortname exemption and throughout
