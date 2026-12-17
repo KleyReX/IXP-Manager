@@ -23,7 +23,18 @@ namespace IXP\Tasks\Irrdb;
  *
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
-use DB, Exception, Log;
+use Exception;
+
+use Illuminate\Cache\NullStore;
+use Illuminate\Contracts\Cache\{
+    Lock,
+    LockProvider
+};
+use Illuminate\Support\Facades\{
+    Cache,
+    DB,
+    Log
+};
 
 use IXP\Exceptions\{
     ConfigurationException,
@@ -46,6 +57,12 @@ use IXP\Contracts\IrrQuerier;
  */
 abstract class UpdateDb
 {
+    /**
+     * Lifetime of the update lock (see lockFor()) in seconds, after which it expires
+     * even if the process holding it never released it.
+     */
+    public const int LOCK_SECONDS = 3600;
+
     /**
      * IrrQuerier utility
      *
@@ -114,6 +131,32 @@ abstract class UpdateDb
         }
 
         $this->setIrrQuerier( $irrQuerier );
+    }
+
+    /**
+     * Get the lock which serialises IRRDB updates of the given type (prefix / asn) for a customer.
+     *
+     * It is shared by the irrdb:update-* commands and the UpdateIrrdb job (web UI) so that
+     * two updates of the same customer's data do not run at the same time and fail on each
+     * other's inserts. It is a cache lock as it has to work across processes (scheduler,
+     * web request, queue worker).
+     *
+     * @param Customer  $c
+     * @param string    $type   'prefix' or 'asn'
+     *
+     * @return Lock|null Null if the cache store cannot provide locks - update without a lock then.
+     */
+    public static function lockFor( Customer $c, string $type ): ?Lock
+    {
+        $store = Cache::getStore();
+
+        if( !$store instanceof LockProvider || $store instanceof NullStore ) {
+            Log::warning( "IRRDB {$type} update: the cache store (" . config( 'cache.default' ) . ") does not support locks, "
+                . "concurrent updates of the same customer are not prevented" );
+            return null;
+        }
+
+        return $store->lock( 'irrdb:update:' . $type . ':' . $c->id, self::LOCK_SECONDS );
     }
 
     /**

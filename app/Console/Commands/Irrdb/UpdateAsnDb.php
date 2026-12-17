@@ -76,14 +76,15 @@ class UpdateAsnDb extends UpdateDb
         $customers = $this->resolveCustomers( $this->options() );
 
         foreach( $customers as $c ) {
-            try {
-                $task = new UpdateAsnDbTask( $irrdb, $c );
-                $this->printResults( $c, $task->update(), 'asn' );
-            } catch( Exception $e ) {
-                $this->handleException( $c, $e, 'ASN' );
-                $this->info( "Continuing to next customer...");
-                continue;
-            }
+            $this->underCustomerLock( $c, 'asn', function() use ( $irrdb, $c ) {
+                try {
+                    $task = new UpdateAsnDbTask( $irrdb, $c );
+                    $this->printResults( $c, $task->update(), 'asn' );
+                } catch( Exception $e ) {
+                    $this->handleException( $c, $e, 'ASN' );
+                    $this->info( "Continuing to next customer...");
+                }
+            } );
         }
 
         if( count( $customers ) > 1 && $this->isVerbosityVerbose() ) {

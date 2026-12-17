@@ -25,11 +25,13 @@ namespace IXP\Console\Commands\Irrdb;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Closure;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use IXP\Console\Commands\Command;
 use IXP\Mail\Alert;
 use IXP\Models\Customer;
+use IXP\Tasks\Irrdb\UpdateDb as UpdateDbTask;
 
 /**
   * Artisan command to update the IRRDB database
@@ -140,6 +142,37 @@ abstract class UpdateDb extends Command
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Run the IRRDB update of the given type for a customer while holding the update lock
+     * it shares with the web UI (see UpdateDbTask::lockFor()).
+     *
+     * If another update of this customer's data is already running, the customer is skipped
+     * with a warning rather than an error / alert email as that update is doing the same work.
+     *
+     * @param Customer  $c
+     * @param string    $type   'prefix' or 'asn'
+     * @param Closure   $fn     The update
+     *
+     * @return void
+     */
+    protected function underCustomerLock( Customer $c, string $type, Closure $fn ): void
+    {
+        $lock = UpdateDbTask::lockFor( $c, $type );
+
+        if( $lock !== null && !$lock->get() ) {
+            $msg = "IRRDB {$type} update skipped for {$c->name}/AS{$c->autsys} as another update of it is running";
+            Log::warning( $msg );
+            $this->warn( $msg );
+            return;
+        }
+
+        try {
+            $fn();
+        } finally {
+            $lock?->release();
         }
     }
 

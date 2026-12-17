@@ -21,13 +21,17 @@
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-namespace IXP\Jobs;
+declare(strict_types=1);
 
-use Cache;
+namespace IXP\Jobs;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\{
+    Cache,
+    Log
+};
 
 use IXP\Contracts\IrrQuerier;
 use IXP\Exceptions\ConfigurationException;
@@ -44,6 +48,7 @@ use IXP\Models\{
 
 use IXP\Tasks\Irrdb\{
     UpdateAsnDb,
+    UpdateDb,
     UpdatePrefixDb
 };
 
@@ -87,14 +92,27 @@ class UpdateIrrdb extends Job implements ShouldQueue
             throw new GeneralException('A persistent cache is required to fetch filtered prefixes' );
         }
 
+        $lock = UpdateDb::lockFor( $this->customer, $this->type );
+
+        if( $lock !== null && !$lock->get() ) {
+            // another update of this customer's data (e.g. the scheduled irrdb:update-* command) is running
+            Log::info( "IRRDB {$this->type} update for {$this->customer->name}/AS{$this->customer->autsys} skipped as another update of it is running" );
+            Cache::put( 'updating-irrdb-' . $this->type . '-' . $this->protocol . '-' . $this->customer->id, false, 3600 );
+            return;
+        }
+
         Cache::put( 'updating-irrdb-' . $this->type . '-' . $this->protocol . '-' . $this->customer->id, true, 3600 );
 
-        $updater = $this->type === "asn" ? new UpdateAsnDb( $irrdb, $this->customer ) : new UpdatePrefixDb( $irrdb, $this->customer );
+        try {
+            $updater = $this->type === "asn" ? new UpdateAsnDb( $irrdb, $this->customer ) : new UpdatePrefixDb( $irrdb, $this->customer );
 
-        $result = $updater->update();
-        $result[ "found_at" ] = now();
+            $result = $updater->update();
+            $result[ "found_at" ] = now();
 
-        Cache::put( 'updated-irrdb-'  . $this->type . '-' . $this->protocol . '-' . $this->customer->id, $result , 900 );
-        Cache::put( 'updating-irrdb-' . $this->type . '-' . $this->protocol . '-' . $this->customer->id, false, 3600 );
+            Cache::put( 'updated-irrdb-'  . $this->type . '-' . $this->protocol . '-' . $this->customer->id, $result , 900 );
+        } finally {
+            Cache::put( 'updating-irrdb-' . $this->type . '-' . $this->protocol . '-' . $this->customer->id, false, 3600 );
+            $lock?->release();
+        }
     }
 }

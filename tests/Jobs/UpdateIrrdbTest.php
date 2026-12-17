@@ -24,7 +24,9 @@ declare(strict_types=1);
 
 namespace Tests\Jobs;
 
+use Illuminate\Support\Facades\Cache;
 use IXP\Contracts\IrrQuerier;
+use IXP\Exceptions\GeneralException;
 use IXP\Jobs\UpdateIrrdb;
 use IXP\Models\Customer;
 use IXP\Models\CustomerToUser;
@@ -34,6 +36,7 @@ use IXP\Models\IrrdbPrefix;
 use IXP\Models\User;
 use IXP\Models\VirtualInterface;
 use IXP\Models\VlanInterface;
+use IXP\Tasks\Irrdb\UpdateDb;
 use IXP\Utils\Bgpq3;
 use Mockery;
 use Tests\TestCase;
@@ -142,5 +145,47 @@ class UpdateIrrdbTest extends TestCase
         $this->assertArrayHasKey('procTime', $jobResult);
         $this->assertArrayHasKey('msg', $jobResult);
         $this->assertArrayHasKey('found_at', $jobResult);
+    }
+
+    public function testJobIsSkippedWhileAnotherUpdateOfTheCustomerIsRunning(): void
+    {
+        $this->vli->ipv4enabled = true;
+        $this->vli->save();
+
+        // e.g. the scheduled irrdb:update-prefix-db command is updating this customer right now
+        $this->assertTrue( UpdateDb::lockFor( $this->customer, 'prefix' )->get() );
+
+        // as set by IrrdbController::update() before dispatching the job
+        Cache::put( 'updating-irrdb-prefix-4-' . $this->customer->id, true, 3600 );
+
+        $bgp = Mockery::mock( IrrQuerier::class );
+        $bgp->shouldNotReceive( 'setWhois', 'setSources', 'getPrefixList', 'getAsnList' );
+
+        ( new UpdateIrrdb( $this->customer, 'prefix', 4 ) )->handle( $bgp );
+
+        $this->assertFalse( Cache::get( 'updating-irrdb-prefix-4-' . $this->customer->id ) );
+        $this->assertNull( Cache::get( 'updated-irrdb-prefix-4-' . $this->customer->id ) );
+        $this->assertEquals( 0, IrrdbPrefix::where( 'customer_id', $this->customer->id )->count() );
+    }
+
+    public function testUpdatingFlagIsClearedAndLockReleasedWhenTheUpdateFails(): void
+    {
+        $this->vli->ipv4enabled = true;
+        $this->vli->save();
+
+        $bgp = Mockery::mock( IrrQuerier::class );
+        $bgp->shouldReceive( 'setWhois' )->andReturnSelf();
+        $bgp->shouldReceive( 'setSources' )->andReturnSelf();
+        $bgp->expects( 'getPrefixList' )->with( 'as1213', 4 )->andThrow( new GeneralException( 'bgpq3 failed' ) );
+
+        try {
+            ( new UpdateIrrdb( $this->customer, 'prefix', 4 ) )->handle( $bgp );
+            $this->fail( 'The exception from the IRRDB update should be passed on' );
+        } catch( GeneralException $e ) {
+            $this->assertEquals( 'bgpq3 failed', $e->getMessage() );
+        }
+
+        $this->assertFalse( Cache::get( 'updating-irrdb-prefix-4-' . $this->customer->id ) );
+        $this->assertTrue( UpdateDb::lockFor( $this->customer, 'prefix' )->get() );
     }
 }

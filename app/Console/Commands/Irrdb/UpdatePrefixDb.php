@@ -78,14 +78,15 @@ class UpdatePrefixDb extends UpdateDb
         $customers = $this->resolveCustomers( $this->options() );
 
         foreach( $customers as $c ) {
-            try {
-                $task = new UpdatePrefixDbTask( $irrdb, $c );
-                $this->printResults( $c, $task->update(), 'prefix' );
-            } catch( Exception $e ) {
-                $this->handleException( $c, $e, 'ASN' );
-                $this->info( "Continuing to next customer...");
-                continue;
-            }
+            $this->underCustomerLock( $c, 'prefix', function() use ( $irrdb, $c ) {
+                try {
+                    $task = new UpdatePrefixDbTask( $irrdb, $c );
+                    $this->printResults( $c, $task->update(), 'prefix' );
+                } catch( Exception $e ) {
+                    $this->handleException( $c, $e, 'ASN' );
+                    $this->info( "Continuing to next customer...");
+                }
+            } );
         }
 
 
