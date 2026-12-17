@@ -178,6 +178,37 @@ class WelcomeEmailTest extends TestCase
     }
 
     /**
+     * A user created disabled is not sent the welcome email - whose link would lead to an
+     * account which cannot log in, as POST user/{u}/welcome-email refuses - not even when it is
+     * asked for. The answer says why.
+     *
+     * Regression test: the mail was sent to every new user, disabled or not.
+     */
+    public function testADisabledUserIsNotSentTheWelcomeEmail(): void
+    {
+        Mail::fake();
+
+        $cust = $this->member( 'disabled' );
+
+        $this->createUser( $cust, 'disabled', [ 'enabled' => false ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user.enabled', false )
+            ->assertJsonPath( 'welcome_email', 'skipped_disabled' );
+
+        $this->createUser( $cust, 'disabledasked', [ 'enabled' => false, 'send_welcome_email' => true ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'skipped_disabled' );
+
+        // the caller's own choice is reported as such:
+        $this->createUser( $cust, 'disabledskip', [ 'enabled' => false, 'send_welcome_email' => false ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'skipped' );
+
+        Mail::assertNothingSent();
+        $this->assertSame( 0, DB::table( 'password_resets' )->where( 'email', 'like', self::PREFIX . 'disabled%' )->count() );
+    }
+
+    /**
      * `true` is the default, sent or not - and a form-encoded "0" is false, as for `enabled`.
      */
     public function testSendWelcomeEmailTakesTheBooleansOfAForm(): void
@@ -300,6 +331,22 @@ class WelcomeEmailTest extends TestCase
         $this->assertNotNull( User::find( $response->json( 'user.id' ) ) );
 
         Event::assertNotDispatched( UserCreatedEvent::class );
+        Mail::assertNothingSent();
+    }
+
+    /**
+     * Regression test: an order whose user was disabled sent that user the welcome email.
+     */
+    public function testAnOrderWithADisabledUserSendsNoWelcomeEmail(): void
+    {
+        Mail::fake();
+
+        $this->onboard( $this->order( 'onbdis', [ 'user' => [ 'enabled' => false ] ] ) )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'skipped_disabled' );
+
+        $this->assertSame( 1, (int)User::where( 'username', self::PREFIX . 'onbdisuser' )->value( 'disabled' ) );
+
         Mail::assertNothingSent();
     }
 

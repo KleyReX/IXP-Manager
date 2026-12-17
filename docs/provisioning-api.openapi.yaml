@@ -7731,7 +7731,9 @@ components:
           description: |
             Written to the `disabled` column inverted. Defaults to enabled, which is the only
             sensible default when the very next thing that happens is a welcome email. The web
-            form's `disabled` field is deliberately not reproduced.
+            form's `disabled` field is deliberately not reproduced. A user created disabled is
+            not sent the welcome email (`welcome_email: skipped_disabled`): its link would lead
+            to an account which cannot log in. The web sends it all the same.
         existing_email:
           type: [ string, 'null' ]
           enum: [ allow, refuse, null ]
@@ -7868,7 +7870,7 @@ components:
     WelcomeEmailStatus:
       type: string
       title: WelcomeEmailStatus
-      enum: [ sent, failed, skipped ]
+      enum: [ sent, failed, skipped, skipped_disabled ]
       description: |
         What became of the welcome email to a user created by `POST /member/{cust}/user` or
         `POST /onboarding`. It is sent once the user has been committed.
@@ -7878,6 +7880,9 @@ components:
         - `failed`: sending it failed, and the failure is in the IXP Manager log. The user exists
           all the same.
         - `skipped`: `send_welcome_email` was `false`.
+        - `skipped_disabled`: the user was created disabled (`enabled: false`), and is never
+          sent the mail, whatever `send_welcome_email` says: its link would lead to an account
+          which cannot log in, and would usually have expired by the time the user is enabled.
 
     Connection:
       type: object

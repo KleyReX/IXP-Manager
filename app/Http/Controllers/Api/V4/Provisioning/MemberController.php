@@ -255,7 +255,8 @@ class MemberController extends Controller
      * activated by the welcome email, which carries a password reset token. The caller may do
      * without the mail (`send_welcome_email: false`), as `user:create` does without its
      * `--send-welcome-email`: the user then sets a password with "Forgot password" on the login
-     * page, which takes the username.
+     * page, which takes the username. A user created disabled is not sent the mail at all - unlike
+     * the web, which sends a link to an account which cannot log in.
      *
      * The welcome email is sent once the user has been committed, and `welcome_email` in the
      * answer says what became of it (see WelcomeEmail): a mail which fails is logged and

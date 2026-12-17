@@ -795,6 +795,10 @@ of the welcome email:
 - `failed` — sending it failed: the mail server is down, say. The user exists all the same, and
   the failure is in the IXP Manager log.
 - `skipped` — `send_welcome_email` was `false`.
+- `skipped_disabled` — the user was created disabled (`enabled: false`). Its link would lead to
+  an account which cannot log in, and would usually have expired by the time the user is enabled
+  (links are valid for 7 days), so it is not sent, whatever `send_welcome_email` says. Once the
+  user is enabled, *Forgot password* sets a password. The web sends the mail all the same.
 
 Like any field this endpoint does not know, a misspelt `send_welcome_email` is ignored, and the
 mail goes out; `welcome_email` in the answer shows it.
@@ -1832,7 +1836,8 @@ interface. `user` and `connection` are optional; sent as `null`, they count as l
 section is validated with the rules of its own endpoint, and, as there, a `cust` or `id` key in a
 section is ignored. `user.existing_email: refuse` refuses the whole order with `409` when the
 address has an account already (see *Finding a user before creating one*); a replay is answered
-before that check. `user.send_welcome_email: false` leaves the welcome email out.
+before that check. `user.send_welcome_email: false` leaves the welcome email out; a user created
+with `user.enabled: false` is not sent it either.
 
 
 **`reference` makes retries safe.** It is the caller's own order identifier, any non-empty
