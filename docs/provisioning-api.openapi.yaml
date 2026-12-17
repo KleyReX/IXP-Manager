@@ -208,6 +208,10 @@ tags:
       and billing details, and their tags.
   - name: Contacts
     description: A member's contact persons and their roles (contact groups).
+  - name: Notes
+    description: |
+      The notes staff keep on a member - private ones shown to superusers only, the others to
+      the member's own users as well.
   - name: Users
     description: |
       Creating, finding, changing and deleting portal users, and the links which give them
@@ -1838,6 +1842,120 @@ paths:
                     const: true
               example:
                 deleted: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /member/{cust}/note:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/CustomerId'
+    get:
+      tags: [ Notes ]
+      operationId: listMemberNotes
+      summary: List a member's notes
+      description: |
+        The member's notes, newest first as the web notes tab lists them (`created_at`, then
+        `id`, descending) - private ones included unless `private` says otherwise. An empty
+        array for a member without notes - not a `404`.
+
+        The filter fails closed: an empty `private`, anything but `1` or `0`, and any parameter
+        this endpoint does not know (a misspelt `privat`) are `422`, never the list of every
+        note.
+      parameters:
+        - name: private
+          in: query
+          required: false
+          description: |
+            `1` the private notes only, `0` only those the member's own users see. Left out,
+            every note.
+          schema:
+            type: string
+            enum: [ '1', '0' ]
+          example: '0'
+      responses:
+        '200':
+          description: The member's notes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ notes ]
+                properties:
+                  notes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Note'
+              example:
+                notes:
+                  - id: 9
+                    custid: 97
+                    title: Cross-connect ordered
+                    note: "Patch panel **A**, port 4.\n\nLoA sent to the NOC."
+                    private: true
+                    created_at: '2026-11-24T14:08:00+00:00'
+                    updated_at: '2026-11-24T14:08:00+00:00'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            `private` is empty or neither `1` nor `0`, or the request carries a parameter this
+            endpoint does not know.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: "Unknown parameter 'privat'. This endpoint accepts: private."
+                errors:
+                  privat:
+                    - "Unknown parameter 'privat'. This endpoint accepts: private."
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /note/{cn}:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/NoteId'
+    get:
+      tags: [ Notes ]
+      operationId: showNote
+      summary: Read a note
+      description: The same representation the list produces, and the webhooks send as `data`.
+      responses:
+        '200':
+          description: The note.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ note ]
+                properties:
+                  note:
+                    $ref: '#/components/schemas/Note'
+              example:
+                note:
+                  id: 9
+                  custid: 97
+                  title: Cross-connect ordered
+                  note: "Patch panel **A**, port 4.\n\nLoA sent to the NOC."
+                  private: true
+                  created_at: '2026-11-24T14:08:00+00:00'
+                  updated_at: '2026-11-24T14:08:00+00:00'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -7305,6 +7423,18 @@ components:
         minimum: 1
       example: 42
 
+    NoteId:
+      name: cn
+      in: path
+      required: true
+      description: |
+        The note's `cust_notes.id`. Digits only; resolved by route model binding, so an unknown
+        id is `404`.
+      schema:
+        type: integer
+        minimum: 1
+      example: 9
+
     UserId:
       name: u
       in: path
@@ -7541,6 +7671,7 @@ components:
         | --- | --- |
         | `cust` | `IXP\Models\Customer` (a member) |
         | `contact` | `IXP\Models\Contact` |
+        | `cn` | `IXP\Models\CustomerNote` (a member note) |
         | `u` | `IXP\Models\User` |
         | `vi` | `IXP\Models\VirtualInterface` (a connection) |
         | `pi` | `IXP\Models\PhysicalInterface` |
@@ -8740,6 +8871,41 @@ components:
             The columns which actually changed, in table order, and `roles` when the contact's
             groups changed - empty when the PATCH matched what was stored. `updated_at` and
             `lastupdatedby` are not listed.
+
+    Note:
+      type: object
+      title: Note
+      description: |
+        A member note as this API reports it - the explicit field list of
+        `NotePresenter::toArray()`, which the webhooks send as `data` of `note.*` too.
+
+        Title and text are returned as stored, never rendered or escaped. `note` is Markdown and
+        may contain HTML; the web UI renders it with Parsedown in safe mode and escapes the
+        title. A caller which displays notes has to do the same.
+      required: [ id, custid, title, note, private, created_at, updated_at ]
+      properties:
+        id:
+          type: integer
+        custid:
+          type: integer
+          description: The member (`cust.id`) the note belongs to.
+        title:
+          type: string
+        note:
+          type: string
+          description: Markdown, as stored.
+        private:
+          type: boolean
+          description: |
+            True: shown to superusers only. False: shown to the member's own users as well.
+        created_at:
+          type: [ string, 'null' ]
+          format: date-time
+          description: ISO 8601.
+        updated_at:
+          type: [ string, 'null' ]
+          format: date-time
+          description: ISO 8601.
 
     PortalUser:
       type: object

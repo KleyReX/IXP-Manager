@@ -977,6 +977,39 @@ its billing contacts all of them. The filter reads the stored group links, confi
   contact only groups the form can offer — anything else would vanish with the next edit made
   in the web UI.
 
+## Notes
+
+```http
+GET    /admin/api/v4/provisioning/member/{cust}/note
+GET    /admin/api/v4/provisioning/note/{cn}
+```
+
+The notes staff keep on a member (`cust_notes`) — the notes tab of the web member overview. A
+note is `private` when it is shown to superusers only; the others are shown to the member's own
+users as well. A superuser's key reads both, as a superuser does in the web UI.
+
+```json
+{
+  "note": {
+    "id": 9, "custid": 97, "title": "Cross-connect ordered",
+    "note": "Patch panel **A**, port 4.\n\nLoA sent to the NOC.",
+    "private": true,
+    "created_at": "2026-11-24T14:08:00+00:00", "updated_at": "2026-11-24T14:08:00+00:00"
+  }
+}
+```
+
+This is the representation the webhooks send as `data` of `note.*`. `note` is Markdown, returned
+as stored: nothing is rendered and nothing is escaped. The web UI renders it through Parsedown in
+safe mode and escapes the title; a caller which displays notes has to do the same — a note may
+contain HTML, and the title is plain text which may contain `<` and `&`.
+
+`GET /member/{cust}/note` answers `{"notes": [...]}`, newest first as the web tab lists them
+(`created_at`, then `id`, descending), and an empty list for a member without notes.
+`?private=1` lists the private notes only, `?private=0` only those the member's users see. The
+filter fails closed: an empty value (`?private=`), anything but `1` or `0`, and any other
+parameter — a misspelt `?privat=0` — are `422`, never a list of every note.
+
 ## Users
 
 ```http
@@ -2870,6 +2903,9 @@ the same moment queues rather than deadlocks.
 - **No IRRDB refresh as part of another request.** `PATCH /member/{cust}` and `POST /onboarding`
   do not refresh the member's IRRDB data - they stay quick and transactional, and an IRRDB
   query can take minutes. The caller sends the refresh after them.
+- **No rendered notes, and no notes across members.** A note's text is the Markdown stored; the
+  HTML the web UI shows is its own rendering. Notes are listed per member, without paging - to
+  follow the notes of every member, a caller uses the webhooks (`note.*`).
 
 ## Webhooks
 
@@ -2881,7 +2917,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 45 paths with 68 operations, 105 schemas, every field derived from the controllers,
+build step. 47 paths with 70 operations, 106 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 

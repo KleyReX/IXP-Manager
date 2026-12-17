@@ -120,6 +120,7 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
         'location'    => '[0-9]+',
         'cabinet'     => '[0-9]+',
         'pp'          => '[0-9]+',
+        'cn'          => '[0-9]+',
     ];
 
     /**
