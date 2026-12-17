@@ -29,7 +29,6 @@ use Illuminate\Support\Facades\{
 };
 use Illuminate\Testing\TestResponse;
 
-use IXP\Http\Controllers\IpAddressController;
 use IXP\Http\Requests\Api\V4\Provisioning\StoreIpAddresses;
 use IXP\Http\Requests\IpAddress\Store as WebStore;
 
