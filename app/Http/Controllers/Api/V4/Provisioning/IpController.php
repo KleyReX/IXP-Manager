@@ -92,7 +92,7 @@ class IpController extends Controller
      *
      * Every address in use carries `assigned_to` - see IpAddressPresenter.
      *
-     * `auto` is additive as well. Free is not the same as "auto" may take it (IpAllocator,
+     * `auto` exists because free is not the same as "auto" may take it (IpAllocator,
      * AutoAddressPolicy), and a caller deciding between "auto" and an explicit address needs to
      * see the difference. It lists IpAllocator::eligible() - the very query "auto" takes the
      * first row of, without the lock - so the preview cannot disagree with the allocation, short
