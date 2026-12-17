@@ -537,7 +537,7 @@ class IrrdbRefreshTest extends TestCase
             ->assertStatus( 409 )
             ->assertJsonPath( 'reason', 'not_rs_filtered' );
 
-        $this->assertStringStartsWith( MemberIrrdb::WEB_REFUSAL, $response->json( 'message' ) );
+        $this->assertSame( MemberIrrdb::WEB_REFUSAL . ' Nothing was started.', $response->json( 'message' ) );
 
         Queue::assertNothingPushed();
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
@@ -566,9 +566,11 @@ class IrrdbRefreshTest extends TestCase
         $c = $this->irrdbMember( [], [ 'irrdb' => null ] );
         $this->storePrefixes( $c, 4, [ '192.0.2.0/24' ] );
 
-        $this->refresh( $c )
+        $response = $this->refresh( $c )
             ->assertStatus( 409 )
             ->assertJsonPath( 'reason', 'no_irrdb_source' );
+
+        $this->assertStringEndsWith( 'lists the sources). Nothing was started.', $response->json( 'message' ) );
 
         Queue::assertNothingPushed();
         $this->assertSame( [ '192.0.2.0/24' ], $this->prefixesOf( $c, 4 ) );

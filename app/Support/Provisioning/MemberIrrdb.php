@@ -63,7 +63,8 @@ final class MemberIrrdb
 
     /**
      * Why the member's IRRDB data cannot be refreshed - for one protocol or, with null, for
-     * either - or null when it can.
+     * either - or null when it can. The message says what is wrong, not what a caller did about
+     * it.
      *
      *   - `no_irrdb_source`: the member has no IRRDB source, or one which no longer exists.
      *     There is nothing to query, and the tasks would delete what is stored instead. The
@@ -83,15 +84,14 @@ final class MemberIrrdb
                 'reason'  => 'no_irrdb_source',
                 'message' => 'This member has no IRRDB source, so there is nothing to query - an update would delete its '
                     . 'stored prefixes and ASNs instead. Set `irrdb` with PATCH member/{cust} first (GET irrdb-source '
-                    . 'lists the sources). Nothing was started.',
+                    . 'lists the sources).',
             ];
         }
 
         if( !( $c->routeServerClient( $protocol ) && $c->irrdbFiltered() ) ) {
             return [
                 'reason'  => 'not_rs_filtered',
-                'message' => self::WEB_REFUSAL . ( $protocol !== null ? " This member is not one over IPv{$protocol}." : '' )
-                    . ' Nothing was started.',
+                'message' => self::WEB_REFUSAL . ( $protocol !== null ? " This member is not one over IPv{$protocol}." : '' ),
             ];
         }
 

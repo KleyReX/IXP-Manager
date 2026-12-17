@@ -112,7 +112,7 @@ class MemberIrrdbController extends Controller
     public function refresh( RefreshIrrdb $r, Customer $cust ): JsonResponse
     {
         if( $refusal = MemberIrrdb::refusal( $cust, $r->protocol() ) ) {
-            return response()->json( [ 'message' => $refusal[ 'message' ], 'reason' => $refusal[ 'reason' ] ], 409 );
+            return response()->json( [ 'message' => $refusal[ 'message' ] . ' Nothing was started.', 'reason' => $refusal[ 'reason' ] ], 409 );
         }
 
         $runId = (string)Str::uuid();

@@ -126,12 +126,13 @@ class MemberIrrdbTest extends TestCase
         $this->assertNull( MemberIrrdb::refusal( $this->irrdbMember() ) );
         $this->assertNull( MemberIrrdb::refusal( $this->irrdbMember(), 6 ) );
 
-        $this->assertSame( 'no_irrdb_source', MemberIrrdb::refusal( $this->irrdbMember( [ 'irrdbfilter' => false ], [ 'irrdb' => null ] ) )[ 'reason' ] );
+        $refusal = MemberIrrdb::refusal( $this->irrdbMember( [ 'irrdbfilter' => false ], [ 'irrdb' => null ] ) );
+        $this->assertSame( 'no_irrdb_source', $refusal[ 'reason' ] );
+        $this->assertStringNotContainsString( 'started', $refusal[ 'message' ] );
 
         $refusal = MemberIrrdb::refusal( $this->irrdbMember( [ 'ipv6enabled' => false ] ), 6 );
         $this->assertSame( 'not_rs_filtered', $refusal[ 'reason' ] );
-        $this->assertStringStartsWith( MemberIrrdb::WEB_REFUSAL, $refusal[ 'message' ] );
-        $this->assertStringContainsString( 'IPv6', $refusal[ 'message' ] );
+        $this->assertSame( MemberIrrdb::WEB_REFUSAL . ' This member is not one over IPv6.', $refusal[ 'message' ] );
 
         $this->assertNull( MemberIrrdb::refusal( $this->irrdbMember( [ 'ipv6enabled' => false ] ) ) );
     }
