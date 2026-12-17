@@ -413,8 +413,8 @@ class ConnectionTest extends TestCase
     }
 
     /**
-     * rate_limit, autoneg and the LAG fields must actually reach the database - they are in
-     * the delta precisely because the v7.3.1 wizard request omits them.
+     * rate_limit, autoneg, the LAG fields and the MTU must actually reach the database. The
+     * first two come with the inherited wizard rules, the others with StoreConnection::delta().
      */
     public function testRateLimitAndLagFieldsArePersisted(): void
     {
