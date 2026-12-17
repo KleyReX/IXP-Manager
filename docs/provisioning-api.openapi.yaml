@@ -12504,7 +12504,8 @@ components:
         reference was recorded by an earlier version of this API, which kept the member only.
 
         There is no `welcome_email`: a replay sends no mail, and what became of the original
-        call's is not kept.
+        call's is not kept. Nor are there `warnings`: what the original call warned about is not
+        kept either.
       required: [ created, reference, member ]
       properties:
         created:

@@ -2732,8 +2732,8 @@ The `201` answer carries `warnings`, as `POST /member/{cust}/connection` does - 
 without an IRRDB source whose connection is a route server client with IRRDB filtering is the
 usual one - and `welcome_email`, as `POST /member/{cust}/user` does: what became of the welcome
 email to the user created, `null` for an order without a user. A mail which fails leaves the
-order in place. A replay sends no mail and carries no `welcome_email`: what became of the first
-call's mail is not kept.
+order in place. A replay sends no mail and carries neither `welcome_email` nor `warnings`: what
+became of the first call's mail, and what the first call warned about, are not kept.
 
 This endpoint does not orchestrate anything beyond the database. Rolling configuration out to
 switches, regenerating route server configuration and updating reverse DNS remain the caller's

@@ -482,7 +482,8 @@ class OnboardingTest extends TestCase
      *
      * The case references exist for is a caller which timed out and never saw the first
      * response. Without this it could not learn the id of the user it created at all: no
-     * endpoint lists a member's users.
+     * endpoint lists a member's users. What the first call reported about its mail and warned
+     * about is not kept, and a replay does not pretend otherwise: it carries neither.
      */
     public function testRepeatedReferenceReplaysUserAndConnection(): void
     {
@@ -502,7 +503,9 @@ class OnboardingTest extends TestCase
             ->assertJsonPath( 'member.id', $first->json( 'member.id' ) )
             ->assertJsonPath( 'user.id', $first->json( 'user.id' ) )
             ->assertJsonPath( 'user.username', $first->json( 'user.username' ) )
-            ->assertJsonPath( 'connection.id', $first->json( 'connection.id' ) );
+            ->assertJsonPath( 'connection.id', $first->json( 'connection.id' ) )
+            ->assertJsonMissingPath( 'welcome_email' )
+            ->assertJsonMissingPath( 'warnings' );
 
         // and the welcome email went out once, for the call which created the user:
         Event::assertDispatchedTimes( UserCreatedEvent::class, 1 );
