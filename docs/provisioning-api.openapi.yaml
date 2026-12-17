@@ -6037,9 +6037,11 @@ components:
 
         **When `type` is `2` (Associate), `autsys` through `nocwww` do not apply.** The web
         rules do not validate them for such a member, and the API does not store them: sent
-        with a value, each is `422`. `null` or an empty string is accepted, and on
-        `PATCH /member/{cust}` so is the stored value sent back unchanged. `reseller` is
-        checked for every type.
+        with a value, each is `422`. On creation `null` or an empty string is accepted. On
+        `PATCH /member/{cust}` the stored value sent back unchanged is accepted - `null` or an
+        empty string where nothing is stored. `null` or an empty string against a stored value
+        is a change, which would not be stored either, and is `422`. `reseller` is checked for
+        every type.
 
         Unknown fields are dropped: the controller passes `$r->validated()`, never `$r->all()`.
         A `cust` or `id` key is removed before validation - the inherited rules read the member
@@ -6164,8 +6166,10 @@ components:
           type: [ integer, 'null' ]
           description: |
             `cust.id` of the reseller: a member with `isReseller` set, not the member itself.
-            Accepted only with `isResold` true - sent without it, or with `isResold` false, it is
-            `422`. Checked for every member type, associates included.
+            Accepted only with `isResold` true - sent with `isResold` false, or without it on
+            creation, it is `422`. On `PATCH /member/{cust}` an `isResold` which is not sent
+            stands for the member's current state, so a resold member moves to another reseller
+            with `reseller` alone. Checked for every member type, associates included.
         isResold:
           type: boolean
           description: |
@@ -6192,8 +6196,9 @@ components:
       description: |
         The body of `PATCH /member/{cust}`: any subset of `MemberInput`'s fields. Nothing is
         required. A field left out keeps its value, and its stored value is not held against
-        the change; a field sent as `null` is cleared. The definitions are `MemberInput`'s - see
-        there for each rule.
+        the change; a field sent as `null` is cleared - but for an associate member, `null`
+        against a stored value of a field which does not apply to one is `422`. The definitions
+        are `MemberInput`'s - see there for each rule.
       properties:
         name:
           $ref: '#/components/schemas/MemberInput/properties/name'

@@ -268,8 +268,9 @@ Only the fields sent are written. The reseller in particular is left alone unles
 on every save otherwise.
 
 For an associate member the AS number, the peering and the NOC fields do not apply (see
-*Validation*): a PATCH which would change one of them is refused with `422`. The stored value
-sent back unchanged is accepted, so a member read with `GET` can be sent back as a whole.
+*Validation*): a PATCH which would change one of them is refused with `422` — clearing a stored
+value with `null` included. The stored value sent back unchanged is accepted, so a member read
+with `GET` can be sent back as a whole.
 
 The response is the member as `GET /member/{cust}` returns it, plus `changed`: the attributes
 which actually changed, empty if the PATCH matched what was stored. `true` and `false` match a
@@ -1704,8 +1705,10 @@ For an associate member (`type` 2) the web rules cover the common fields only �
 `peeringpolicy`, `irrdb`, `nocphone`, `noc24hphone`, `nocemail`, `nochours` and `nocwww` are not
 validated for one, and since the API writes validated fields only, they were dropped without a
 word. They are refused instead: sent with a value which would not be stored, each is `422` —
-in `POST /member`, `PATCH /member/{cust}` and the `member` section of `POST /onboarding`. `null`
-or an empty string is no value and is accepted, and so is the stored value sent back by a PATCH.
+in `POST /member`, `PATCH /member/{cust}` and the `member` section of `POST /onboarding`. On
+creation `null` or an empty string is no value and is accepted. A PATCH may send the stored
+value back unchanged — `null` or an empty string where nothing is stored. `null` or an empty
+string against a stored value is a change, which would not be stored either, and is `422`.
 The web form, which writes `$r->all()`, stores them for an associate member unvalidated.
 
 `UpdateBillingRegistration` extends the web's `Customer\BillingInformation`; its delta is

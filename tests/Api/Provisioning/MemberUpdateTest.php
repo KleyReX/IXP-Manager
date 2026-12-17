@@ -470,8 +470,9 @@ class MemberUpdateTest extends TestCase
 
     /**
      * A field which does not apply to an associate member is refused when the PATCH would
-     * change it - it would not be stored. Sent back as stored, as a caller which read the member
-     * and changed something else would, it is no change and is accepted.
+     * change it - it would not be stored. Clearing a stored value is such a change. Sent back as
+     * stored, as a caller which read the member and changed something else would, it is no
+     * change and is accepted; so is null where nothing is stored.
      */
     public function testFieldsWhichDoNotApplyToAnAssociateAreRefused(): void
     {
@@ -481,7 +482,7 @@ class MemberUpdateTest extends TestCase
 
         $before = (array)DB::table( 'cust' )->where( 'id', $cust->id )->first();
 
-        foreach( [ [ 'nocemail' => 'new-noc@example.com' ], [ 'autsys' => 65599 ], [ 'autsys' => null ], [ 'nocphone' => '+49 69 1234567' ] ] as $change ) {
+        foreach( [ [ 'nocemail' => 'new-noc@example.com' ], [ 'autsys' => 65599 ], [ 'autsys' => null ], [ 'nocemail' => '' ], [ 'nocphone' => '+49 69 1234567' ] ] as $change ) {
             $this->patchMember( $cust->id, $change )
                 ->assertStatus( 422 )
                 ->assertJsonValidationErrors( array_keys( $change ) );
