@@ -22,11 +22,13 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Auth, Log, Throwable;
+use Throwable;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\{
+    Auth,
     Bus,
+    Log,
     RateLimiter
 };
 use Illuminate\Support\Str;

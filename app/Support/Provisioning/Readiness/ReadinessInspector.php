@@ -22,10 +22,13 @@ namespace IXP\Support\Provisioning\Readiness;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Closure, LogicException, Log, Throwable;
+use Closure;
+use LogicException;
+use Throwable;
 
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 
 use IXP\Models\{
     Customer,
