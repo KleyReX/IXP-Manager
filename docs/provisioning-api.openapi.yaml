@@ -41,7 +41,11 @@ info:
     1. `ForceJsonResponse` — sets `Accept: application/json` on the request, so that framework
        errors render as JSON and a `ValidationException` becomes a `422` rather than a `302`.
        Callers do not have to send the header themselves.
-    2. `RestrictSourceAddress` — `403` when the source address is not covered by
+    2. `UseApplicationUrl` — links generated while the request runs, above all the password
+       link of a welcome email, start with `APP_URL`, its scheme included, rather than with
+       the host name and scheme the request came in on. The URL root is restored once the
+       request has been handled. Refuses nothing.
+    3. `RestrictSourceAddress` — `403` when the source address is not covered by
        `ixp_api.provisioning.allowed_ips`; an empty list means "no restriction", not "deny".
        It runs before anything else is looked at: a caller from an address the list excludes
        gets `403` whatever its key and whatever the ids in the path. The address checked is the
@@ -49,20 +53,20 @@ info:
        `TRUSTED_PROXIES` lists that as a proxy - the client address the proxy forwards
        (`TRUSTED_HEADERS`). `TRUSTED_PROXIES=*` lets a caller which reaches IXP Manager without
        the proxy claim any address.
-    3. `RequireApiKey` — refuses a request with no `X-IXP-Manager-API-Key` header with `401`,
+    4. `RequireApiKey` — refuses a request with no `X-IXP-Manager-API-Key` header with `401`,
        even when a superuser browser session is present. On a request which has the header
        it discards all cookies and forgets any user already resolved, so the key is the only
        credential `ApiAuthenticate` can see: a session can neither stand in for a key nor
        vouch for an invalid one. Disableable with `IXP_API_PROVISIONING_REQUIRE_KEY=false`,
        which is not recommended.
-    4. `api/v4` (`apibase` + `apiauth`) — resolves the ids in the path (`404` for an unknown
+    5. `api/v4` (`apibase` + `apiauth`) — resolves the ids in the path (`404` for an unknown
        one), then the key, and logs its owner in via `Auth::onceUsingId()`.
-    5. `assert.privilege:3` — the key's user must be a superuser (`AUTH_SUPERUSER`), else `403`.
-    6. `RestrictKeySourceAddress` — `403` when the key presented has an `allowed_ips` column
+    6. `assert.privilege:3` — the key's user must be a superuser (`AUTH_SUPERUSER`), else `403`.
+    7. `RestrictKeySourceAddress` — `403` when the key presented has an `allowed_ips` column
        which does not cover the source address — modern (`ixpm_…`) and legacy keys alike.
-    7. `RecordWebhookOrigin` — `422` for an invalid `X-Correlation-Id`; otherwise stamps the
+    8. `RecordWebhookOrigin` — `422` for an invalid `X-Correlation-Id`; otherwise stamps the
        request's origin on the webhook events it causes.
-    8. `ThrottleByKeyOwner` — `429` once the user has made `ixp_api.provisioning.rate_limit`
+    9. `ThrottleByKeyOwner` — `429` once the user has made `ixp_api.provisioning.rate_limit`
        requests in a minute. Default 60 **per user** — the owner of the key, so several keys of
        one user share the limit; `0` disables throttling. It counts only requests which got this
        far: callers sharing an address do not share the limit, and requests refused before do
