@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Http\Middleware\Provisioning;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -22,13 +19,20 @@ namespace IXP\Http\Middleware\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Auth, Closure;
+declare(strict_types=1);
+
+namespace IXP\Http\Middleware\Provisioning;
+
+use Closure;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 use IXP\Models\ProvisioningReference;
 
 use IXP\Support\Provisioning\ReferenceConflict;
+
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Middleware: ShortCircuitKnownReference
@@ -49,10 +53,6 @@ use IXP\Support\Provisioning\ReferenceConflict;
  * the answer does not depend on what the two orders happen to have in common.
  *
  * @author     KleyReX
- * @category   IXP
- * @package    IXP\Http\Middleware\Provisioning
- * @copyright  Copyright (C) 2026 KleyReX
- * @license    http://www.gnu.org/licenses/gpl-2.0.html GNU GPL V2.0
  */
 class ShortCircuitKnownReference
 {
@@ -62,9 +62,9 @@ class ShortCircuitKnownReference
      * @param  Request  $r
      * @param  Closure  $next
      *
-     * @return mixed
+     * @return Response
      */
-    public function handle( Request $r, Closure $next )
+    public function handle( Request $r, Closure $next ): Response
     {
         $reference = $r->input( 'reference' );
 

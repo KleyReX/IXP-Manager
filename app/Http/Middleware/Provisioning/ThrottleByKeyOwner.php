@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Http\Middleware\Provisioning;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -22,10 +19,16 @@ namespace IXP\Http\Middleware\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+declare(strict_types=1);
+
+namespace IXP\Http\Middleware\Provisioning;
+
 use Closure;
 
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
+
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Middleware: ThrottleByKeyOwner
@@ -49,10 +52,6 @@ use Illuminate\Routing\Middleware\ThrottleRequests;
  * request which got that far counts.
  *
  * @author     KleyReX
- * @category   IXP
- * @package    IXP\Http\Middleware\Provisioning
- * @copyright  Copyright (C) 2026 KleyReX
- * @license    http://www.gnu.org/licenses/gpl-2.0.html GNU GPL V2.0
  */
 class ThrottleByKeyOwner
 {
@@ -72,9 +71,9 @@ class ThrottleByKeyOwner
      * @param  Request  $r
      * @param  Closure  $next
      *
-     * @return mixed
+     * @return Response
      */
-    public function handle( Request $r, Closure $next )
+    public function handle( Request $r, Closure $next ): Response
     {
         $limit = config( 'ixp_api.provisioning.rate_limit', 60 );
 

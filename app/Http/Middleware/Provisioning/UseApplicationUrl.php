@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Http\Middleware\Provisioning;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -22,10 +19,16 @@ namespace IXP\Http\Middleware\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+declare(strict_types=1);
+
+namespace IXP\Http\Middleware\Provisioning;
+
 use Closure;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
+
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Middleware: UseApplicationUrl
@@ -45,10 +48,6 @@ use Illuminate\Support\Facades\URL;
  * http or https scheme and a host is left alone.
  *
  * @author     KleyReX
- * @category   IXP
- * @package    IXP\Http\Middleware\Provisioning
- * @copyright  Copyright (C) 2026 KleyReX
- * @license    http://www.gnu.org/licenses/gpl-2.0.html GNU GPL V2.0
  */
 class UseApplicationUrl
 {
@@ -56,11 +55,11 @@ class UseApplicationUrl
      * @param  Request  $r
      * @param  Closure  $next
      *
-     * @return mixed
+     * @return Response
      */
-    public function handle( Request $r, Closure $next )
+    public function handle( Request $r, Closure $next ): Response
     {
-        $url    = config( 'app.url' );
+        $url    = (string)config( 'app.url' );
         $scheme = strtolower( (string)parse_url( $url, PHP_URL_SCHEME ) );
 
         if( !in_array( $scheme, [ 'http', 'https' ], true ) || !parse_url( $url, PHP_URL_HOST ) ) {

@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Http\Middleware\Provisioning;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -22,6 +19,10 @@ namespace IXP\Http\Middleware\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+declare(strict_types=1);
+
+namespace IXP\Http\Middleware\Provisioning;
+
 use Closure;
 
 use Illuminate\Http\Request;
@@ -30,6 +31,8 @@ use IXP\Support\Provisioning\{
     ApiKeyResolver,
     SourceAddressAllowList
 };
+
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Middleware: RestrictKeySourceAddress
@@ -46,10 +49,6 @@ use IXP\Support\Provisioning\{
  * global allow-list has been applied by then - see RestrictSourceAddress.
  *
  * @author     KleyReX
- * @category   IXP
- * @package    IXP\Http\Middleware\Provisioning
- * @copyright  Copyright (C) 2026 KleyReX
- * @license    http://www.gnu.org/licenses/gpl-2.0.html GNU GPL V2.0
  */
 class RestrictKeySourceAddress
 {
@@ -57,9 +56,9 @@ class RestrictKeySourceAddress
      * @param  Request  $r
      * @param  Closure  $next
      *
-     * @return mixed
+     * @return Response
      */
-    public function handle( Request $r, Closure $next )
+    public function handle( Request $r, Closure $next ): Response
     {
         $source = (string)$r->ip();
 
