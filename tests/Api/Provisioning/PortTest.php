@@ -188,8 +188,8 @@ class PortTest extends TestCase
     }
 
     /**
-     * Each port names the patch panel port it is cabled to, or null; the fields before it are
-     * those it always had, with the same values and types, in the same order.
+     * Each port names the patch panel port it is cabled to, or null; cabling a port changes
+     * neither the values nor the types nor the order of the fields before it.
      */
     public function testEachFreePortNamesItsPatchPanelPort(): void
     {

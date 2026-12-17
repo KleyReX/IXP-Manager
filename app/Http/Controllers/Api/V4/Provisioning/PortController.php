@@ -73,8 +73,7 @@ class PortController extends Controller
      *
      * Each port names the patch panel port it is cabled to, in the short form of
      * PatchPanelPortPresenter::summary(), or null: which cross-connect an order for the port
-     * would use, and whether it is prewired, available, awaiting cease or ceased. The six fields
-     * before it are unchanged.
+     * would use, and whether it is prewired, available, awaiting cease or ceased.
      *
      * Optional query parameters:
      *   infrastructure  restrict to one infrastructure id
