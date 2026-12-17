@@ -347,6 +347,22 @@ class SnmpPollTest extends TestCase
     }
 
     /**
+     * A port without a type, which the database allows, is shown with a type of null.
+     */
+    public function testAPortWithoutATypeIsShownWithNull(): void
+    {
+        DB::table( 'switchport' )->where( 'id', $this->gone->id )->update( [ 'type' => null ] );
+
+        $this->fakeSnmp( self::ifMib( self::interfaces() ) );
+
+        $missing = $this->poll( $this->switch, [ 'dry_run' => true ] )->assertOk()->json( 'missing.0' );
+
+        $this->assertSame( $this->gone->id, $missing[ 'id' ] );
+        $this->assertArrayHasKey( 'type', $missing );
+        $this->assertNull( $missing[ 'type' ] );
+    }
+
+    /**
      * A switch which reports no interface of the types polled - a restricted SNMP view, say - is
      * a warning as well; its ports are left as they are.
      */

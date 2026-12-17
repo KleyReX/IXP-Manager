@@ -11289,8 +11289,8 @@ components:
         infrastructure:
           type: [ integer, 'null' ]
         type:
-          type: integer
-          description: '`switchport.type`: `0` unset - every port the poll adds -, `1` peering, and so on.'
+          type: [ integer, 'null' ]
+          description: '`switchport.type`: `0` unset - every port the poll adds -, `1` peering, and so on; null where none is set.'
         active:
           type: boolean
         physical_interface:
