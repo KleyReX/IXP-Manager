@@ -288,7 +288,8 @@ class RecorderTest extends TestCase
 
     /**
      * A backlog is turned into events a chunk at a time, and the flush lock is taken for each
-     * chunk rather than for the whole backlog, so that nobody waits for all of it.
+     * chunk rather than for the whole backlog, so that nobody waits for all of it: whenever a
+     * chunk takes the lock, another process could have had it just before.
      */
     public function testTheFlushLockIsTakenPerChunk(): void
     {
@@ -300,18 +301,24 @@ class RecorderTest extends TestCase
             'before' => null, 'context' => '{}', 'created_at' => now()->subHour(),
         ], range( 1, 250 ) ) );
 
-        $locks = 0;
+        $other = $this->otherConnection();
+        $free  = [];
 
-        DB::listen( function( $query ) use ( &$locks ) {
-            if( str_contains( $query->sql, 'GET_LOCK' ) && in_array( Recorder::flushLock(), $query->bindings, true ) ) {
-                $locks++;
+        // named locks nest within a connection: taking the lock again without releasing it in
+        // between would succeed, and the lock would stay held for the whole backlog
+        DB::connection()->beforeExecuting( function( string $sql, array $bindings ) use ( $other, &$free ) {
+            if( str_contains( $sql, 'GET_LOCK' ) && in_array( Recorder::flushLock(), $bindings, true ) ) {
+                $free[] = (int)$other->selectOne( 'SELECT IS_FREE_LOCK(?) AS f', [ Recorder::flushLock() ] )->f;
             }
         } );
 
         app( Recorder::class )->sweep();
 
+        $this->closeOtherConnection();
+
         $this->assertSame( 0, DB::table( Recorder::TABLE )->count() );
-        $this->assertGreaterThan( 1, $locks, 'the flush lock was held for the whole backlog' );
+        $this->assertGreaterThan( 1, count( $free ), 'the flush lock was taken once for the whole backlog' );
+        $this->assertSame( array_fill( 0, count( $free ), 1 ), $free, 'the flush lock was still held when the next chunk took it' );
     }
 
     /**
