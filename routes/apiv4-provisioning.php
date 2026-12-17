@@ -66,25 +66,13 @@ Route::post( 'onboarding', 'OnboardingController@store' )
     ->middleware( ShortCircuitKnownReference::class )
     ->name( 'api-v4-provisioning@onboarding' );
 
-/*
-|--------------------------------------------------------------------------
-| Wave 1 - the complete member and connection lifecycle
-|--------------------------------------------------------------------------
-|
-| One block per work package, so that the packages merge without conflicts.
-| Add routes only inside your own block.
-|
-*/
-
-// ---- wave 1: members ----------------------------------------------------
+// ---- members ------------------------------------------------------------
 Route::post(  'member/{cust}/offboard',             'OffboardingController@offboard'       )->name( 'api-v4-provisioning@member-offboard'                    );
 Route::get(   'member',                             'MemberController@listCustomers'       )->name( 'api-v4-provisioning@member-index'                       );
 Route::get(   'member/{cust}/billing-registration', 'BillingRegistrationController@show'   )->name( 'api-v4-provisioning@member-billing-registration-show'   );
 Route::patch( 'member/{cust}/billing-registration', 'BillingRegistrationController@update' )->name( 'api-v4-provisioning@member-billing-registration-update' );
 
-
-
-// ---- wave 1: contacts ---------------------------------------------------
+// ---- contacts -----------------------------------------------------------
 Route::get(    'contact-group',         'ContactController@groups'  )->name( 'api-v4-provisioning@contact-group-index' );
 Route::get(    'member/{cust}/contact', 'ContactController@index'   )->name( 'api-v4-provisioning@contact-index'       );
 Route::post(   'member/{cust}/contact', 'ContactController@store'   )->name( 'api-v4-provisioning@contact-store'       );
@@ -92,9 +80,7 @@ Route::get(    'contact/{contact}',     'ContactController@show'    )->name( 'ap
 Route::patch(  'contact/{contact}',     'ContactController@update'  )->name( 'api-v4-provisioning@contact-update'      );
 Route::delete( 'contact/{contact}',     'ContactController@destroy' )->name( 'api-v4-provisioning@contact-destroy'     );
 
-
-
-// ---- wave 1: users ------------------------------------------------------
+// ---- users --------------------------------------------------------------
 Route::get(    'user',                       'PortalUserController@index'        )->name( 'api-v4-provisioning@user-index'         );
 Route::get(    'user/{u}',                   'PortalUserController@show'         )->name( 'api-v4-provisioning@user-show'          );
 Route::patch(  'user/{u}',                   'PortalUserController@update'       )->name( 'api-v4-provisioning@user-update'        );
@@ -107,9 +93,7 @@ Route::post(   'member/{cust}/user/{u}',     'PortalUserController@storeLink'   
 Route::patch(  'member/{cust}/user/{u}',     'PortalUserController@updateLink'   )->name( 'api-v4-provisioning@member-user-update' );
 Route::delete( 'member/{cust}/user/{u}',     'PortalUserController@destroyLink'  )->name( 'api-v4-provisioning@member-user-unlink' );
 
-
-
-// ---- wave 1: connections and physical interfaces -----------------------
+// ---- connections and physical interfaces --------------------------------
 Route::get(    'connection',                            'ConnectionController@list'         )->name( 'api-v4-provisioning@connection-list'           );
 Route::get(    'connection/{vi}',                       'ConnectionController@show'         )->name( 'api-v4-provisioning@connection-show'           );
 Route::patch(  'connection/{vi}',                       'ConnectionController@update'       )->name( 'api-v4-provisioning@connection-update'         );
@@ -120,9 +104,7 @@ Route::patch(  'physical-interface/{pi}',               'PhysicalInterfaceContro
 Route::post(   'physical-interface/{pi}/move',          'PhysicalInterfaceController@move'    )->name( 'api-v4-provisioning@physical-interface-move'    );
 Route::delete( 'physical-interface/{pi}',               'PhysicalInterfaceController@destroy' )->name( 'api-v4-provisioning@physical-interface-destroy' );
 
-
-
-// ---- wave 1: vlan interfaces and MAC addresses ---------------------------
+// ---- vlan interfaces and MAC addresses ----------------------------------
 Route::post(   'connection/{vi}/vlan-interface', 'VlanInterfaceController@store'   )->name( 'api-v4-provisioning@vlan-interface-store'   );
 Route::get(    'vlan-interface/{vli}',           'VlanInterfaceController@show'    )->name( 'api-v4-provisioning@vlan-interface-show'    );
 Route::patch(  'vlan-interface/{vli}',           'VlanInterfaceController@update'  )->name( 'api-v4-provisioning@vlan-interface-update'  );
@@ -133,9 +115,7 @@ Route::post(   'vlan-interface/{vli}/mac',       'MacAddressController@store'   
 Route::get(    'mac',                            'MacAddressController@lookup'     )->name( 'api-v4-provisioning@mac-lookup'             );
 Route::delete( 'mac/{l2a}',                      'MacAddressController@destroy'    )->name( 'api-v4-provisioning@mac-destroy'            );
 
-
-
-// ---- wave 1: reference data ---------------------------------------------
+// ---- reference data -----------------------------------------------------
 Route::get(  'vlan',                        'VlanController@index'          )->name( 'api-v4-provisioning@vlans'               );
 Route::get(  'vlan/{vlan}',                 'VlanController@show'           )->name( 'api-v4-provisioning@vlan-show'           );
 Route::get(  'irrdb-source',                'IrrdbSourceController@index'   )->name( 'api-v4-provisioning@irrdb-sources'       );
@@ -146,8 +126,6 @@ Route::get(  'facility/{location}',         'FacilityController@show'       )->n
 Route::get(  'rack',                        'RackController@index'          )->name( 'api-v4-provisioning@racks'               );
 Route::get(  'rack/{cabinet}',              'RackController@show'           )->name( 'api-v4-provisioning@rack-show'           );
 Route::get(  'vendor',                      'VendorController@index'        )->name( 'api-v4-provisioning@vendors'             );
-
-
 
 // ---- address pools ------------------------------------------------------
 Route::post( 'vlan/{vlan}/address', 'IpController@store' )->name( 'api-v4-provisioning@vlan-address-store' );
