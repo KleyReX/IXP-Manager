@@ -981,12 +981,16 @@ its billing contacts all of them. The filter reads the stored group links, confi
 
 ```http
 GET    /admin/api/v4/provisioning/member/{cust}/note
+POST   /admin/api/v4/provisioning/member/{cust}/note
 GET    /admin/api/v4/provisioning/note/{cn}
+PATCH  /admin/api/v4/provisioning/note/{cn}
+DELETE /admin/api/v4/provisioning/note/{cn}
 ```
 
-The notes staff keep on a member (`cust_notes`) — the notes tab of the web member overview. A
-note is `private` when it is shown to superusers only; the others are shown to the member's own
-users as well. A superuser's key reads both, as a superuser does in the web UI.
+The notes staff keep on a member (`cust_notes`) — the notes tab of the web member overview, whose
+dialog writes them through `Api\V4\Customer\Note\CustomerNotesController`. A note is `private`
+when it is shown to superusers only; the others are shown to the member's own users as well. A
+superuser's key reads and writes both, as a superuser does in the web UI.
 
 ```json
 {
@@ -1009,6 +1013,54 @@ contain HTML, and the title is plain text which may contain `<` and `&`.
 `?private=1` lists the private notes only, `?private=0` only those the member's users see. The
 filter fails closed: an empty value (`?private=`), anything but `1` or `0`, and any other
 parameter — a misspelt `?privat=0` — are `422`, never a list of every note.
+
+### Writing notes
+
+`POST /member/{cust}/note` creates a note and answers `201` with it, read back from the database:
+
+```json
+{ "title": "Cross-connect ordered", "note": "Patch panel **A**, port 4.\n\nLoA sent to the NOC." }
+```
+
+`title` (at most 255 characters) and `note` are required; `private` is `true` when left out, as
+the web dialog's "public" box starts unchecked. `"private": false` shows the note to the member's
+users at once. The field is named after the column, as the representation names it, so that what
+`GET` returns can be sent back; the web form's `public` is an unknown field here, ignored like
+`custid` or any other — a note sent with `"public": 1` stays private. The member comes from the
+route.
+
+`PATCH /note/{cn}` changes any of `title`, `note` and `private`. A field left out keeps its value
+and is not validated; none can be cleared, so `null` is `422`. A note stays with its member. The
+answer is the note plus `changed` — the columns which actually changed, in table order (`private`,
+`title`, `note`), empty when the PATCH matched what was stored. Such a PATCH writes nothing, keeps
+`updated_at` and notifies nobody. `DELETE /note/{cn}` answers `{"deleted": true, "warnings": []}`;
+a second delete is `404`.
+
+- **Emails, as from the web UI.** Creating, editing and deleting a note fire IXP Manager's own
+  note events, whose listener mails the active superusers as the note settings of their profile
+  ask — every note by default, the watched ones, or none — or only the address in
+  `IXP_FE_CUSTOMER_NOTES_ONLYSENDTO`. As in the web UI, a change of `private` alone sends no
+  email. The emails name the key's owner as the author; the entry IXP Manager writes into its
+  `log` table names the owner as well. A system which writes many notes mails as many: set the
+  preferences or the address before an import.
+- **A failed email does not undo the change.** The events fire once the change has been
+  committed, and the email is sent while the request runs. A mail server which is down keeps the
+  answer waiting and then fails: the note is created, changed or deleted all the same, the failure
+  is logged, and the answer says so in `warnings` (`[]` otherwise). Do not retry.
+- **`POST` is not idempotent.** A caller which times out and retries creates a second note. List
+  the member's notes before retrying.
+- **Stored as sent.** The text is not checked or cleaned: what a caller sends is what the web UI
+  and every other reader get, so a note may contain HTML. The web UI renders it safely; any other
+  consumer must, too. Leading and trailing white space of title and text is trimmed, as for every
+  field of every request, and a title or text of white space only is refused.
+- **The key's owner keeps its unread notes.** Saving a note in the web UI marks the member's notes
+  as read for whoever saved it. The API does not: the owner of the key has not seen them.
+- **A deleted note is not gone.** The `log` table keeps the text of every version of a note —
+  this API's changes and the web UI's alike — after the note itself has been deleted.
+- **Webhooks** report every change as `note.created`, `note.updated` or `note.deleted`, private
+  notes only when `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` is set — see
+  [provisioning-webhooks.md](provisioning-webhooks.md). A change of `private` alone is reported
+  there although it sends no email.
 
 ## Users
 
@@ -2630,6 +2682,16 @@ a test at merge time; it sends the same invalid payloads to the web form and to 
 asserts that the same fields fail; and it compares the rows and group links both entry points
 leave behind.
 
+### Notes
+
+The web UI validates notes only in the browser: its dialog requires a title and a text, and
+`CustomerNotesController` stores whatever reaches it - an empty title ends on the `NOT NULL`
+column. `StoreNote` states what the dialog and the table require: `title` required, a string of at
+most 255 characters (the column is `varchar(255)`, and strict mode is off, so a longer title would
+be cut silently); `note` required, a string; `private` a boolean. `UpdateNote` applies the same
+rules to the fields a PATCH sends. `NoteParityTest` creates, changes and deletes notes through the
+web endpoints and through this API and compares the rows and the events.
+
 ### Users
 
 `POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled`, `existing_email`
@@ -2775,6 +2837,10 @@ and the member it ends up with — so two requests through this API cannot both 
 in a group. The web UI takes no lock: a group link it adds at the same moment can collide with
 one this API adds, which is what a `409` from the contact endpoints means.
 
+**Notes.** `PATCH` and `DELETE /note/{cn}` read the note again under a row lock before they
+write, so two requests through this API for one note queue: a change after a delete, and the
+second of two deletes, is a `404`. The web UI takes no lock; its save overwrites the whole note.
+
 **Member tags.** `PATCH /member/{cust}/tag` locks the member's row before it reads the member's
 tags, so two requests for one member queue: with `tags` the later one wins as a whole, with `add`
 and `remove` neither loses a change. The tags it adds are read with a shared lock, so a tag
@@ -2906,6 +2972,12 @@ the same moment queues rather than deadlocks.
 - **No rendered notes, and no notes across members.** A note's text is the Markdown stored; the
   HTML the web UI shows is its own rendering. Notes are listed per member, without paging - to
   follow the notes of every member, a caller uses the webhooks (`note.*`).
+- **No author of a note, and no notes moved.** `cust_notes` records no author; who wrote a note
+  is in the emails, in the `log` table and in the webhooks' `actor`. A note belongs to its member
+  for good: to move it, create it at the other member and delete it.
+- **No watching and no read status of notes, and no way to leave the email out.** Which notes a
+  user watches and has read are that person's preferences, kept in the web UI. The emails go
+  out as the installation's settings say, whoever writes the note.
 
 ## Webhooks
 
@@ -2917,7 +2989,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 47 paths with 70 operations, 106 schemas, every field derived from the controllers,
+build step. 47 paths with 73 operations, 109 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 

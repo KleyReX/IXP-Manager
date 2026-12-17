@@ -1926,6 +1926,82 @@ paths:
                     - "Unknown parameter 'privat'. This endpoint accepts: private."
         '429':
           $ref: '#/components/responses/TooManyRequests'
+    post:
+      tags: [ Notes ]
+      operationId: createMemberNote
+      summary: Create a note for a member
+      description: |
+        Mirrors `CustomerNotesController::create()`, the web notes dialog's endpoint: the note is
+        private unless `private` is `false`, and IXP Manager's `Created` event fires - its listener
+        mails the superusers as their note settings ask, or `IXP_FE_CUSTOMER_NOTES_ONLYSENDTO`.
+        The event fires once the note has been committed: a mail which fails is reported in
+        `warnings`, and the note stays created. The emails and the `log` table name the key's
+        owner as the author. Unlike the web, the key owner's notes are not marked read.
+
+        Title and text are stored as sent - Markdown, not checked or cleaned - and returned as
+        stored. The answer is read back from the database.
+
+        The member comes from the route; `custid`, the web form's `public` and any other field
+        not described are ignored.
+
+        **Not idempotent.** A retry after a timeout creates a second note; list the member's
+        notes before retrying.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteInput'
+            example:
+              title: Cross-connect ordered
+              note: "Patch panel **A**, port 4.\n\nLoA sent to the NOC."
+      responses:
+        '201':
+          description: The note was created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ note, warnings ]
+                properties:
+                  note:
+                    $ref: '#/components/schemas/Note'
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
+              example:
+                note:
+                  id: 9
+                  custid: 97
+                  title: Cross-connect ordered
+                  note: "Patch panel **A**, port 4.\n\nLoA sent to the NOC."
+                  private: true
+                  created_at: '2026-11-24T14:08:00+00:00'
+                  updated_at: '2026-11-24T14:08:00+00:00'
+                warnings: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            The payload failed validation: `title` or `note` missing, empty or white space only,
+            `title` longer than 255 characters, `private` not a boolean. Nothing is written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                    - The title field is required.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /note/{cn}:
     parameters:
@@ -1956,6 +2032,120 @@ paths:
                   private: true
                   created_at: '2026-11-24T14:08:00+00:00'
                   updated_at: '2026-11-24T14:08:00+00:00'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      tags: [ Notes ]
+      operationId: updateNote
+      summary: Change a note
+      description: |
+        Changes any of `title`, `note` and `private`. A field left out keeps its value and is not
+        validated, so a note from before these rules can still be changed; a field sent is
+        validated as at `POST`, and none can be cleared. A note stays with its member: `custid`
+        is ignored. The web edit form always sends all three and makes a note without `public`
+        private.
+
+        IXP Manager's `Edited` event fires, as in the web UI, when the title or the text
+        changed - a change of `private` alone sends no email, and is reported by the webhooks
+        all the same. A mail which fails is reported in `warnings`, and the change stands. A
+        PATCH which matches what is stored writes nothing, keeps `updated_at`, notifies nobody
+        and answers an empty `changed`.
+
+        The note is read again under a row lock before it is written: a delete which committed
+        in the meantime makes this a `404`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteUpdate'
+            examples:
+              publish:
+                summary: show the note to the member's users
+                value:
+                  private: false
+              text:
+                summary: change the text, nothing else
+                value:
+                  note: "Patch panel **A**, port 4.\n\nLoA sent to the NOC. Cross-connect done."
+      responses:
+        '200':
+          description: The note after the change, what actually changed, and any warning.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteUpdateResult'
+              example:
+                note:
+                  id: 9
+                  custid: 97
+                  title: Cross-connect ordered
+                  note: "Patch panel **A**, port 4.\n\nLoA sent to the NOC."
+                  private: false
+                  created_at: '2026-11-24T14:08:00+00:00'
+                  updated_at: '2026-11-25T09:12:40+00:00'
+                changed: [ private ]
+                warnings: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            A sent field failed validation - `null` included, since none of them can be
+            cleared. Nothing is written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The private field must be true or false.
+                errors:
+                  private:
+                    - The private field must be true or false.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      tags: [ Notes ]
+      operationId: deleteNote
+      summary: Delete a note
+      description: |
+        Deletes the note under a row lock, and fires IXP Manager's `Deleted` event once that has
+        been committed - its email carries the note as it was. A mail which fails is reported
+        in `warnings`, and the note stays deleted. The `log` table keeps the note's text, as
+        after a deletion in the web UI.
+
+        Not itself idempotent: deleting the same note twice gives `200` and then `404`.
+      responses:
+        '200':
+          description: The note was deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ deleted, warnings ]
+                properties:
+                  deleted:
+                    type: boolean
+                    const: true
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
+              example:
+                deleted: true
+                warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -7836,16 +8026,16 @@ components:
       title: Warnings
       description: |
         What a write did or found which does not stop it, and which the caller should know -
-        in the connection, physical interface, MAC address and billing details endpoints and in
-        `POST /onboarding`:
+        in the connection, physical interface, MAC address, billing details and note endpoints
+        and in `POST /onboarding`:
 
         - IRRDB filtering on a route server client whose member has no IRRDB source: the
           route servers will block every prefix of the member;
         - the channel group and bundle name the LAG bookkeeping assigned, and a LAG left
           without a bundle name, which the switch configuration would name `''`;
         - what a removal did to a reseller fanout link - another member's port;
-        - a change notification for MAC addresses, or the notification of changed billing
-          details, which failed once the change had been made.
+        - a change notification for MAC addresses, the notification of changed billing
+          details, or the email about a note, which failed once the change had been made.
 
         The first two are the web UI's own messages, which it shows on the next page view.
         Always present, empty when there is nothing to say. Not a stable identifier — do not
@@ -8906,6 +9096,68 @@ components:
           type: [ string, 'null' ]
           format: date-time
           description: ISO 8601.
+
+    NoteInput:
+      type: object
+      title: NoteInput
+      description: |
+        The body of `POST /member/{cust}/note`, validated by `StoreNote`. The web validates
+        notes only in the browser; these rules state what its dialog and the table require.
+        Unknown fields - `custid`, the web form's `public` - are dropped.
+      required: [ title, note ]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Plain text. Leading and trailing white space is trimmed; white space only is `422`.
+        note:
+          type: string
+          minLength: 1
+          description: |
+            Markdown, stored as sent - not checked or cleaned, so it may contain HTML. Leading and
+            trailing white space is trimmed; white space only is `422`.
+        private:
+          type: boolean
+          default: true
+          description: |
+            True: shown to superusers only. False: shown to the member's own users as well, at
+            once. Left out, the note is private, as the web dialog's "public" box starts unchecked.
+
+    NoteUpdate:
+      type: object
+      title: NoteUpdate
+      description: |
+        The body of `PATCH /note/{cn}`: any subset of `NoteInput`'s fields, validated by
+        `UpdateNote` with `POST`'s rule for each field sent. Nothing is required, nothing can be
+        cleared - `null` is `422`. A field left out keeps its value. `custid` is ignored: a note
+        stays with its member.
+      properties:
+        title:
+          $ref: '#/components/schemas/NoteInput/properties/title'
+        note:
+          $ref: '#/components/schemas/NoteInput/properties/note'
+        private:
+          type: boolean
+          description: As at `POST`; left out, unchanged.
+
+    NoteUpdateResult:
+      type: object
+      title: NoteUpdateResult
+      required: [ note, changed, warnings ]
+      properties:
+        note:
+          $ref: '#/components/schemas/Note'
+        changed:
+          type: array
+          items:
+            type: string
+            enum: [ private, title, note ]
+          description: |
+            The columns which actually changed, in table order - empty when the PATCH matched
+            what was stored.
+        warnings:
+          $ref: '#/components/schemas/Warnings'
 
     PortalUser:
       type: object

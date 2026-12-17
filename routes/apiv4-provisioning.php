@@ -167,5 +167,8 @@ Route::get(  'member/{cust}/irrdb',         'MemberIrrdbController@show'    )->n
 Route::post( 'member/{cust}/irrdb/refresh', 'MemberIrrdbController@refresh' )->name( 'api-v4-provisioning@member-irrdb-refresh' );
 
 // ---- notes ----------------------------------------------------------------
-Route::get( 'member/{cust}/note', 'NoteController@index' )->name( 'api-v4-provisioning@note-index' );
-Route::get( 'note/{cn}',          'NoteController@show'  )->name( 'api-v4-provisioning@note-show'  );
+Route::get(    'member/{cust}/note', 'NoteController@index'   )->name( 'api-v4-provisioning@note-index'   );
+Route::post(   'member/{cust}/note', 'NoteController@store'   )->name( 'api-v4-provisioning@note-store'   );
+Route::get(    'note/{cn}',          'NoteController@show'    )->name( 'api-v4-provisioning@note-show'    );
+Route::patch(  'note/{cn}',          'NoteController@update'  )->name( 'api-v4-provisioning@note-update'  );
+Route::delete( 'note/{cn}',          'NoteController@destroy' )->name( 'api-v4-provisioning@note-destroy' );
