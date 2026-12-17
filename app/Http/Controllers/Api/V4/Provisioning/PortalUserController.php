@@ -335,7 +335,9 @@ class PortalUserController extends Controller
 
         $refusal = DB::transaction( function() use ( $u, $allMembers ): ?JsonResponse {
             // the user's row as well as the links: a new link checks its foreign key against
-            // the user's row, so it waits for this transaction rather than slipping past the count
+            // the user's row, so it waits for this transaction rather than slipping past the count.
+            // The user's row first, then the links, as destroyLink() takes them - in the other
+            // order the two would deadlock.
             User::whereKey( $u->id )->lockForUpdate()->first();
 
             $members = $u->customerToUser()->lockForUpdate()->orderBy( 'customer_id' )->pluck( 'customer_id' )
@@ -597,8 +599,11 @@ class PortalUserController extends Controller
      * and has no privilege - and the web, which never offers this, crashes on it
      * (CustomerToUserController.php:205) after the link is already gone. So this answers 409,
      * and a caller which means to remove the person deletes the user: DELETE user/{u}. The
-     * count is taken under a lock on the user's links, so two requests cannot each remove one
-     * of the last two.
+     * count is taken under a lock on the user's row and then on their links, the order in which
+     * destroy() takes them, so two requests cannot each remove one of the last two, and a
+     * concurrent delete of the user is waited for rather than deadlocked with. What is found
+     * under the locks decides: a user deleted or a link removed meanwhile is a 404, and the
+     * default member moves if it is the default now.
      *
      * @param  Customer  $cust
      * @param  User      $u
@@ -620,7 +625,21 @@ class PortalUserController extends Controller
         }
 
         $refusal = DB::transaction( function() use ( $cust, $u, $link ): ?string {
-            if( $u->customerToUser()->lockForUpdate()->count() <= 1 ) {
+            // the user's row, then the links - the order destroy() takes them in. This writes the
+            // user's row when it moves the default member; with the links locked first, it would
+            // deadlock with a concurrent delete of the user.
+            if( !( $locked = User::whereKey( $u->id )->lockForUpdate()->first() ) ) {
+                abort( 404, 'This user was deleted while this request was being processed. Nothing was removed.' );
+            }
+
+            $links = $locked->customerToUser()->lockForUpdate()->pluck( 'id' )->map( fn( mixed $id ): int => (int)$id );
+
+            if( !$links->contains( (int)$link->id ) ) {
+                abort( 404, 'This user is not linked to this ' . config( 'ixp_fe.lang.customer.one' ) . ' any more: '
+                    . 'the link was removed while this request was being processed.' );
+            }
+
+            if( $links->count() <= 1 ) {
                 return 'This is the user\'s only ' . config( 'ixp_fe.lang.customer.one' ) . " (id {$cust->id}), and a "
                     . 'user without one cannot log in. Nothing was removed. To remove the person altogether - their '
                     . 'login, API keys and app passwords with them - delete the user: DELETE user/' . $u->id . '.';
@@ -629,13 +648,14 @@ class PortalUserController extends Controller
             $link->userLoginHistories()->delete();
             $link->delete();
 
-            if( (int)$u->custid === (int)$cust->id ) {
+            // the default as it is now, not as it was when the request arrived:
+            if( (int)$locked->custid === (int)$cust->id ) {
                 // "active and not left" as ApiAuthenticate and the login ask it:
-                $u->custid = $u->customerToUser()
+                $locked->custid = $locked->customerToUser()
                         ->whereHas( 'customer', fn( Builder $q ) => $q->active()->notDeleted() )
                         ->orderBy( 'id' )->value( 'customer_id' )
-                    ?? $u->customerToUser()->orderBy( 'id' )->value( 'customer_id' );
-                $u->save();
+                    ?? $locked->customerToUser()->orderBy( 'id' )->value( 'customer_id' );
+                $locked->save();
             }
 
             return null;

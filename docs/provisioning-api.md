@@ -953,6 +953,12 @@ naming the member, and the alternative: to remove the person — login, API keys
 included — `DELETE /user/{u}`. Through this API a user therefore
 always has at least one member.
 
+The links are counted under a lock on the user and then their links, the order in which
+`DELETE /user/{u}` takes them: two removals cannot each take one of the last two links, and a
+concurrent delete of the user is waited for. What the request finds once it holds the locks
+decides — a user deleted or a link removed in the meantime is a `404`, and the default moves if
+the member is the user's default by then.
+
 ### Superusers
 
 A superuser can do everything in IXP Manager — settings, API keys, every member and user — and the

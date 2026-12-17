@@ -22,7 +22,9 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 
@@ -81,6 +83,51 @@ class MemberUserLinkTest extends TestCase
     private function c2u( int $cust, int $u ): ?CustomerToUser
     {
         return CustomerToUser::where( 'customer_id', $cust )->where( 'user_id', $u )->first();
+    }
+
+    /**
+     * The tables a request locks with SELECT ... FOR UPDATE, of the user and their links, in
+     * the order of their first lock.
+     *
+     * @return string[]
+     */
+    private function lockedTables( callable $request ): array
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        try {
+            $request();
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        $tables = [];
+
+        foreach( DB::getQueryLog() as $q ) {
+            if( str_ends_with( $q[ 'query' ], 'for update' ) && preg_match( '/ from `(\w+)`/', $q[ 'query' ], $m ) ) {
+                $tables[] = $m[ 1 ];
+            }
+        }
+
+        return array_values( array_intersect( array_unique( $tables ), [ 'user', 'customer_to_users' ] ) );
+    }
+
+    /**
+     * Run $competitor once, as the next transaction begins: the state a request which
+     * committed while that one waited for its locks would have left. Two requests cannot be
+     * raced from inside one PHP process.
+     */
+    private function meanwhile( callable $competitor ): void
+    {
+        $done = false;
+
+        Event::listen( TransactionBeginning::class, function() use ( $competitor, &$done ) {
+            if( !$done ) {
+                $done = true;
+                $competitor();
+            }
+        } );
     }
 
     // ------------------------------------------------------------- GET member/{cust}/user
@@ -536,6 +583,98 @@ class MemberUserLinkTest extends TestCase
 
         $this->assertNotNull( $this->c2u( self::HEANET, $user->id ) );
         $this->assertSame( self::HEANET, (int)$user->fresh()->custid );
+    }
+
+    /**
+     * Removing a link locks what deleting the user locks, in the same order: the user's row,
+     * then their links. Removing the default member writes the user's row; with the links
+     * locked first, a concurrent DELETE user/{u} - holding the user's row, waiting for the
+     * links - would deadlock with it. Two requests cannot be raced from inside one PHP process,
+     * so this reads the order off the statements.
+     */
+    public function testUnlinkingLocksTheUserBeforeTheLinksAsDeletingTheUserDoes(): void
+    {
+        Mail::fake();
+
+        $user = $this->getCustUser();
+
+        $this->link( self::HEANET, $user->id )->assertStatus( 201 );
+
+        $this->assertSame( [ 'user', 'customer_to_users' ], $this->lockedTables(
+            fn() => $this->api()->deleteJson( $this->url( self::IMAGINE, $user->id ) )->assertOk()
+        ), 'the order in which removing the default member locks the user and the links' );
+
+        $this->assertSame( [ 'user', 'customer_to_users' ], $this->lockedTables(
+            fn() => $this->api()->deleteJson( self::BASE . "/user/{$user->id}" )->assertOk()
+        ), 'the order in which deleting the user locks the user and the links' );
+    }
+
+    /**
+     * What a request finds once it holds the locks counts, not what it found on arrival. A user
+     * deleted meanwhile, or a link removed meanwhile, is a 404 - as the same request made
+     * afterwards would be - rather than a 409 calling the member the user's only one.
+     */
+    public function testUnlinkingWhatWentAwayMeanwhileIs404(): void
+    {
+        Mail::fake();
+
+        $user = $this->getCustUser();
+
+        $this->link( self::HEANET, $user->id )->assertStatus( 201 );
+
+        // DELETE user/{u} commits while this request waits for the user's row:
+        $this->meanwhile( function() use ( $user ) {
+            $links = CustomerToUser::where( 'user_id', $user->id )->pluck( 'id' );
+
+            DB::table( 'user_logins' )->whereIn( 'customer_to_user_id', $links )->delete();
+            DB::table( 'customer_to_users' )->whereIn( 'id', $links )->delete();
+            DB::table( 'log' )->where( 'user_id', $user->id )->delete();
+            DB::table( 'user' )->where( 'id', $user->id )->delete();
+        } );
+
+        $this->api()->deleteJson( $this->url( self::HEANET, $user->id ) )
+            ->assertNotFound()
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'deleted' ) );
+
+        // the same DELETE member/{cust}/user/{u} commits first:
+        $this->meanwhile( fn() => DB::table( 'customer_to_users' )
+            ->where( 'customer_id', self::HEANET )->where( 'user_id', $user->id )->delete() );
+
+        $this->api()->deleteJson( $this->url( self::HEANET, $user->id ) )
+            ->assertNotFound()
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'not linked' ) );
+
+        $this->assertNotNull( $this->c2u( self::HEANET, $user->id ), 'a refused request changed something' );
+        $this->assertNotNull( $this->c2u( self::IMAGINE, $user->id ) );
+    }
+
+    /**
+     * Whether the link removed is the default, and so whether the default moves, is read from
+     * the user's row under its lock. Here another request has just removed the default member
+     * and moved the default onto the very member this request removes; judged by the user as
+     * it was loaded, the default would be left on a member the user no longer belongs to.
+     */
+    public function testUnlinkingFollowsADefaultMovedMeanwhile(): void
+    {
+        Mail::fake();
+
+        $user = $this->getCustUser();
+
+        $this->link( self::HEANET, $user->id )->assertStatus( 201 );
+        $this->link( self::INTERNAL, $user->id )->assertStatus( 201 );
+
+        // DELETE member/IMAGINE/user/{u} commits while this request waits:
+        $this->meanwhile( function() use ( $user ) {
+            $link = $this->c2u( self::IMAGINE, $user->id );
+
+            DB::table( 'user_logins' )->where( 'customer_to_user_id', $link->id )->delete();
+            DB::table( 'customer_to_users' )->where( 'id', $link->id )->delete();
+            DB::table( 'user' )->where( 'id', $user->id )->update( [ 'custid' => self::HEANET ] );
+        } );
+
+        $this->api()->deleteJson( $this->url( self::HEANET, $user->id ) )->assertOk();
+
+        $this->assertSame( self::INTERNAL, (int)$user->fresh()->custid, 'the default member was left on a removed link' );
     }
 
     public function testTheKeyOwnerKeepsItsDefaultMember(): void

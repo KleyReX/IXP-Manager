@@ -2552,8 +2552,11 @@ paths:
         **A user's last link is not removed** (`409`). A user without a member cannot log in and
         has no privilege; the web UI never offers this and crashes when it is done anyway, after
         the link is gone. To remove the person - login, API keys and app passwords included -
-        `DELETE /user/{u}`. The count is taken under a
-        lock on the user's links, so two requests cannot each remove one of the last two.
+        `DELETE /user/{u}`. The count is taken under a lock on the user and then their links,
+        the order in which `DELETE /user/{u}` takes them, so two requests cannot each remove one
+        of the last two, and a concurrent delete of the user is waited for. What is found under
+        the locks decides: a user deleted or a link removed in the meantime is a `404`, and the
+        default moves if the member is the user's default by then.
       responses:
         '200':
           description: The link was removed.
@@ -2573,7 +2576,9 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          description: No such member or user, or the user is not linked to this member.
+          description: |
+            No such member or user, or the user is not linked to this member - also when another
+            request deleted the user or removed the link while this one waited for its locks.
           content:
             application/json:
               schema:
