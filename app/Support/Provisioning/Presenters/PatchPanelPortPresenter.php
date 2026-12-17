@@ -86,6 +86,9 @@ final class PatchPanelPortPresenter
     /**
      * The patch panel port in short.
      *
+     * A port without a panel - patch_panel_id is nullable - is named by its number alone (see
+     * nameable()), and its `patch_panel` and `patch_panel_name` are null.
+     *
      * @param  PatchPanelPort  $ppp
      *
      * @return array<string,mixed>
@@ -95,7 +98,7 @@ final class PatchPanelPortPresenter
         return [
             'id'                => (int)$ppp->id,
             'circuit_reference' => $ppp->circuitReference(),
-            'name'              => $ppp->patchPanel ? $ppp->name() : (string)$ppp->number,
+            'name'              => self::nameable( $ppp ) ? $ppp->name() : (string)$ppp->number,
             'number'            => (int)$ppp->number,
             'patch_panel'       => PatchPanelPresenter::intOrNull( $ppp->patch_panel_id ),
             'patch_panel_name'  => $ppp->patchPanel?->name,
@@ -143,6 +146,24 @@ final class PatchPanelPortPresenter
             'created_at'            => $ppp->created_at?->toIso8601String(),
             'updated_at'            => $ppp->updated_at?->toIso8601String(),
         ] );
+    }
+
+    /**
+     * Whether PatchPanelPort::name() can name the port.
+     *
+     * name() reads the port prefix of the port's panel, and names a duplex slave by calling
+     * itself on it - so it fails on a port, or a slave, without a panel. Nothing in the schema
+     * prevents one, and port/free names the patch panel port of every port it lists: one such
+     * row would turn the whole list into a 500.
+     *
+     * @param  PatchPanelPort  $ppp
+     *
+     * @return bool
+     */
+    private static function nameable( PatchPanelPort $ppp ): bool
+    {
+        return $ppp->patchPanel !== null
+            && $ppp->duplexSlavePorts->every( fn( PatchPanelPort $slave ): bool => self::nameable( $slave ) );
     }
 
     /**

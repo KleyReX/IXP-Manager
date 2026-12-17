@@ -250,6 +250,43 @@ class PortTest extends TestCase
     }
 
     /**
+     * patch_panel_id is nullable, and a patch panel port without a panel - written to the
+     * database directly, or left behind by an older version - is named by its number alone. One
+     * such row must not cost every caller of port/free a 500: PatchPanelPort::name() reads the
+     * panel's port prefix, of the port and of each of its duplex slaves.
+     */
+    public function testAPatchPanelPortWithoutAPanelIsNamedByItsNumber(): void
+    {
+        $alone  = $this->freePort( 1 );
+        $master = $this->freePort( 2 );
+
+        $loose = DB::table( 'patch_panel_port' )->insertGetId( [
+            'patch_panel_id' => null, 'number' => 1, 'state' => PatchPanelPort::STATE_PREWIRED, 'switch_port_id' => $alone->id,
+            'chargeable' => 2, 'internal_use' => 0, 'owned_by' => 0,
+        ] );
+
+        // a duplex pair whose slave has lost its panel
+        $ppp = $this->cable( [ [ $master, PatchPanelPort::STATE_PREWIRED ] ] )[ $master->id ];
+        DB::table( 'patch_panel_port' )->where( 'duplex_master_id', $ppp )->update( [ 'patch_panel_id' => null ] );
+
+        $ports = $this->freePorts();
+
+        $this->assertSame( [
+            'id'                => $loose,
+            'circuit_reference' => sprintf( 'PPP-%05d', $loose ),
+            'name'              => '1',
+            'number'            => 1,
+            'patch_panel'       => null,
+            'patch_panel_name'  => null,
+            'state'             => PatchPanelPort::STATE_PREWIRED,
+            'custid'            => null,
+        ], $ports[ $alone->id ][ 'patch_panel_port' ] );
+
+        $this->assertSame( '1', $ports[ $master->id ][ 'patch_panel_port' ][ 'name' ] );
+        $this->assertSame( 'PP-FREE', $ports[ $master->id ][ 'patch_panel_port' ][ 'patch_panel_name' ] );
+    }
+
+    /**
      * The patch panel ports are loaded per switch, not per port.
      */
     public function testFreePortsTakeAFixedNumberOfQueriesWhateverIsCabled(): void

@@ -12189,14 +12189,16 @@ components:
           type: string
           description: |
             The port's name as the LoA gives it - for a duplex pair both fibres, for example
-            `F1/F2 (Fibre, duplex port: 1)`.
+            `F1/F2 (Fibre, duplex port: 1)`. Only its `number`, as a string, for a port which
+            belongs to no patch panel, or whose duplex partner belongs to none.
         number:
           type: integer
         patch_panel:
           type: [ integer, 'null' ]
-          description: '`patch_panel.id`.'
+          description: '`patch_panel.id`. Null for a port which belongs to no patch panel.'
         patch_panel_name:
           type: [ string, 'null' ]
+          description: Null for a port which belongs to no patch panel.
         state:
           type: integer
           enum: [ 1, 2, 3, 4, 5, 6, 7, 8, 999 ]

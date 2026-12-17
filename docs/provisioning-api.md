@@ -2210,7 +2210,9 @@ is accepted there.
 - Each port names the patch panel port it is cabled to in `patch_panel_port` - or `null`: which
   cross-connect an order for the port would use, and whether it is prewired or still to be made.
   The first fields of a port of `GET /patch-panel-port` (see "Patch panels" below); `custid` is
-  always `null` here. The six fields before it are as they always were.
+  always `null` here. A patch panel port which belongs to no panel - the schema allows it, the
+  patch panel list leaves it out - is named by its `number`, with `patch_panel` and
+  `patch_panel_name` `null`. The six fields before it are as they always were.
 
 ```http
 GET /port/free?infrastructure=1&limit=50
