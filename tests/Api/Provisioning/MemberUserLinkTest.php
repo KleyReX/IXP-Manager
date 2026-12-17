@@ -25,6 +25,7 @@ namespace Tests\Api\Provisioning;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 
@@ -33,6 +34,7 @@ use IXP\Models\Customer;
 use IXP\Models\CustomerToUser;
 use IXP\Models\User;
 
+use Tests\Api\Provisioning\Concerns\BreaksTheMailServer;
 use Tests\TestCase;
 
 /**
@@ -51,6 +53,8 @@ use Tests\TestCase;
  */
 class MemberUserLinkTest extends TestCase
 {
+    use BreaksTheMailServer;
+
     private const string BASE = '/admin/api/v4/provisioning';
 
     private const int INTERNAL = 1;     // INEX
@@ -198,7 +202,8 @@ class MemberUserLinkTest extends TestCase
             ->assertJsonPath( 'user.link.custid', self::HEANET )
             ->assertJsonPath( 'user.link.created_by', [ 'type' => 'api', 'user_id' => $this->getSuperUser()->id ] )
             // the default member stays what it was:
-            ->assertJsonPath( 'user.custid', self::IMAGINE );
+            ->assertJsonPath( 'user.custid', self::IMAGINE )
+            ->assertJsonPath( 'welcome_email', 'sent' );
 
         $c2u = $this->c2u( self::HEANET, $user->id );
 
@@ -212,6 +217,52 @@ class MemberUserLinkTest extends TestCase
         $this->api()->getJson( self::BASE . "/user/{$user->id}" )
             ->assertOk()
             ->assertJsonCount( 2, 'user.links' );
+    }
+
+    /**
+     * A mail server which refuses the mail leaves the link made: the answer is the 201 for it,
+     * with the failure in `welcome_email` and in the log.
+     *
+     * Regression test: the mail was sent unguarded after the link was saved, and the answer was
+     * a 500 - whose retry was then refused with 409, the link existing.
+     */
+    public function testAMailServerFailureLeavesTheLinkMade(): void
+    {
+        $user = $this->getCustUser();
+
+        $this->breakTheMailServer();
+        Log::spy();
+
+        $this->link( self::HEANET, $user->id )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user.link.custid', self::HEANET )
+            ->assertJsonPath( 'welcome_email', 'failed' );
+
+        $this->assertNotNull( $this->c2u( self::HEANET, $user->id ) );
+
+        Log::shouldHaveReceived( 'error' )->once()->withArgs( fn( string $message, array $context = [] ) =>
+            str_contains( $message, "telling user {$user->username} (id {$user->id}) of the link to " )
+            && ( $context[ 'exception' ] ?? null ) instanceof \Throwable );
+    }
+
+    /**
+     * A legacy user without an email address - the column allows NULL - cannot be mailed: the
+     * mailer refuses a message without a recipient, which is no transport failure. Caught all
+     * the same, and the link stays.
+     *
+     * Regression test: that was a 500 after the link had been saved.
+     */
+    public function testAUserWithoutAnAddressIsLinkedAllTheSame(): void
+    {
+        $user = $this->getCustUser();
+
+        DB::table( 'user' )->where( 'id', $user->id )->update( [ 'email' => null ] );
+
+        $this->link( self::HEANET, $user->id )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'failed' );
+
+        $this->assertNotNull( $this->c2u( self::HEANET, $user->id ) );
     }
 
     public function testLinkingTwiceIsAConflict(): void

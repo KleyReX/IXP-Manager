@@ -33,8 +33,6 @@ use Illuminate\Support\Facades\RateLimiter;
 
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
-use IXP\Events\User\UserAddedToCustomer as UserAddedToCustomerEvent;
-
 use IXP\Http\Controllers\Api\V4\Controller;
 
 use IXP\Http\Requests\Api\V4\Provisioning\{
@@ -57,7 +55,8 @@ use IXP\Models\{
 use IXP\Support\Provisioning\Presenters\UserPresenter;
 use IXP\Support\Provisioning\{
     Superusers,
-    UsersByEmail
+    UsersByEmail,
+    WelcomeEmail
 };
 
 /**
@@ -502,7 +501,9 @@ class PortalUserController extends Controller
      *
      * Mirrors CustomerToUserController@store, including the UserAddedToCustomer event, which
      * tells the user by email that they can now act for this member. Fired only once the link
-     * exists, so a refused request mails nobody.
+     * exists, so a refused request mails nobody, and through WelcomeEmail: a mail which fails is
+     * logged and reported as `welcome_email: failed` in the 201, since the link exists all the
+     * same - a 500 would have the caller retry into a 409.
      *
      * The link records the key owner as its creator (`created_by: {type: api, user_id}`), as
      * MemberController::storeUser() does. The web records the linked user there instead
@@ -538,12 +539,15 @@ class PortalUserController extends Controller
             return $this->alreadyLinked();
         }
 
-        event( new UserAddedToCustomerEvent( $c2u ) );
-
         Log::notice( "Provisioning API: linked user {$u->username} (id {$u->id}) to {$cust->name} with privilege "
             . "{$c2u->privs} as " . Auth::user()->username );
 
-        return response()->json( [ 'user' => UserPresenter::forMember( $u, $c2u->refresh() ) ], 201 );
+        $welcome = WelcomeEmail::toLinkedUser( $c2u );
+
+        return response()->json( [
+            'user'          => UserPresenter::forMember( $u, $c2u->refresh() ),
+            'welcome_email' => $welcome,
+        ], 201 );
     }
 
     /**

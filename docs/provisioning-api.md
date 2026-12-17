@@ -981,6 +981,10 @@ member.
 The answer is `201` with the member's view of the user. The user is told by email that they can
 now act for the member — the web sends the same mail — and the link records the key owner as its
 creator (`created_by: {type: api, user_id}`). The user's default member stays what it was.
+`welcome_email` says what became of the mail, `sent` or `failed`, as when a user is created. A
+mail which fails - the mail server is down, a legacy user has no address - leaves the link in
+place. No endpoint sends this mail again: `POST /user/{u}/welcome-email` sends the welcome email,
+with a link to set a password, which is a different mail.
 
 Validated with the web request's rules, with one narrowing: `privs` must be 1 to 3. The web accepts
 0 (PUBLIC) here, which creates a link that grants nothing. `3` (superuser) is only accepted on an

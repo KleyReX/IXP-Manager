@@ -2500,7 +2500,10 @@ paths:
         default member stays what it was.
 
         **Mails the user**: the `UserAddedToCustomer` event tells them they can now act for this
-        member, as the web does. Fired only once the link exists.
+        member, as the web does. Fired only once the link exists; `welcome_email` in the answer
+        says what became of the mail. A mail which fails - the mail server is down, the user has
+        no address - is logged and leaves the link in place. No endpoint sends this mail again:
+        `POST /user/{u}/welcome-email` sends the welcome email with a password link instead.
       requestBody:
         required: true
         content:
@@ -2511,15 +2514,19 @@ paths:
               privs: 1
       responses:
         '201':
-          description: The link was created and the user notified.
+          description: |
+            The link was created. `welcome_email` says what became of the mail to the user - a
+            mail which failed does not undo the link.
           content:
             application/json:
               schema:
                 type: object
-                required: [ user ]
+                required: [ user, welcome_email ]
                 properties:
                   user:
                     $ref: '#/components/schemas/MemberUser'
+                  welcome_email:
+                    $ref: '#/components/schemas/WelcomeEmailStatus'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -7873,12 +7880,14 @@ components:
       enum: [ sent, failed, skipped, skipped_disabled ]
       description: |
         What became of the welcome email to a user created by `POST /member/{cust}/user` or
-        `POST /onboarding`. It is sent once the user has been committed.
+        `POST /onboarding` - or, at `POST /member/{cust}/user/{u}`, of the mail telling a user
+        that they can now act for another member. It is sent once the user or the link has been
+        committed.
 
         - `sent`: handed to the mailer without an error. Not a confirmation of delivery - with
           `MAIL_MAILER=log` or `array` nobody receives it, and it is `sent`.
-        - `failed`: sending it failed, and the failure is in the IXP Manager log. The user exists
-          all the same.
+        - `failed`: sending it failed, and the failure is in the IXP Manager log. The user or the
+          link exists all the same.
         - `skipped`: `send_welcome_email` was `false`.
         - `skipped_disabled`: the user was created disabled (`enabled: false`), and is never
           sent the mail, whatever `send_welcome_email` says: its link would lead to an account

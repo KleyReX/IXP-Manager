@@ -22,13 +22,19 @@ namespace IXP\Support\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use IXP\Events\User\UserCreated as UserCreatedEvent;
+use IXP\Events\User\{
+    UserAddedToCustomer as UserAddedToCustomerEvent,
+    UserCreated as UserCreatedEvent
+};
 
-use IXP\Models\User;
+use IXP\Models\{
+    CustomerToUser,
+    User
+};
 
 /**
- * The welcome email to a user this API created, and what became of it - the `welcome_email` of
- * the answer.
+ * The welcome email to a user this API created, or the mail to a user it linked to another
+ * member, and what became of it - the `welcome_email` of the answer.
  *
  * The mail is sent as the web sends it, by firing UserCreated, whose listener mails the user
  * synchronously. It is fired through SideEffect, so that a mail which fails once the user has
@@ -105,5 +111,20 @@ final class WelcomeEmail
 
         return SideEffect::event( "sending the welcome email to user {$user->username} (id {$user->id})",
             new UserCreatedEvent( $user ) ) ? self::SENT : self::FAILED;
+    }
+
+    /**
+     * Tell a user who has just been linked to a member that they can now act for it, as the web
+     * does by firing UserAddedToCustomer ("Updated Access Details" - no password link). Call it
+     * once the link has been committed.
+     *
+     * @param  CustomerToUser  $c2u
+     *
+     * @return string  one of the constants of this class
+     */
+    public static function toLinkedUser( CustomerToUser $c2u ): string
+    {
+        return SideEffect::event( "telling user {$c2u->user->username} (id {$c2u->user_id}) of the link to "
+            . "{$c2u->customer->name} (id {$c2u->customer_id})", new UserAddedToCustomerEvent( $c2u ) ) ? self::SENT : self::FAILED;
     }
 }
