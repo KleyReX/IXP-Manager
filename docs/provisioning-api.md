@@ -140,15 +140,15 @@ Four operational points:
   response carries `changed`: the fields which actually changed, empty when the PATCH matched
   what was stored.
 - **Ids in a path are digits.** `member/2abc` matches no route and is a `404`; it is never looked
-  up. (Route model binding used to hand such a value to MySQL, which casts `2abc` to `2`: a
-  PATCH of `member/2abc` changed member 2.)
+  up. (Route model binding would otherwise hand such a value to MySQL, which casts `2abc` to `2`:
+  a PATCH of `member/2abc` would change member 2.)
 - **Ids come from the path, never from the body.** A `cust` or `id` key in a request body is
   ignored. Where the inherited web rules read the record being changed through such a name -
-  members, billing details, new users, the sections of an onboarding order - it is removed
-  before validation, because a body value would take the route's place: that ended in a `500`,
-  or exempted somebody else's username from the uniqueness check. The user and member link
-  endpoints remove every key named like one of their route parameters (`u`, `cust`) for the
-  same reason. Any other field a request does not take is ignored as well.
+  members, billing details, new users, the sections of an onboarding order - it is removed before
+  validation, because a body value would take the route's place: that ends in a `500`, or exempts
+  somebody else's username from the uniqueness check. The user and member link endpoints remove
+  every key named like one of their route parameters (`u`, `cust`) for the same reason. Any other
+  field a request does not take is ignored as well.
 - Responses are JSON, with one exception worth knowing: `401` and `403` raised by the
   upstream authentication middleware are plain text (`Unauthorized.`, `API key expired`,
   `Insufficient permissions`), not JSON. Only the guards added here answer with `{message}`.
@@ -338,9 +338,8 @@ it — a value the web rule `date` passes, such as `24.11.2026`, ends up so (see
 Manager counts a leave date like that as set and passed: `has_left` is true and `is_current` false
 although `dateleave` is `null`.
 
-The response to `POST /member` is the member as stored. Earlier versions of this API echoed the
-request, so a field left to its database default came back wrong — `peeringdb_oauth` as `false`
-while the database held `1`.
+The response to `POST /member` is the member as stored, read back after the insert, so a field
+left to its database default is reported with that default — `peeringdb_oauth` as `true`.
 
 ### Listing members
 
@@ -1146,8 +1145,7 @@ decides whether a user may be created for an address which has an account alread
 section.
 
 The answer is `201` with the member's view of the user, as `GET /member/{cust}/user/{u}` returns
-it — a superset of the fields this endpoint has always returned — and `welcome_email`, what became
-of the welcome email:
+it, and `welcome_email`, what became of the welcome email:
 
 ```json
 { "user": { "id": 314, "username": "examplenet-noc", "...": "..." }, "welcome_email": "sent" }
@@ -1171,9 +1169,9 @@ it - `PATCH /user/{u}` with `{"enabled": true}` - and send the welcome email wit
 Like any field this endpoint does not know, a misspelt `send_welcome_email` is ignored, and the
 mail goes out; `welcome_email` in the answer shows it.
 
-The mail is sent once the user has been committed, so a mail which fails can no longer turn the
-answer into a `500` whose retry finds the username taken. A username which another request took
-while this one was being processed is a `409`, and nothing is created (see *Concurrency*).
+The mail is sent once the user has been committed, so a mail which fails cannot turn the answer
+into a `500` whose retry finds the username taken. A username which another request took while
+this one was being processed is a `409`, and nothing is created (see *Concurrency*).
 
 ### Finding a user before creating one
 
@@ -1605,8 +1603,7 @@ so a route server client of a member without an IRRDB source is warned about.
 
 ### Reading connections
 
-`GET /member/{cust}/connection` lists the member's connections in the shape `POST` returns. That
-shape is kept byte for byte - callers parse it.
+`GET /member/{cust}/connection` lists the member's connections in the shape `POST` returns.
 
 `GET /connection/{vi}` returns a connection with everything `PATCH /connection/{vi}` can change:
 
@@ -2219,11 +2216,6 @@ What an ordering system needs to place an order and to keep its own records in s
 IXP Manager's. Everything here reads, except the IRRDB source find-or-create, adding
 addresses to a pool and the SNMP poll of a switch's ports.
 
-`switch`, `infrastructure` and `vlan/{vlan}/address` had callers before they were extended.
-**Every such change is additive:** the existing fields keep their names and formats, a request
-without the new parameters gets exactly what it got before, and new fields only appear next to
-the old ones.
-
 One representation per kind of object, used wherever that object appears: a VLAN looks the
 same in `GET /vlan`, nested in `GET /infrastructure` and in the header of
 `GET /vlan/{vlan}/address`.
@@ -2282,7 +2274,7 @@ is accepted there.
   always `null` here. A patch panel port which belongs to no panel - the schema allows it, the
   patch panel list leaves it out - is named by its `number`, with `patch_panel` and
   `patch_panel_name` `null`; so is one whose duplex partner belongs to no panel, with its own
-  panel in `patch_panel`. The six fields before it are as they always were.
+  panel in `patch_panel`.
 
 ```http
 GET /port/free?infrastructure=1&limit=50
@@ -2422,8 +2414,8 @@ none; a poll which stopped with `503` after it had begun to write raises those o
 ### VLANs
 
 `GET /vlan` lists the VLANs with the flags an order depends on. A connection names its VLAN by
-id, and before this endpoint nothing in the API told a public peering LAN from a private or a
-quarantine VLAN - a caller could attach a member to the wrong one without noticing.
+id, and only these flags tell a public peering LAN from a private or a quarantine VLAN - without
+them a caller could attach a member to the wrong one without noticing.
 
 ```json
 {
@@ -2776,14 +2768,14 @@ which times out and retries with the same reference gets the original result bac
 ```
 
 with status `200` rather than `201`. `user` and `connection` are present when the first call
-created them (or linked the user) and they still exist — a caller which timed out never saw the first response, and
-the replay is the quickest way to learn those ids (`GET /member/{cust}/user` and
-`GET /member/{cust}/connection` list them too). References recorded by earlier versions carry
-the member only. Without a reference, a retry creates no second member: it is refused — with `422`
-for the shortname the first call took, or with `409` while that call is still being processed —
-and does not learn what the first call created. `GET /member?shortname=` finds the member. The
-`409` cannot tell that call from another order which took the shortname, and says to look for the
-member first: a different shortname would create a second member for the same order.
+created them (or linked the user) and they still exist — a caller which timed out never saw the
+first response, and the replay is the quickest way to learn those ids (`GET /member/{cust}/user`
+and `GET /member/{cust}/connection` list them too). Without a reference, a retry creates no
+second member: it is refused — with `422` for the shortname the first call took, or with `409`
+while that call is still being processed — and does not learn what the first call created.
+`GET /member?shortname=` finds the member. The `409` cannot tell that call from another order
+which took the shortname, and says to look for the member first: a different shortname would
+create a second member for the same order.
 
 A reference answers only a repeat: the same order, sent with a key of the same user. The body
 without `reference` is compared with the first call's; the order of keys, a number sent as a
@@ -2794,8 +2786,7 @@ repeat another order. A section of the order is the exception: a `member`, `user
 which the body leaves out is read from the query string, and is then compared as part of the
 order. A known reference with a different order, or from another user's key, is refused with
 `409` and `"reason": "reference_conflict"`, and nothing is created — an ordering system which
-reuses an order number is not told that another order's member is its own. References recorded
-before this comparison are compared by user only.
+reuses an order number is not told that another order's member is its own.
 
 The `201` answer carries `warnings`, as `POST /member/{cust}/connection` does - a member created
 without an IRRDB source whose connection is a route server client with IRRDB filtering is the
@@ -3021,13 +3012,13 @@ For an associate member (`type` 2) the web rules cover the common fields only �
 `shortname`, `corpwww`, `datejoin`, `status` and `abbreviatedName` — and the API adds its delta.
 `autsys`, `maxprefixes`, `maxprefixesv6`, `peeringemail`, `peeringmacro`, `peeringmacrov6`,
 `peeringpolicy`, `irrdb`, `nocphone`, `noc24hphone`, `nocemail`, `nochours` and `nocwww` are not
-validated for one, and since the API writes validated fields only, they were dropped without a
-word. They are refused instead: sent with a value which would not be stored, each is `422` —
-in `POST /member`, `PATCH /member/{cust}` and the `member` section of `POST /onboarding`. On
-creation `null` or an empty string is no value and is accepted. A PATCH may send the stored
-value back unchanged — `null` or an empty string where nothing is stored. `null` or an empty
-string against a stored value is a change, which would not be stored either, and is `422`.
-The web form, which writes `$r->all()`, stores them for an associate member unvalidated.
+validated for one, and since the API writes validated fields only, they would be dropped without
+a word. They are refused instead: sent with a value which would not be stored, each is `422` — in
+`POST /member`, `PATCH /member/{cust}` and the `member` section of `POST /onboarding`. On
+creation `null` or an empty string is no value and is accepted. A PATCH may send the stored value
+back unchanged — `null` or an empty string where nothing is stored. `null` or an empty string
+against a stored value is a change, which would not be stored either, and is `422`. The web form,
+which writes `$r->all()`, stores them for an associate member unvalidated.
 
 `UpdateBillingRegistration` extends the web's `Customer\BillingInformation`; its delta is
 `purchaseOrderRequired` (boolean), which the web form posts but no web rule validates — the
@@ -3097,10 +3088,6 @@ interface form - an MTU from 1 to 64000 - which `PATCH /connection/{vi}` validat
 record against; a connection created with an MTU outside them could not be changed by any later
 `PATCH`. `ignore_member_state` is in the delta too; it is not a column, but the caller's
 permission to connect a member which is an associate, has left or is suspended.
-
-(`rate_limit` and `autoneg` were in that delta until this branch was rebased from v7.3.1 onto
-`main`, where upstream had added them to the wizard request itself. RulesParityTest failed on
-exactly that, which is what it is for.)
 
 `PATCH /connection/{vi}` uses `UpdateConnection`, which extends the request of the web edit form
 of a virtual interface (`StoreVirtualInterface`). Its delta is `trunk`, `lag_framing` and

@@ -118,14 +118,14 @@ info:
       by the controllers themselves (an address outside the pool, an unusable switch port) are
       also `422` but carry `message` only.
     - **Ids in a path are digits only.** Every route parameter is constrained to `[0-9]+`, so
-      `member/2abc` matches no route and is a `404` without a lookup. Route model binding used
-      to hand such a value to MySQL, which casts `2abc` to `2`.
+      `member/2abc` matches no route and is a `404` without a lookup. Route model binding would
+      otherwise hand such a value to MySQL, which casts `2abc` to `2`.
     - **Ids come from the path, never from the body.** A `cust` or `id` key in a request body is
       ignored: where the inherited web rules read the record being changed through such a name
       (members, billing details, new users, the sections of an onboarding order) it is removed
       before validation, and the user and member link endpoints remove every key named like one
       of their route parameters (`u`, `cust`). A body value would otherwise take the route's
-      place - which ended in a `500`, or exempted another user's username from the uniqueness
+      place - which ends in a `500`, or exempts another user's username from the uniqueness
       check.
     - Booleans in a query string are `1` or `0`: Laravel's `boolean` rule refuses the words
       `true` and `false` there. `current` on `GET /member` takes both forms.
@@ -497,7 +497,7 @@ paths:
         `isResold` is not a column. It selects whether the `reseller` value is written or
         `null` is written instead. A `cust` or `id` key in the body is removed before
         validation: the inherited rules read the member being edited as `$this->cust`, which
-        such a key would otherwise replace - it used to end the request in a `500`.
+        such a key would otherwise replace, ending the request in a `500`.
 
         The response is the member as stored, read back after the insert, so a field left to
         its database default is reported with that default - `peeringdb_oauth` as `true`.
@@ -3013,8 +3013,7 @@ paths:
         `username` and `email` are lowercased before being stored.
 
         The response is the member's view of the new user - `MemberUser`, as
-        `GET /member/{cust}/user/{u}` returns it. It is a superset of the fields this endpoint
-        has always returned (`id`, `name`, `username`, `email`, `custid`, `privs`, `enabled`).
+        `GET /member/{cust}/user/{u}` returns it.
 
         IXP Manager does not require a unique email address and by default this endpoint does
         not look for an existing account. The recommended way: ask `GET /user?email=` first,
@@ -3930,8 +3929,7 @@ paths:
         The connection with everything `PATCH /connection/{vi}` can change. A superset of the
         representation `POST` and `GET /member/{cust}/connection` return - every field of that
         is here with the same value - plus `description`, `mtu` and `fastlacp`, and the physical
-        interfaces in the fuller shape of `GET /physical-interface/{pi}`. The member-scoped
-        endpoints keep their shape byte for byte.
+        interfaces in the fuller shape of `GET /physical-interface/{pi}`.
       responses:
         '200':
           description: The connection.
@@ -5734,11 +5732,10 @@ paths:
       operationId: listSwitches
       summary: List the switches - the active ones unless asked otherwise
       description: |
-        Without parameters: every switch with `active = true`, ordered by name - exactly what
-        this endpoint has always returned - so that a caller can resolve a switch name to the
-        id `switch` expects when creating a connection rather than guessing. A port on an
-        inactive switch would produce a connection which appears in neither the switch
-        configuration nor the grapher, so that is the default.
+        Without parameters: every switch with `active = true`, ordered by name - so that a caller
+        can resolve a switch name to the id `switch` expects when creating a connection rather
+        than guessing. A port on an inactive switch would produce a connection which appears in
+        neither the switch configuration nor the grapher, so that is the default.
 
         `active=0` lists the switches out of service, and `active=all` every switch. Without it
         a switch somebody has just deactivated simply vanishes from the listing, which looks
@@ -6017,10 +6014,10 @@ paths:
         caller needs the VLAN `id` (not the 802.1Q tag `number`) for the `vlanid` field of a
         connection; in the examples the peering VLAN carries tag 900 and has id 1.
 
-        `country`, `ixf_ix_id`, `peeringdb_ix_id` and `exclude_from_ixf_export` were added
-        later, next to the original fields: the identifiers under which the exchange is known
-        to PeeringDB and the IX-F database. The nested VLANs carry the same representation as
-        `GET /vlan`, including the `private` and `export_to_ixf` flags.
+        `country`, `ixf_ix_id`, `peeringdb_ix_id` and `exclude_from_ixf_export` describe the
+        exchange to PeeringDB and the IX-F database, the two ids being the identifiers under
+        which it is known there. The nested VLANs carry the same representation as `GET /vlan`,
+        including the `private` and `export_to_ixf` flags.
 
         Built by `InfrastructurePresenter`.
       responses:
@@ -6088,7 +6085,7 @@ paths:
         Each port names the patch panel port it is cabled to in `patch_panel_port`, in short -
         `null` where there is none: which cross-connect an order for the port would use, and
         whether it is prewired or still to be made. `GET /patch-panel-port?switchport=` has the
-        rest. The six fields before it are as they always were.
+        rest.
 
         Core, management, monitor, other, fanout and reseller ports are deliberately excluded:
         handing one of those to an ordering system would let it reassign the fabric. So are
@@ -6208,7 +6205,7 @@ paths:
       description: |
         A connection names its VLAN by id. Only `private` and `export_to_ixf` tell the public
         peering LAN from a private or a quarantine VLAN, so a caller should check them before
-        it orders; before this endpoint the API gave it nothing to check.
+        it orders.
 
         Ordered by 802.1Q tag, as the web list is, then by id. The filters combine. `private`
         uses the model scopes the web UI uses (`privateOnly()` / `publicOnly()`); `export_to_ixf`
@@ -7384,7 +7381,6 @@ paths:
           `connection` when the first call created them and they still exist. A caller which
           timed out never saw the first response; the replay is the quickest way to learn those
           ids (`GET /member/{cust}/user` and `GET /member/{cust}/connection` list them too).
-          References recorded by earlier versions of this API carry the member only.
         - A repeat has to be one: the same order, sent with a key of the same user. The body
           without `reference` is compared with the first call's; the order of keys, a number
           sent as a string, a boolean sent as `1` or `0`, a key sent as `null` or left out and
@@ -7395,8 +7391,7 @@ paths:
           compared as part of the order. A known reference with a different order or from
           another user's key is **`409`** with `reason: reference_conflict` and creates
           nothing — an ordering system which reuses an order number is not told that another
-          order's member is its own. References recorded before this comparison are compared by
-          user only.
+          order's member is its own.
 
         The check runs twice. `ShortCircuitKnownReference` middleware answers before validation
         even runs, because by the time a caller retries, the `shortname` it asks for exists and
@@ -9687,8 +9682,7 @@ components:
           type: integer
           enum: [ 0, 1, 2, 3 ]
           description: |
-            The privilege on this member - the same as `link.privs`, at the top level because
-            that is where `POST /member/{cust}/user` has always put it.
+            The privilege on this member - the same as `link.privs`, repeated at the top level.
         link:
           $ref: '#/components/schemas/MemberLink'
 
@@ -10201,10 +10195,10 @@ components:
       description: |
         A member's connection — the virtual interface and everything hanging off it, as
         `POST /member/{cust}/connection` and `GET /member/{cust}/connection` return it, built by
-        `ConnectionPresenter::summary()`. The shape is kept byte for byte, since callers parse
-        it; `ConnectionDetail` is the fuller one of the connection endpoints.
+        `ConnectionPresenter::summary()`. `ConnectionDetail` is the fuller one of the connection
+        endpoints.
 
-        The VLAN interfaces carry only the fields this shape has always had. The others -
+        The VLAN interfaces carry only the fields of `ConnectionVlanInterface`. The others -
         `mcastenabled`, `rsmorespecifics`, `busyhost`, `canping`, `monitorrcbgp` and whether a
         BGP MD5 secret is set (`*_set`; the secret itself is never returned) - are reported by
         `GET /vlan-interface/{vli}`.
@@ -10843,8 +10837,8 @@ components:
         maxbgpprefix:
           type: object
           description: |
-            The two prefix limits in the shape `ConnectionVlanInterface` has always used - the
-            same numbers as `ipv4maxbgpprefix` / `ipv6maxbgpprefix`.
+            The two prefix limits in the shape `ConnectionVlanInterface` uses - the same
+            numbers as `ipv4maxbgpprefix` / `ipv6maxbgpprefix`.
           required: [ ipv4, ipv6 ]
           properties:
             ipv4:
@@ -11375,9 +11369,7 @@ components:
       type: object
       title: Switch
       description: |
-        A switch. Built by `SwitchPresenter`. The first four fields are the original ones;
-        `active`, `rack`, `facility` and `vendor` were added next to them. `snmppasswd` is never
-        included.
+        A switch. Built by `SwitchPresenter`. `snmppasswd` is never included.
       required: [ id, name, infrastructure, hostname, active, rack, facility, vendor ]
       properties:
         id:
@@ -11572,8 +11564,6 @@ components:
       title: Infrastructure
       description: |
         An infrastructure and the VLANs attached to it. Built by `InfrastructurePresenter`.
-        `country`, `ixf_ix_id`, `peeringdb_ix_id` and `exclude_from_ixf_export` were added next
-        to the original fields.
       required: [ id, name, shortname, isPrimary, vlans, country, ixf_ix_id, peeringdb_ix_id, exclude_from_ixf_export ]
       properties:
         id:
@@ -11608,7 +11598,6 @@ components:
         A switch port which is free to be assigned to a member: no physical interface attached,
         the port and its switch active, of an orderable type (*unset* or *peering*), and not
         cabled to a patch panel port allocated to a member or not available for use.
-        `patch_panel_port` was added after the other fields, which are unchanged.
       required: [ switchport, name, type, switch, switch_name, infrastructure, patch_panel_port ]
       properties:
         switchport:
@@ -11654,8 +11643,7 @@ components:
       description: |
         A VLAN, as every endpoint reports it - `GET /vlan`, the VLANs nested in
         `GET /infrastructure`, the header of `GET /vlan/{vlan}/address`. Built by
-        `VlanPresenter`. `id`, `name` and `number` are the original fields; the flags were added
-        next to them.
+        `VlanPresenter`.
       required: [ id, name, number, infrastructure, private, config_name, export_to_ixf, peering_matrix, peering_manager ]
       properties:
         id:
@@ -12559,8 +12547,7 @@ components:
         The `200` response — this reference was seen before and nothing was created.
 
         `user` and `connection` are **absent**, never null, when there is nothing to report:
-        the original call did not create or link one, it has since been deleted, or the
-        reference was recorded by an earlier version of this API, which kept the member only.
+        the original call did not create or link one, or it has since been deleted.
 
         There is no `welcome_email`: a replay sends no mail, and what became of the original
         call's is not kept. Nor are there `warnings`: what the original call warned about is not
