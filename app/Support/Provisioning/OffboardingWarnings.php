@@ -116,8 +116,8 @@ final class OffboardingWarnings
                 $cabling = ", cabled to switch port {$sp->name} on " . ( $sp->switcher?->name ?? 'an unknown switch' );
 
                 if( in_array( (int)$sp->id, $releasedPorts, true ) ) {
-                    $cabling .= ' - a port this offboarding releases, so it can be given to another member while the '
-                        . 'cross-connect is still in place';
+                    $cabling .= ' - a port this offboarding releases; this API gives it to no other member until the '
+                        . 'cross-connect is ceased, the web interface does not check';
                 }
             }
 

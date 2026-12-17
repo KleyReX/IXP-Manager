@@ -3893,7 +3893,9 @@ paths:
 
         - the switch port does not exist, belongs to another switch than `switch`, or is not one
           `GET /port/free` offers (a physical interface, the port or its switch inactive, a type
-          which is not orderable) - `422`, as for `POST /member/{cust}/connection`;
+          which is not orderable, a cross-connect in the way) - `422`, as for
+          `POST /member/{cust}/connection`. A port cabled to a patch panel port allocated to the
+          connection's member is accepted;
         - the port's switch belongs to another infrastructure than the connection's VLANs -
           `422`; `409` when a concurrent request gave the connection, which had no VLAN interface
           until then, a VLAN of another infrastructure while this one waited for the
@@ -4235,12 +4237,12 @@ paths:
 
         On the web a move is a side effect of the edit form, which checks nothing about the
         target: a taken port ends in a `500` on the unique index. Here the target passes the
-        gate of `POST /member/{cust}/connection` (`422`) - a port on another infrastructure than
-        the connection's VLANs included - a LAG member stays on the switch of the LAG's other
-        members (`422`), and the connection's channel group is validated again on the new
-        switch, which may already use it (`409`, rolled back). The infrastructure and the LAG's
-        switch are checked again under the connection's lock (`409`). Asking for the port the
-        interface is already on moves nothing.
+        gate of `POST /member/{cust}/connection` for the connection's member (`422`) - a port on
+        another infrastructure than the connection's VLANs included - a LAG member stays on the
+        switch of the LAG's other members (`422`), and the connection's channel group is
+        validated again on the new switch, which may already use it (`409`, rolled back). The
+        infrastructure and the LAG's switch are checked again under the connection's lock
+        (`409`). Asking for the port the interface is already on moves nothing.
 
         The new port becomes a peering port, or a reseller port if the old one was. The old port
         keeps its type, as on the web, and is free for the next order. Interfaces on fanout ports
@@ -9271,8 +9273,8 @@ components:
         switchportid:
           type: integer
           description: |
-            `switchport.id`: one `GET /port/free` offers, on the switch of the connection's
-            other ports.
+            `switchport.id`: one `GET /port/free` offers, or one cabled to a patch panel port
+            allocated to the connection's member; on the switch of the connection's other ports.
         status:
           type: integer
           enum: [ 1, 2, 3, 4, 5 ]
@@ -9336,7 +9338,8 @@ components:
             switchportid:
               type: integer
               description: |
-                `switchport.id`: one `GET /port/free` offers. A LAG member's new port must be on
+                `switchport.id`: one `GET /port/free` offers, or one cabled to a patch panel
+                port allocated to the connection's member. A LAG member's new port must be on
                 the switch of the LAG's other members.
 
     PhysicalInterfaceUpdateResult:

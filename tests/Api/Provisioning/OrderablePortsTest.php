@@ -389,6 +389,38 @@ class OrderablePortsTest extends TestCase
     }
 
     /**
+     * Adding a port to a connection and moving one apply the gate for the connection's member:
+     * its own cross-connect is accepted, another member's is not.
+     */
+    public function testAPortOfTheConnectionsMembersCrossConnectCanBeAddedAndMovedTo(): void
+    {
+        $own   = $this->freePort( 1 );
+        $other = $this->freePort( 1, 1 );
+        $moved = $this->freePort( 1, 2 );
+
+        // connection 1 is HEAnet's (OTHER), the plain connection PCH DNS's (member 3):
+        $this->cable( $own, PatchPanelPort::STATE_AWAITING_XCONNECT, self::OTHER );
+        $this->cable( $other, PatchPanelPort::STATE_AWAITING_XCONNECT, self::ORDERING );
+        $this->cable( $moved, PatchPanelPort::STATE_CONNECTED, 3 );
+
+        $this->provisioning( 'POST', 'connection/1/physical-interface', [ 'switch' => 1, 'switchportid' => $other->id, 'speed' => 1000 ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'which is allocated to another member' ) );
+
+        $this->provisioning( 'POST', 'connection/1/physical-interface', [ 'switch' => 1, 'switchportid' => $own->id, 'speed' => 1000 ] )
+            ->assertStatus( 201 );
+
+        $this->provisioning( 'POST', 'physical-interface/' . self::PLAIN_PI . '/move', [ 'switch' => 1, 'switchportid' => $other->id ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'which is allocated to another member' ) );
+
+        $this->provisioning( 'POST', 'physical-interface/' . self::PLAIN_PI . '/move', [ 'switch' => 1, 'switchportid' => $moved->id ] )
+            ->assertOk();
+
+        $this->assertNull( PhysicalInterface::where( 'switchportid', $other->id )->first() );
+    }
+
+    /**
      * A prewired port - cabled to a patch panel port allocated to nobody - is what prewiring is
      * for: it is offered and accepted. One which is out of use is neither.
      */

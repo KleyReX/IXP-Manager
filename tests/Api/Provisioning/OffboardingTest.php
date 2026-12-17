@@ -785,7 +785,8 @@ class OffboardingTest extends TestCase
 
     /**
      * A cross-connect still allocated to the member is reported - with the switch port it is
-     * patched to, which the offboarding has just released - and left exactly as it was.
+     * patched to, which the offboarding has just released - and left exactly as it was. The
+     * released port is neither offered nor accepted for another member while it stays so.
      */
     public function testAnAllocatedPatchPanelPortIsReportedAndLeftAlone(): void
     {
@@ -814,6 +815,17 @@ class OffboardingTest extends TestCase
 
         $this->assertEquals( $before, $this->row( 'patch_panel_port', $ppp ), 'the patch panel port was changed' );
         $this->assertNull( $port->fresh()->physicalInterface, 'the switch port was not released' );
+
+        // released, but not for another member while the cross-connect is allocated:
+        $this->assertCount( 1, self::warningsWith( $response, 'this API gives it to no other member' ) );
+        $this->assertNotContains( $port->id, array_column(
+            $this->provisioning( 'GET', 'port/free?limit=1000' )->assertOk()->json( 'ports' ), 'switchport' ) );
+        $this->provisioning( 'POST', 'member/' . self::IMAGINE . '/connection', [
+            'vlanid' => 1, 'switch' => $port->switchid, 'switchportid' => $port->id, 'speed' => 10000,
+            'ipv4enabled' => true, 'ipv4address' => 'auto', 'ipv4hostname' => 'offboarding-test.example.com',
+        ] )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, sprintf( 'PPP-%05d, which is allocated to another member', $ppp ) ) );
     }
 
     /**

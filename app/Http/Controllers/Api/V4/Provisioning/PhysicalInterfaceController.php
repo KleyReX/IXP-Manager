@@ -70,9 +70,9 @@ use IXP\Support\Provisioning\Presenters\PhysicalInterfacePresenter;
  *   - setBundleDetails() is never run before the change it accounts for. The web runs it
  *     before a new interface exists. See LagBookkeeping.
  *
- * The switch port checks the web lacks entirely - free, on an active switch, a member port -
- * are ConnectionController::switchPortRejection(), the gate POST member/{cust}/connection and
- * onboarding use.
+ * The switch port checks the web lacks entirely - free, on an active switch, a member port, no
+ * other member's cross-connect cabled to it - are ConnectionController::switchPortRejection(),
+ * the gate POST member/{cust}/connection and onboarding use, given the connection's member.
  *
  * Every write answers `warnings` as well: what setBundleDetails() reported about the LAG, and
  * what a removal did to a reseller fanout link (CollectsAlerts, TearsDownConnections).
@@ -138,7 +138,7 @@ class PhysicalInterfaceController extends Common
             ], 409 );
         }
 
-        if( $error = ConnectionController::switchPortRejection( $r->input( 'switch' ), $r->input( 'switchportid' ) ) ) {
+        if( $error = ConnectionController::switchPortRejection( $r->input( 'switch' ), $r->input( 'switchportid' ), $vi->custid ) ) {
             return response()->json( [ 'message' => $error ], 422 );
         }
 
@@ -294,7 +294,7 @@ class PhysicalInterfaceController extends Common
         $vi      = $pi->virtualInterface;
 
         if( $moving ) {
-            $error = ConnectionController::switchPortRejection( $r->input( 'switch' ), $target );
+            $error = ConnectionController::switchPortRejection( $r->input( 'switch' ), $target, $vi?->custid );
         } else {
             $error = (int)$r->input( 'switch' ) !== (int)$pi->switchPort?->switchid
                 ? "Switch port {$pi->switchPort?->name} does not belong to the switch given." : null;

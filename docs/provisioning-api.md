@@ -779,7 +779,7 @@ it and changes nothing:
 | warning | why it matters |
 | --- | --- |
 | A **reseller fanout port** linked to one of the member's ports | Handled as `DELETE /connection/{vi}` handles it - by IXP Manager's own `deletePi()`, as the web does: the link goes, the fanout interface stays on the reseller's connection, and its switch port becomes a peering port. When a reseller is offboarded, its fanout ports are unlinked from the resold members' interfaces, which stay. Those rows of the other member are written under a lock (see *Concurrency*). |
-| A **patch panel port** still allocated to the member - one warning per port, with its circuit reference (`PPP-00012`), state and switch port | An offboarding does not cease cross-connects. If the switch port it is patched to was one of the member's, that port is now free and can be sold again while the cross-connect is still in place. IXP Manager refuses to delete the member until the port is ceased. |
+| A **patch panel port** still allocated to the member - one warning per port, with its circuit reference (`PPP-00012`), state and switch port | An offboarding does not cease cross-connects. If the switch port it is patched to was one of the member's, that port is released, but this API neither offers nor accepts it for another member until the cross-connect is ceased (see *Switches, infrastructures and free ports*); the web UI does not check. IXP Manager refuses to delete the member until the port is ceased. |
 | **Colocated equipment** recorded for the member; **console server connections** assigned to it | Things in the exchange's racks. Nothing removes the records. |
 | The member's own **route server filters**, staged and production | Without a route server session they have no effect. IXP Manager removes them only when the member is deleted. |
 | **Route server filters of other members naming this one as their peer** | They stay, without effect - and while they exist IXP Manager cannot delete this member: the foreign key has no cascade. |
@@ -819,10 +819,10 @@ it and changes nothing:
   web interface. `"auto"` takes the numerically lowest free address of the VLAN, so the next order
   there may well get an address just released - while other members may still have BGP sessions
   configured to it, and monitoring or reverse DNS may still name the old member. Likewise
-  `GET /port/free` lists a released port at once, whether or not the cross-connect to it is gone
-  (see the patch panel warning). A caller which wants a period before an address or a port is
-  used again keeps it itself: it has both in `removed`, and can give an explicit address instead
-  of `"auto"` meanwhile.
+  `GET /port/free` lists a released port at once - unless a cross-connect still allocated to the
+  member is cabled to it (see the patch panel warning). A caller which wants a period before an
+  address or a port is used again keeps it itself: it has both in `removed`, and can give an
+  explicit address instead of `"auto"` meanwhile.
 - **Users, contacts, cross-connects and filters stay** - see the warnings.
 
 Each connection removed is logged as `DELETE /connection/{vi}` logs it, marked "(offboarding)",
@@ -1539,7 +1539,8 @@ further member of a LAG:
 `physical_interface` and `warnings`.
 
 - **The port passes the gate every member port passes**: it exists, belongs to `switch` and is
-  one `GET /port/free` offers, on the infrastructure of the connection's VLANs - otherwise
+  one `GET /port/free` offers - or one cabled to a patch panel port allocated to the connection's
+  member - on the infrastructure of the connection's VLANs - otherwise
   `422`, or `409` if a request this one waited for gave the connection - one without a VLAN
   interface until then - a VLAN of another infrastructure. The web checks none of this.
 - **A LAG stays on one switch.** A port on another switch than the connection's other ports is a
@@ -1598,13 +1599,14 @@ once means no configuration is ever generated for a 10G setting on a 100G port. 
 
 On the web a move is a side effect of the edit form, which checks nothing about the target: a
 taken port ends in a `500`. Here the target passes the same gate as a new port (`422`) - a port
-on another infrastructure than the connection's VLANs included - a LAG member stays on its LAG's
-switch (`422`), and the connection's channel group is validated again on the new switch, which
-may already use it - `409`, and nothing moves. The infrastructure and the LAG's switch are
-checked again under the connection's lock, as for a new port (`409`). Asking for the port the
-interface is already on moves nothing. The new port becomes a peering port, or a reseller port if
-the old one was; the old one keeps its type, as on the web, and is free for the next order.
-Interfaces on fanout ports and in core links are refused with `409`.
+on another infrastructure than the connection's VLANs included, a port cabled to a patch panel
+port allocated to the connection's member accepted - a LAG member stays on its LAG's switch
+(`422`), and the connection's channel group is validated again on the new switch, which may
+already use it - `409`, and nothing moves. The infrastructure and the LAG's switch are checked
+again under the connection's lock, as for a new port (`409`). Asking for the port the interface
+is already on moves nothing. The new port becomes a peering port, or a reseller port if the old
+one was; the old one keeps its type, as on the web, and is free for the next order. Interfaces
+on fanout ports and in core links are refused with `409`.
 
 ### Removing a physical interface
 
