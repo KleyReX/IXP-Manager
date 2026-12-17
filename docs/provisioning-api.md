@@ -3412,8 +3412,8 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   or which has a refresh through this API queued; an SNMP poll of a switch which another request
   through this API is polling (`reason: poll_in_progress`).
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
-  since been deleted, or which another order or another user's key recorded (`reason:
-  reference_conflict`); a connection of a
+  since been deleted, or which another order or another user's key recorded
+  (`reason: reference_conflict`); a connection of a
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
   rules of a connection; the last physical interface or the
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
