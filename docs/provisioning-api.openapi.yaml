@@ -8394,7 +8394,9 @@ components:
       properties:
         message:
           type: string
-          description: The first validation message, repeated for convenience.
+          description: |
+            The first validation message, repeated for convenience - or, with
+            `reason: unsupported_characters`, a summary naming the fields refused.
         reason:
           type: string
           enum: [ unsupported_characters ]
