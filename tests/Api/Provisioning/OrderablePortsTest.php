@@ -1,7 +1,4 @@
 <?php
-
-namespace Tests\Api\Provisioning;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -21,6 +18,10 @@ namespace Tests\Api\Provisioning;
  *
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
+
+declare(strict_types=1);
+
+namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -313,7 +314,8 @@ class OrderablePortsTest extends TestCase
         ];
 
         foreach( $cases as $configured => $expected ) {
-            config( [ 'ixp_api.provisioning.orderable_port_types' => $configured ] );
+            // a key such as '1' is an int by now; env() and the config file give a string
+            config( [ 'ixp_api.provisioning.orderable_port_types' => (string)$configured ] );
             $this->assertSame( $expected, OrderablePorts::types(), "configured '{$configured}'" );
         }
 
