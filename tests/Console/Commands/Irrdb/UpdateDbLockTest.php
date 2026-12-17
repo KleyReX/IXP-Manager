@@ -163,10 +163,11 @@ class UpdateDbLockTest extends TestCase
         $bgp->expects( 'getPrefixList' )->andThrow( new GeneralException( 'bgpq3 failed' ) );
 
         $this->artisan( 'irrdb:update-prefix-db', [ '--id' => $this->customer->id, '--alert-email' => true ] )
-            ->expectsOutputToContain( 'update failed for Test Customer/AS1213' )
+            ->expectsOutputToContain( 'IRRDB prefix update failed for Test Customer/AS1213' )
             ->assertExitCode( 0 );
 
-        Mail::assertSent( Alert::class, 1 );
+        Mail::assertSentCount( 1 );
+        Mail::assertSent( Alert::class, fn( Alert $m ) => $m->alert === 'IRRDB prefix update failed for Test Customer/AS1213' );
         $this->assertTrue( UpdateDb::lockFor( $this->customer, 'prefix' )->get() );
     }
 

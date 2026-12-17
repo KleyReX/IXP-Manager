@@ -83,7 +83,7 @@ class UpdatePrefixDb extends UpdateDb
                     $task = new UpdatePrefixDbTask( $irrdb, $c );
                     $this->printResults( $c, $task->update(), 'prefix' );
                 } catch( Exception $e ) {
-                    $this->handleException( $c, $e, 'ASN' );
+                    $this->handleException( $c, $e, 'prefix' );
                     $this->info( "Continuing to next customer...");
                 }
             } );
