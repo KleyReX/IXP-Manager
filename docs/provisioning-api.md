@@ -2739,7 +2739,9 @@ and does not learn what the first call created. `GET /member?shortname=` finds t
 A reference answers only a repeat: the same order, sent with a key of the same user. The body
 without `reference` is compared with the first call's; the order of keys, a number sent as a
 string, a boolean sent as `1` or `0`, a key sent as `null` or left out and `member.duplicate_asn`
-make no difference, anything else does. A known reference with a different order, or from another
+make no difference, anything else does. The query string is not compared, so a parameter which a
+client or a proxy adds to each attempt does not make a repeat another order — the order belongs
+in the body. A known reference with a different order, or from another
 user's key, is refused with `409` and nothing is created — an ordering system which reuses an
 order number is not told that another order's member is its own. References recorded before this
 comparison are compared by user only.

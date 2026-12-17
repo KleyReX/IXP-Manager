@@ -24,6 +24,7 @@ namespace IXP\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Http\Request;
 
 use IXP\Support\Provisioning\ReferenceConflict;
 
@@ -90,10 +91,27 @@ class ProvisioningReference extends Model
     }
 
     /**
-     * The fingerprint of an onboarding request: a hash of its input without the reference.
+     * The fingerprint of an onboarding request: fingerprint() of its body.
+     *
+     * The body is the order. input() would add the query string to it, and a parameter which a
+     * client or a proxy adds to each attempt - a cache buster, a trace id - would then make a
+     * repeat a different order. ShortCircuitKnownReference and StoreOnboarding both take the
+     * fingerprint from here, so that they compare the same thing.
+     *
+     * @param  Request  $r
+     *
+     * @return string
+     */
+    public static function fingerprintOf( Request $r ): string
+    {
+        return self::fingerprint( $r->isJson() ? $r->json()->all() : $r->request->all() );
+    }
+
+    /**
+     * The fingerprint of an onboarding order: a hash of it without the reference.
      *
      * The reference says that a request is a repeat; the fingerprint says whether it repeats the
-     * same order. It is taken from the input as the caller sent it, before validation changes
+     * same order. It is taken from the order as the caller sent it, before validation changes
      * anything, and normalised so that what a client's serialiser may vary does not count: the
      * order of the keys of an object, a number sent as a string or the other way round, a boolean
      * sent as 1 or 0, and a key sent as null or left out. Any other difference is a different
@@ -169,7 +187,7 @@ class ProvisioningReference extends Model
      *
      * @param  string    $reference
      * @param  int|null  $owner        the id of the user whose key makes the request
-     * @param  string    $fingerprint  fingerprint() of the request's input
+     * @param  string    $fingerprint  the request's fingerprintOf()
      *
      * @return array|null
      *

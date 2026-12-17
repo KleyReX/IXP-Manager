@@ -68,6 +68,16 @@ class OnboardingTest extends TestCase
 
     private const string PREFIX = 'onbtest';
 
+    /**
+     * Whether recordBeforeTheTransaction() has recorded its reference.
+     */
+    private bool $recorded = false;
+
+    /**
+     * The inserts into `cust` since recordBeforeTheTransaction().
+     */
+    private int $custInserts = 0;
+
     public function setUp(): void
     {
         parent::setUp();
@@ -327,6 +337,36 @@ class OnboardingTest extends TestCase
             ->assertJsonPath( 'member.id', $first->json( 'member.id' ) )
             ->assertJsonPath( 'user.id', $first->json( 'user.id' ) )
             ->assertJsonPath( 'connection.id', $first->json( 'connection.id' ) );
+    }
+
+    /**
+     * The body is the order. A query parameter which a client or a proxy adds to each attempt -
+     * a cache buster, a trace id - does not make a repeat another order: not for the middleware,
+     * and not for the controller's check, which answers a repeat that raced its first call.
+     */
+    public function testTheQueryStringIsNoPartOfTheOrder(): void
+    {
+        $order = $this->order( 'query' );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $first = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding?attempt=1', $order )->assertStatus( 201 );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding?attempt=2&trace=4f1c', $order )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'member.id', $first->json( 'member.id' ) );
+
+        $raced = $this->order( 'queryraced' );
+        unset( $raced[ 'user' ], $raced[ 'connection' ] );
+
+        $this->recordBeforeTheTransaction( $raced[ 'reference' ], $first->json( 'member.id' ), $raced );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding?attempt=2', $raced )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'member.id', $first->json( 'member.id' ) );
+
+        $this->assertRaced( 'queryraced' );
     }
 
     /**
@@ -648,50 +688,92 @@ class OnboardingTest extends TestCase
      */
     public function testARepeatWhichRacedTheFirstCallIsAnsweredWithItsResult(): void
     {
-        $earlier = $this->order( 'racefirst' );
-        unset( $earlier[ 'user' ], $earlier[ 'connection' ] );
-
-        $member = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $earlier )
-            ->assertStatus( 201 )
-            ->json( 'member.id' );
+        $member = $this->earlierMember( 'racefirst' );
 
         $order = $this->order( 'racerepeat' );
         unset( $order[ 'user' ], $order[ 'connection' ] );
 
-        $owner    = DB::table( 'api_keys' )->where( 'token_identifier', explode( '_', self::API_KEY_SUPERUSER )[ 1 ] )->value( 'user_id' );
-        $recorded = false;
-
-        DB::connection()->beforeStartingTransaction( function( Connection $db ) use ( &$recorded, $order, $member, $owner ) {
-            if( $recorded ) {
-                return;
-            }
-
-            $recorded = true;
-
-            $db->table( 'provisioning_references' )->insert( [
-                'reference'    => $order[ 'reference' ],
-                'model_type'   => Customer::class,
-                'model_id'     => $member,
-                'request_hash' => ProvisioningReference::fingerprint( $order ),
-                'created_by'   => $owner,
-                'created_at'   => now(),
-            ] );
-        } );
-
-        // proof that the order got as far as its writes, and so was answered from the catch:
-        $writes = 0;
-        DB::listen( function( QueryExecuted $q ) use ( &$writes ) {
-            $writes += (int)str_starts_with( $q->sql, 'insert into `cust`' );
-        } );
+        $this->recordBeforeTheTransaction( $order[ 'reference' ], $member, $order );
 
         $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
             ->assertStatus( 200 )
             ->assertJsonPath( 'created', false )
             ->assertJsonPath( 'member.id', $member );
 
-        $this->assertTrue( $recorded );
-        $this->assertSame( 1, $writes, 'the order was answered before its writes - the race was not exercised' );
-        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'racerepeat' )->first() );
+        $this->assertRaced( 'racerepeat' );
+    }
+
+    /**
+     * Create the member of an earlier order, member only, and return its id.
+     *
+     * @param  string  $suffix
+     *
+     * @return int
+     */
+    private function earlierMember( string $suffix ): int
+    {
+        $earlier = $this->order( $suffix );
+        unset( $earlier[ 'user' ], $earlier[ 'connection' ] );
+
+        return $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $earlier )
+            ->assertStatus( 201 )
+            ->json( 'member.id' );
+    }
+
+    /**
+     * Record a reference the moment the next transaction starts, as the first of two
+     * simultaneous calls with it would have, and count the inserts into `cust` from then on.
+     *
+     * Two requests cannot be raced from one PHP process. The row is inserted when the request's
+     * transaction starts - after the middleware and the controller's own check found nothing -
+     * which is the state the other call's commit would have left.
+     *
+     * @param  string  $reference
+     * @param  int     $member     the member the row names
+     * @param  array   $order      the order whose fingerprint the row records
+     * @param  array   $row        other columns of the row
+     *
+     * @return void
+     */
+    private function recordBeforeTheTransaction( string $reference, int $member, array $order, array $row = [] ): void
+    {
+        $owner = DB::table( 'api_keys' )->where( 'token_identifier', explode( '_', self::API_KEY_SUPERUSER )[ 1 ] )->value( 'user_id' );
+
+        DB::connection()->beforeStartingTransaction( function( Connection $db ) use ( $reference, $member, $order, $row, $owner ) {
+            if( $this->recorded ) {
+                return;
+            }
+
+            $this->recorded = true;
+
+            $db->table( 'provisioning_references' )->insert( array_merge( [
+                'reference'    => $reference,
+                'model_type'   => Customer::class,
+                'model_id'     => $member,
+                'request_hash' => ProvisioningReference::fingerprint( $order ),
+                'created_by'   => $owner,
+                'created_at'   => now(),
+            ], $row ) );
+        } );
+
+        DB::listen( function( QueryExecuted $q ) {
+            $this->custInserts += (int)str_starts_with( $q->sql, 'insert into `cust`' );
+        } );
+    }
+
+    /**
+     * Assert that the race of recordBeforeTheTransaction() was run: the order got as far as its
+     * writes, and so was answered from the controller's catch - and that nothing of it is left.
+     *
+     * @param  string  $suffix  the order's
+     *
+     * @return void
+     */
+    private function assertRaced( string $suffix ): void
+    {
+        $this->assertTrue( $this->recorded, 'the other call was not simulated' );
+        $this->assertSame( 1, $this->custInserts, 'the order was answered before its writes - the race was not exercised' );
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . $suffix )->first() );
     }
 
     /**

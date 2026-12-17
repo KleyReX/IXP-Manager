@@ -74,7 +74,7 @@ class ShortCircuitKnownReference
 
         try {
             $replay = ProvisioningReference::replay(
-                $reference, (int)Auth::id(), ProvisioningReference::fingerprint( (array)$r->input() )
+                $reference, (int)Auth::id(), ProvisioningReference::fingerprintOf( $r )
             );
         } catch( ReferenceConflict $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 409 );

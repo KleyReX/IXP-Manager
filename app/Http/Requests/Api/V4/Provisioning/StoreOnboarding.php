@@ -58,7 +58,7 @@ use IXP\Support\Provisioning\Superusers;
 class StoreOnboarding extends FormRequest
 {
     /**
-     * ProvisioningReference::fingerprint() of the order as the caller sent it.
+     * The fingerprint of the order as the caller sent it - see ProvisioningReference::fingerprintOf().
      *
      * @var string|null
      */
@@ -72,7 +72,7 @@ class StoreOnboarding extends FormRequest
     private ?bool $linking = null;
 
     /**
-     * The fingerprint of the order, from the input as the caller sent it.
+     * The fingerprint of the order, from the body as the caller sent it.
      *
      * Taken before prepareForValidation() changes the input, so that it is the fingerprint
      * ShortCircuitKnownReference took of the same request, and the one a repeat will have.
@@ -81,7 +81,7 @@ class StoreOnboarding extends FormRequest
      */
     public function orderFingerprint(): string
     {
-        return $this->orderFingerprint ??= ProvisioningReference::fingerprint( (array)$this->input() );
+        return $this->orderFingerprint ??= ProvisioningReference::fingerprintOf( $this );
     }
 
     /**
