@@ -58,13 +58,13 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  * and answers which member a MAC belongs to.
  *
  * The web endpoints for this - Api\V4\Layer2AddressController, under api/v4/ixps - return
- * JSON but sit in the `web` group, so without a CSRF token nothing but a browser can call them.
- * They are not called from here either: they answer HTTP 200 for a refusal, do not return what
- * they created, and push their messages into the session. What is reused is what matters about
- * them - the checks, which StoreMacAddress reproduces as rules (and MacAddressRulesParityTest
- * holds to the web's verdicts), and the Layer2Address\Added / Deleted events, which drive the
- * change notification e-mail (Listeners\Layer2Address\Changed) exactly as a change in the web
- * UI does.
+ * JSON but sit in the `web` group, which is built for the browser: it wants the session's CSRF
+ * token (or a same-origin `Sec-Fetch-Site` header). They are not called from here: they answer
+ * HTTP 200 for a refusal, do not return what they created, and push their messages into the
+ * session. What is reused is what matters about them - the checks, which StoreMacAddress
+ * reproduces as rules (and MacAddressRulesParityTest holds to the web's verdicts), and the
+ * Layer2Address\Added / Deleted events, which drive the change notification e-mail
+ * (Listeners\Layer2Address\Changed) exactly as a change in the web UI does.
  *
  * Both events read the acting user's current customer and would throw without one. They are
  * safe to fire here, because no request reaches this controller without one: ApiAuthenticate

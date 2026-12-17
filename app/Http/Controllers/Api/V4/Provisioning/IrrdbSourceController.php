@@ -41,8 +41,8 @@ use IXP\Support\Provisioning\Presenters\IrrdbSourcePresenter;
  * `irrdb` field of the member payload), while PeeringDB names it - `RIPE::AS-EXAMPLE` - so an
  * ordering system that creates members from PeeringDB data has to turn a source name into an
  * id, and create the source when the exchange has never needed it before. The web customer form
- * does exactly that in the browser, through an AJAX endpoint which needs a CSRF token and so
- * cannot be called from outside one.
+ * does exactly that in the browser, through an AJAX endpoint in the `web` group, which is built
+ * for the browser: it wants the session's CSRF token (or a same-origin `Sec-Fetch-Site` header).
  *
  * The web equivalents are IrrdbConfigController@list, @view and @store
  * (app/Http/Controllers/Irrdb/IrrdbConfigController.php). The validation of the last is
