@@ -32,6 +32,7 @@ use IXP\Models\{
     Customer,
     CustomerToUser,
     PhysicalInterface,
+    Router,
     User
 };
 
@@ -51,7 +52,7 @@ use Tests\TestCase;
 
 /**
  * GET member/{cust}/readiness: the answer, its guards, and the checks of the member, its users,
- * connections, ports, addresses and IRRDB data.
+ * connections, ports, addresses, IRRDB data and route servers.
  *
  * @author     KleyReX
  * @category   IXP
@@ -67,7 +68,7 @@ class ReadinessTest extends TestCase
      * The queries ReadinessInspector::inspect() runs for an IRRDB filtered route server client
      * with connections in one VLAN - however many it has.
      */
-    private const int QUERIES = 26;
+    private const int QUERIES = 29;
 
     // ------------------------------------------------------------------------------ helpers
 
@@ -206,6 +207,11 @@ class ReadinessTest extends TestCase
         $this->assertNull( $prefixes[ 'data' ][ 'updated_at' ] );
         $this->assertSame( 'pass', $this->checkOf( $r, 'irrdb.source' )[ 'status' ] );
 
+        // in the configuration of the route servers of both VLANs, which never reported an update
+        $this->assertSame( [ 'vlan' => 2, 'routers' => [ 7 ], 'included' => true ],
+            $this->checkOf( $r, 'route_server.configured:vlan_interface=2:ipv4' )[ 'data' ] );
+        $this->assertSame( 'unknown', $this->checkOf( $r, 'route_server.deployed:vlan_interface=1:ipv6:router=30' )[ 'status' ] );
+
         $r->assertJsonPath( 'readiness.verdict', 'not_ready' );
     }
 
@@ -254,6 +260,7 @@ class ReadinessTest extends TestCase
     {
         $c = $this->readyMember( 'readyqueries' );
         $this->filterByIrrdb( $c, now() );
+        $this->routeServersUpdated();
 
         $this->assertSame( self::QUERIES, $this->queriesOf( $c ) );
 
@@ -613,6 +620,8 @@ class ReadinessTest extends TestCase
         DB::table( 'vlaninterface' )->where( 'id', $this->onlyVlanInterface( $this->onlyConnection( $c ) )->id )
             ->update( [ 'rsclient' => true, 'irrdbfilter' => false ] );
 
+        $this->routeServersUpdated();
+
         $r = $this->readiness( $c );
 
         $this->assertSame( 'skip', $this->checkOf( $r, 'irrdb.source' )[ 'status' ] );
@@ -651,6 +660,7 @@ class ReadinessTest extends TestCase
         $c = $this->readyMember( 'readyirrdb', [ 'autsys' => 65554 ] );
 
         $this->filterByIrrdb( $c, now()->subHour() );
+        $this->routeServersUpdated();
 
         $r = $this->readiness( $c );
 
@@ -734,6 +744,7 @@ class ReadinessTest extends TestCase
 
         // two days old
         $this->filterByIrrdb( $c, now()->subDays( 2 ), true, now()->subDays( 3 ) );
+        $this->routeServersUpdated();
 
         $r = $this->readiness( $c );
 
@@ -771,6 +782,194 @@ class ReadinessTest extends TestCase
         $this->assertSame( 'skip', $check[ 'status' ] );
         $this->assertFalse( $check[ 'data' ][ 'expected' ] );
         $this->assertNull( $check[ 'data' ][ 'stored' ] );
+    }
+
+    // ------------------------------------------------------------------------------ route servers
+
+    public function test_route_server_checks_skip_a_member_which_is_no_route_server_client(): void
+    {
+        $c   = $this->readyMember( 'readynors' );
+        $vli = $this->onlyVlanInterface( $this->onlyConnection( $c ) );
+
+        $r = $this->readiness( $c );
+
+        foreach( [ 4, 6 ] as $p ) {
+            $check = $this->checkOf( $r, "route_server.configured:vlan_interface={$vli->id}:ipv{$p}" );
+            $this->assertSame( 'skip', $check[ 'status' ] );
+            $this->assertSame( [ 'vlan' => 1, 'routers' => null, 'included' => null ], $check[ 'data' ] );
+        }
+
+        $deployed = $this->checkOf( $r, 'route_server.deployed' );
+        $this->assertSame( 'skip', $deployed[ 'status' ] );
+        $this->assertSame( [ 'type' => 'member', 'id' => $c->id ], $deployed[ 'subject' ] );
+        $this->assertNull( $deployed[ 'router' ] );
+    }
+
+    public function test_a_route_server_client_in_the_configuration_of_route_servers_which_updated(): void
+    {
+        $c   = $this->readyMember( 'readyrs' );
+        $vli = $this->onlyVlanInterface( $this->onlyConnection( $c ) );
+
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'rsclient' => true, 'irrdbfilter' => false ] );
+        $this->routeServersUpdated();
+
+        $r = $this->readiness( $c );
+
+        $this->assertContract( $r );
+        $r->assertJsonPath( 'readiness.verdict', 'ready_with_warnings' );   // not IRRDB filtered
+
+        // the route servers of VLAN 1 - neither its route collector nor its AS112 servers
+        foreach( [ 4 => [ 5, 29 ], 6 => [ 6, 30 ] ] as $p => $routers ) {
+            $configured = $this->checkOf( $r, "route_server.configured:vlan_interface={$vli->id}:ipv{$p}" );
+
+            $this->assertSame( 'pass', $configured[ 'status' ] );
+            $this->assertSame( [ 'vlan' => 1, 'routers' => $routers, 'included' => true ], $configured[ 'data' ] );
+            $this->assertSame( [ 'type' => 'vlan_interface', 'id' => $vli->id ], $configured[ 'subject' ] );
+            $this->assertSame( $p, $configured[ 'protocol' ] );
+
+            foreach( $routers as $id ) {
+                $deployed = $this->checkOf( $r, "route_server.deployed:vlan_interface={$vli->id}:ipv{$p}:router={$id}" );
+
+                $this->assertSame( 'pass', $deployed[ 'status' ] );
+                $this->assertSame( $id, $deployed[ 'router' ] );
+                $this->assertSame( Router::findOrFail( $id )->handle, $deployed[ 'data' ][ 'handle' ] );
+                $this->assertFalse( $deployed[ 'data' ][ 'paused' ] );
+                $this->assertFalse( $deployed[ 'data' ][ 'updating' ] );
+                $this->assertNotNull( $deployed[ 'data' ][ 'changed_at' ] );
+            }
+        }
+
+        // no secret of the session is in the answer
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'ipv4bgpmd5secret' => 'readiness-md5-secret' ] );
+        $this->assertStringNotContainsString( 'readiness-md5-secret', $this->readiness( $c )->getContent() );
+    }
+
+    public function test_a_route_server_which_has_not_updated_since_the_change(): void
+    {
+        $c   = $this->readyMember( 'readyrsold' );
+        $vli = $this->onlyVlanInterface( $this->onlyConnection( $c ) );
+        $key = "route_server.deployed:vlan_interface={$vli->id}:ipv4:router=5";
+
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'rsclient' => true, 'irrdbfilter' => false, 'updated_at' => now()->subMinutes( 10 ) ] );
+        DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vli->virtualinterfaceid )->update( [ 'updated_at' => now()->subMinutes( 10 ) ] );
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'updated_at' => now()->subMinutes( 10 ) ] );
+
+        // never reported an update
+        $check = $this->checkOf( $this->readiness( $c ), $key );
+        $this->assertSame( 'unknown', $check[ 'status' ] );
+        $this->assertNull( $check[ 'data' ][ 'last_updated' ] );
+        $this->assertNull( $check[ 'data' ][ 'updating' ] );
+
+        // updated before the VLAN interface changed
+        $this->routeServersUpdated( now()->subHour() );
+        $r = $this->readiness( $c );
+        $this->assertSame( 'pending', $this->checkOf( $r, $key )[ 'status' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'pending' );
+
+        // ... and updating now
+        $this->routeServersUpdated( now()->subHour(), [ 'last_update_started' => now()->subMinute() ] );
+        $check = $this->checkOf( $this->readiness( $c ), $key );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertTrue( $check[ 'data' ][ 'updating' ] );
+
+        // ... and paused
+        $this->routeServersUpdated( now()->subHour(), [ 'pause_updates' => true ] );
+        $check = $this->checkOf( $this->readiness( $c ), $key );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertTrue( $check[ 'data' ][ 'paused' ] );
+
+        // paused after an update which took the change in
+        $this->routeServersUpdated( now()->subMinutes( 5 ), [ 'pause_updates' => true ] );
+        $this->assertSame( 'pass', $this->checkOf( $this->readiness( $c ), $key )[ 'status' ] );
+
+        // a later change of a port or of the member
+        foreach( [
+            fn() => DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vli->virtualinterfaceid )->update( [ 'updated_at' => now() ] ),
+            fn() => DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'updated_at' => now() ] ),
+        ] as $change ) {
+            $this->routeServersUpdated( now()->subMinutes( 5 ) );
+            $change();
+
+            $check = $this->checkOf( $this->readiness( $c ), $key );
+            $this->assertSame( 'pending', $check[ 'status' ] );
+            $this->assertEqualsWithDelta( now()->getTimestamp(), strtotime( $check[ 'data' ][ 'changed_at' ] ), 5 );
+        }
+
+        // a member which joins today, set up before, is in the configuration from today on
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'datejoin' => now()->format( 'Y-m-d' ), 'updated_at' => now()->subDays( 2 ) ] );
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'updated_at' => now()->subDays( 2 ) ] );
+        DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vli->virtualinterfaceid )->update( [ 'updated_at' => now()->subDays( 2 ) ] );
+        $this->routeServersUpdated( now()->subDay() );
+
+        $check = $this->checkOf( $this->readiness( $c ), $key );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertSame( now()->startOfDay()->toIso8601String(), $check[ 'data' ][ 'changed_at' ] );
+
+        $this->routeServersUpdated( now()->startOfDay()->addSecond() );
+        $this->assertSame( 'pass', $this->checkOf( $this->readiness( $c ), $key )[ 'status' ] );
+    }
+
+    public function test_a_route_server_client_the_configuration_does_not_take_yet(): void
+    {
+        $c   = $this->readyMember( 'readyrsxc' );
+        $vi  = $this->onlyConnection( $c );
+        $vli = $this->onlyVlanInterface( $vi );
+
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'rsclient' => true, 'irrdbfilter' => false ] );
+        $this->routeServersUpdated();
+
+        $configured = fn() => $this->checkOf( $this->readiness( $c ), "route_server.configured:vlan_interface={$vli->id}:ipv4" );
+
+        // awaiting the cross-connect: the port is not connected
+        DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vi->id )->update( [ 'status' => PhysicalInterface::STATUS_XCONNECT ] );
+
+        $r     = $this->readiness( $c );
+        $check = $this->checkOf( $r, "route_server.configured:vlan_interface={$vli->id}:ipv4" );
+
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertSame( [ 'vlan' => 1, 'routers' => [ 5, 29 ], 'included' => false ], $check[ 'data' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, "route_server.deployed:vlan_interface={$vli->id}:ipv4:router=5" )[ 'status' ] );
+        $this->assertSame( 'pending', $this->checkOf( $r, 'port.status:physical_interface=' . $this->onlyPhysicalInterface( $vi )->id )[ 'status' ] );
+
+        DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vi->id )->update( [ 'status' => PhysicalInterface::STATUS_CONNECTED ] );
+        $this->assertSame( 'pass', $configured()[ 'status' ] );
+
+        // joins tomorrow
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'datejoin' => now()->addDay()->format( 'Y-m-d' ) ] );
+        $this->assertSame( 'pending', $configured()[ 'status' ] );
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'datejoin' => now()->subYear()->format( 'Y-m-d' ) ] );
+
+        // suspended
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'status' => Customer::STATUS_SUSPENDED ] );
+        $this->assertSame( 'pending', $configured()[ 'status' ] );
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'status' => Customer::STATUS_NORMAL ] );
+
+        // IPv6 not enabled
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'ipv6enabled' => false ] );
+
+        $r = $this->readiness( $c );
+
+        $this->assertSame( 'pass', $this->checkOf( $r, "route_server.configured:vlan_interface={$vli->id}:ipv4" )[ 'status' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, "route_server.configured:vlan_interface={$vli->id}:ipv6" )[ 'status' ] );
+        $this->assertNotContains( "route_server.deployed:vlan_interface={$vli->id}:ipv6:router=6", array_column( $r->json( 'readiness.checks' ), 'key' ) );
+    }
+
+    public function test_quarantine_route_servers_are_not_considered(): void
+    {
+        $c   = $this->readyMember( 'readyrsq' );
+        $vli = $this->onlyVlanInterface( $this->onlyConnection( $c ) );
+
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'rsclient' => true ] );
+        DB::table( 'routers' )->where( 'vlan_id', 1 )->update( [ 'quarantine' => true ] );
+
+        $r = $this->readiness( $c );
+
+        $this->assertContract( $r );
+
+        $check = $this->checkOf( $r, "route_server.configured:vlan_interface={$vli->id}:ipv4" );
+        $this->assertSame( 'skip', $check[ 'status' ] );
+        $this->assertSame( [], $check[ 'data' ][ 'routers' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, 'route_server.deployed' )[ 'status' ] );
     }
 
     // ------------------------------------------------------------------------------ verdict

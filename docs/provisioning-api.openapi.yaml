@@ -7736,14 +7736,15 @@ paths:
       summary: Whether a member is set up completely, and if not, what is missing
       description: |
         A verdict - `ready`, `ready_with_warnings`, `unknown`, `pending` or `not_ready` - and
-        the checks it rests on: the member, its users, connections, ports, addresses and IRRDB
-        data. Each check has a stable `id` and `key`, a `status` and fixed `data` keys (see
-        `ReadinessCheck`). The heaviest status decides the verdict: `fail`, then `pending`, then
-        `unknown`, then `warn`; a skipped check does not count.
+        the checks it rests on: the member, its users, connections, ports, addresses, IRRDB data
+        and route servers. Each check has a stable `id` and `key`, a `status` and fixed `data`
+        keys (see `ReadinessCheck`). The heaviest status decides the verdict: `fail`, then
+        `pending`, then `unknown`, then `warn`; a skipped check does not count.
 
         Reads IXP Manager's database only and writes nothing: no switch is polled - the state
-        of a port is what the scheduled SNMP poll stored last - and nothing is locked. `200`
-        for every member, one which is not ready included. Takes no parameters; any is a `422`.
+        of a port is what the scheduled SNMP poll stored last - no route server is asked about
+        a session, and nothing is locked. `200` for every member, one which is not ready
+        included. Takes no parameters; any is a `422`.
       responses:
         '200':
           description: The member's readiness.
@@ -12596,6 +12597,8 @@ components:
         | `irrdb.filtering` | member | `fully_filtered`, `more_specifics_allowed` |
         | `irrdb.prefixes` | member and protocol | `expected`, `stored`, `updated_at`, `eligible_since`, `query`, `max_age_hours` |
         | `irrdb.asns` | member and protocol | `expected`, `stored`, `updated_at`, `eligible_since`, `query`, `max_age_hours` |
+        | `route_server.configured` | VLAN interface and protocol | `vlan`, `routers`, `included` |
+        | `route_server.deployed` | VLAN interface, protocol and route server | `handle`, `last_updated`, `last_update_started`, `paused`, `updating`, `changed_at` |
 
         `is_current` is `GET /member/{cust}`'s (true through the leave date itself), `has_left`
         too (any leave date is set); `left` is true once the leave date is today or earlier.
@@ -12612,10 +12615,11 @@ components:
           enum: [ member.current, member.status, member.type, member.asn, member.contact,
                   users.enabled, users.admin, connection.present, connection.config,
                   port.status, port.link, addresses.ip, addresses.mac, irrdb.source,
-                  irrdb.filtering, irrdb.prefixes, irrdb.asns ]
+                  irrdb.filtering, irrdb.prefixes, irrdb.asns, route_server.configured,
+                  route_server.deployed ]
         group:
           type: string
-          enum: [ member, users, connection, port, addresses, irrdb ]
+          enum: [ member, users, connection, port, addresses, irrdb, route_server ]
           description: The part of `id` before the dot.
         status:
           $ref: '#/components/schemas/ReadinessStatus'

@@ -2811,6 +2811,8 @@ for `ready` and `ready_with_warnings`. `counts` has every status, with `0` for n
 | `irrdb.source` | member | `fail` for a member IRRDB filtered as a route server client (`rsclient` and `irrdbfilter` on a VLAN interface) without an IRRDB source - the route servers accept none of its prefixes, as the web UI warns when such a VLAN interface is saved; `skip` for one which is not | `irrdb` (`cust.irrdb`), `source` (the source's `source`, such as `RIPE`) |
 | `irrdb.filtering` | member | `warn` for a route server client which is not IRRDB filtered on every VLAN interface; `skip` for a member which is no route server client | `fully_filtered`, `more_specifics_allowed` (`rsmorespecifics` on a VLAN interface) |
 | `irrdb.prefixes`, `irrdb.asns` | protocol | from the stored IRRDB data and when the IRRDB tasks last updated it: `pending` before the first update is recorded, for up to `irrdb_max_age_hours` after `eligible_since` - `fail` after; `fail` with an update recorded and nothing stored; `warn` for an update older than `irrdb_max_age_hours`; `skip` where the tasks do not query the IRRDB (no source, or no IRRDB filtered route server client over the protocol) | `expected`, `stored`, `updated_at`, `eligible_since`, `query`, `max_age_hours` |
+| `route_server.configured` | VLAN interface and protocol | `pass` when the route server configuration of the VLAN and protocol is generated with the VLAN interface; `pending` when it is not yet - it takes members which are current and neither suspended nor associate members, on a connected port, which the checks above report; `skip` for a VLAN interface which is no route server client, a protocol not enabled, and a VLAN without a route server for the protocol | `vlan`, `routers` (the ids of the VLAN's route servers for the protocol), `included` |
+| `route_server.deployed` | VLAN interface, protocol and route server | `pass` when the route server has reported an update of its configuration since `changed_at`; `pending` when it has not, yet - `paused` and `updating` say whether its updates are paused or one is under way; `unknown` when it has never reported one; `skip` while the VLAN interface is not in the configuration | `handle`, `last_updated`, `last_update_started`, `paused`, `updating`, `changed_at` |
 
 An associate member has no connections: all checks after `users.admin` are skipped for it.
 
@@ -2824,6 +2826,19 @@ count; `GET /member/{cust}/irrdb` counts. `eligible_since` is the last change of
 of one of its IRRDB filtered route server client VLAN interfaces (their `updated_at`): what is
 not fetched within `irrdb_max_age_hours` of it fails - the scheduled update has run several times
 by then, and something stops it.
+
+**Route servers.** The route servers of a VLAN interface are the routers of its VLAN and
+protocol of type route server, quarantine ones not included. `route_server.configured` asks the
+selection IXP Manager generates their configuration from (`VlanInterfaceAggregator::forProto()`,
+as the configuration generator calls it) whether it has the VLAN interface.
+`route_server.deployed` compares when each route server last reported a new
+configuration loaded - `routers.last_updated`, which its update script sets through
+`POST /api/v4/router/updated/{handle}`, as `last_update_started` through
+`POST /api/v4/router/get-update-lock/{handle}` - with `changed_at`: the last change of the VLAN
+interface, its connection's ports or the member (their `updated_at`), or the member's join date.
+A route server whose update script does not report has never updated as far as IXP Manager
+knows: `unknown`. Whether the BGP session is up is not checked - that needs the route server's
+looking glass, which the web UI asks.
 
 **Current, has left, left.** `member.current` reports three answers to "is the member still
 here?", and they differ:
@@ -2843,16 +2858,17 @@ leave date lies ahead.
 The checks call the logic IXP Manager decides these things with: the member's type, status and
 dates through `Customer` and `GET /member/{cust}`'s `is_current`, the configuration of a
 connection through the web UI's diagnostics, IRRDB filtering through the predicates the IRRDB
-tasks apply. Their thresholds are
-configurable: `ixp_api.provisioning.readiness.snmp_max_age_minutes`
+tasks apply, route server configuration through the selection it is generated from. Their
+thresholds are configurable: `ixp_api.provisioning.readiness.snmp_max_age_minutes`
 (`IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES`, default 60 - the hour after which the
 web UI's port diagnostics call the stored state stale; the poll runs every five minutes) and
 `ixp_api.provisioning.readiness.irrdb_max_age_hours`
 (`IXP_API_PROVISIONING_READINESS_IRRDB_MAX_AGE_HOURS`, default 24 - the day after which the web
 UI's IRRDB diagnostics call the data stale).
 
-The answer costs a fixed number of queries, however many connections the member has - about two
-dozen.
+The answer costs a fixed number of queries, however many connections the member has - about
+thirty - plus one for each VLAN and protocol in which it is a route server client with a route
+server.
 
 ## Validation
 
@@ -3264,7 +3280,7 @@ the same moment queues rather than deadlocks.
 - **No live check of a member's readiness.** `GET /member/{cust}/readiness` reads the database:
   it does not poll a switch port, ping an address or ask a route server about a session - the
   web UI's diagnostics do that, for a person to read. What it knows of a port is what the
-  scheduled SNMP poll stored last.
+  scheduled SNMP poll stored last, of a route server what its update script reported.
 - **No event when a member becomes ready.** The verdict is worked out when it is asked for, and
   not stored; nothing records when it changed, and no webhook reports it. A caller asks again.
 

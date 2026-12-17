@@ -33,10 +33,13 @@ use IXP\Models\{
     IrrdbAsn,
     IrrdbPrefix,
     PhysicalInterface,
+    Router,
     User,
     VirtualInterface,
     VlanInterface
 };
+
+use IXP\Models\Aggregators\VlanInterfaceAggregator;
 
 use IXP\Services\Diagnostics\DiagnosticResult;
 use IXP\Services\Diagnostics\Suites\VirtualInterfaceDiagnosticSuite;
@@ -56,7 +59,8 @@ use OSS_SNMP\MIBS\Iface;
  * Reads the database only, and writes nothing: no switch, route server or other system is
  * asked, and nothing is locked. The checks call what IXP Manager decides these things with
  * rather than restating it - the member predicates of Customer, MemberPresenter's `is_current`,
- * the checks of VirtualInterfaceDiagnosticSuite, and MemberIrrdb for what the IRRDB tasks do.
+ * the checks of VirtualInterfaceDiagnosticSuite, MemberIrrdb for what the IRRDB tasks do, and
+ * VlanInterfaceAggregator for what route server configuration is generated from.
  *
  * Every check has an id from CHECKS and exactly the data keys listed there. A check which
  * applies to connections, interfaces or VLAN interfaces is reported once per subject; where a
@@ -78,23 +82,25 @@ final class ReadinessInspector
      * The checks, in the order they are reported, with the keys of their data.
      */
     public const array CHECKS = [
-        'member.current'        => [ 'is_current', 'has_left', 'left', 'datejoin', 'dateleave' ],
-        'member.status'         => [ 'status' ],
-        'member.type'           => [ 'type', 'connections_expected' ],
-        'member.asn'            => [ 'autsys' ],
-        'member.contact'        => [ 'missing' ],
-        'users.enabled'         => [ 'users', 'peeringdb_oauth' ],
-        'users.admin'           => [ 'admins' ],
-        'connection.present'    => [ 'connections', 'with_physical_interface', 'with_vlan_interface' ],
-        'connection.config'     => [ 'findings' ],
-        'port.status'           => [ 'status', 'speed', 'switch', 'switch_name', 'switchport', 'switchport_name', 'fanout_physical_interface' ],
-        'port.link'             => [ 'ifAdminStatus', 'ifOperStatus', 'ifHighSpeed', 'speed', 'lastSnmpPoll' ],
-        'addresses.ip'          => [ 'vlan', 'vlan_name', 'enabled', 'address', 'hostname' ],
-        'addresses.mac'         => [ 'vlan', 'mac_count' ],
-        'irrdb.source'          => [ 'irrdb', 'source' ],
-        'irrdb.filtering'       => [ 'fully_filtered', 'more_specifics_allowed' ],
-        'irrdb.prefixes'        => [ 'expected', 'stored', 'updated_at', 'eligible_since', 'query', 'max_age_hours' ],
-        'irrdb.asns'            => [ 'expected', 'stored', 'updated_at', 'eligible_since', 'query', 'max_age_hours' ],
+        'member.current'           => [ 'is_current', 'has_left', 'left', 'datejoin', 'dateleave' ],
+        'member.status'            => [ 'status' ],
+        'member.type'              => [ 'type', 'connections_expected' ],
+        'member.asn'               => [ 'autsys' ],
+        'member.contact'           => [ 'missing' ],
+        'users.enabled'            => [ 'users', 'peeringdb_oauth' ],
+        'users.admin'              => [ 'admins' ],
+        'connection.present'       => [ 'connections', 'with_physical_interface', 'with_vlan_interface' ],
+        'connection.config'        => [ 'findings' ],
+        'port.status'              => [ 'status', 'speed', 'switch', 'switch_name', 'switchport', 'switchport_name', 'fanout_physical_interface' ],
+        'port.link'                => [ 'ifAdminStatus', 'ifOperStatus', 'ifHighSpeed', 'speed', 'lastSnmpPoll' ],
+        'addresses.ip'             => [ 'vlan', 'vlan_name', 'enabled', 'address', 'hostname' ],
+        'addresses.mac'            => [ 'vlan', 'mac_count' ],
+        'irrdb.source'             => [ 'irrdb', 'source' ],
+        'irrdb.filtering'          => [ 'fully_filtered', 'more_specifics_allowed' ],
+        'irrdb.prefixes'           => [ 'expected', 'stored', 'updated_at', 'eligible_since', 'query', 'max_age_hours' ],
+        'irrdb.asns'               => [ 'expected', 'stored', 'updated_at', 'eligible_since', 'query', 'max_age_hours' ],
+        'route_server.configured'  => [ 'vlan', 'routers', 'included' ],
+        'route_server.deployed'    => [ 'handle', 'last_updated', 'last_update_started', 'paused', 'updating', 'changed_at' ],
     ];
 
     /**
@@ -136,6 +142,7 @@ final class ReadinessInspector
         $report->add( ...$this->ports( $c, $pis ) );
         $report->add( ...$this->addresses( $c, $vlis ) );
         $report->add( ...$this->irrdb( $c, $vlis ) );
+        $report->add( ...$this->routeServers( $c, $vis ) );
 
         return $report;
     }
@@ -663,6 +670,155 @@ final class ReadinessInspector
             Carbon::parse( $updated )->lt( now()->subHours( $maxAge ) )
                                     => [ Status::Warn, "The member's IRRDB {$what} were last updated more than {$maxAge} hours ago, at {$updated}.", $data ],
             default                 => [ Status::Pass, "The member's IRRDB {$what} were updated at {$updated}.", $data ],
+        };
+    }
+
+    // ---- route servers --------------------------------------------------------------------
+
+    /**
+     * Whether the member's route server client VLAN interfaces are in the configuration of the
+     * route servers of their VLAN, and whether each route server has updated its configuration
+     * since the VLAN interface last changed - as far as the database knows: the selection the
+     * configuration is generated from, and when the route server's update script last reported
+     * an update (`routers.last_updated`). Quarantine route servers are not considered.
+     *
+     * One query for the route servers, and one per VLAN and protocol with a route server and a
+     * route server client of the member.
+     *
+     * @param  Customer                             $c
+     * @param  Collection<int,VirtualInterface>     $vis
+     *
+     * @return list<Check>
+     */
+    private function routeServers( Customer $c, Collection $vis ): array
+    {
+        $configured = [];
+        $deployed   = [];
+
+        /** @var Collection<int,Router>|null $routers */
+        $routers  = null;
+        $selected = [];
+
+        // the route servers of the VLANs of the member's route server clients, once
+        $routersOf = function( VlanInterface $vli, int $p ) use( $vis, &$routers ): Collection {
+            $routers ??= Router::query()->routeServer()->notQuarantine()
+                ->whereIn( 'vlan_id', $vis->flatMap( fn( VirtualInterface $vi ) => $vi->vlanInterfaces )
+                    ->filter( fn( VlanInterface $v ) => (bool)$v->rsclient )->pluck( 'vlanid' )->unique()->values()->all() )
+                ->orderBy( 'id' )->get();
+
+            return $routers->filter( fn( Router $r ) => $r->vlan_id === $vli->vlanid
+                && (string)$r->protocol === ( $p === 4 ? Router::PROTOCOL_IPV4 : Router::PROTOCOL_IPV6 ) )->values();
+        };
+
+        // the VLAN interfaces route server configuration is generated for, once per VLAN and
+        // protocol: what ConfigurationGenerator takes from sanitiseVlanInterfaces() for a route
+        // server which is not a quarantine one - its other changes do not select
+        $included = function( VlanInterface $vli, int $p ) use( &$selected ): bool {
+            $selected[ "{$vli->vlanid}/{$p}" ] ??= array_map(
+                fn( array $row ) => (int)$row[ 'vliid' ],
+                array_filter( VlanInterfaceAggregator::forProto( $vli->vlan, $p ), fn( array $row ) => $row[ 'enabled' ] && $row[ 'rsclient' ] )
+            );
+
+            return in_array( $vli->id, $selected[ "{$vli->vlanid}/{$p}" ], true );
+        };
+
+        foreach( $vis as $vi ) {
+            foreach( $vi->vlanInterfaces->sortBy( 'id' )->values() as $vli ) {
+                foreach( [ 4, 6 ] as $p ) {
+                    $check = $this->check( 'route_server.configured', $c, function() use( $vli, $p, $routersOf, $included ) {
+                        $data = [ 'vlan' => $vli->vlanid, 'routers' => null, 'included' => null ];
+
+                        if( !$vli->rsclient ) {
+                            return [ Status::Skip, 'The VLAN interface is not a route server client.', $data ];
+                        }
+
+                        if( !$vli->ipvxEnabled( $p ) ) {
+                            return [ Status::Skip, "IPv{$p} is not enabled on the VLAN interface.", $data ];
+                        }
+
+                        $data[ 'routers' ] = $routersOf( $vli, $p )->pluck( 'id' )->all();
+
+                        if( $data[ 'routers' ] === [] ) {
+                            return [ Status::Skip, "VLAN {$vli->vlanid} has no route server for IPv{$p}.", $data ];
+                        }
+
+                        $data[ 'included' ] = $included( $vli, $p );
+
+                        return $data[ 'included' ]
+                            ? [ Status::Pass, "The VLAN interface is in the IPv{$p} route server configuration.", $data ]
+                            : [ Status::Pending, "The VLAN interface is not in the IPv{$p} route server configuration yet - it takes VLAN "
+                                . 'interfaces of members which are current, neither suspended nor associate members, on a connected port.', $data ];
+                    }, 'vlan_interface', $vli->id, $p );
+
+                    $configured[] = $check;
+
+                    foreach( $check->data[ 'routers' ] ?? [] as $routerId ) {
+                        $router = $routers?->firstWhere( 'id', $routerId );
+
+                        $deployed[] = $this->check( 'route_server.deployed', $c,
+                            fn() => $this->deployed( $c, $vi, $vli, $router, $check->status ), 'vlan_interface', $vli->id, $p, $routerId );
+                    }
+                }
+            }
+        }
+
+        if( $configured === [] ) {
+            return [
+                $this->skip( 'route_server.configured', $c, 'The member has no VLAN interface.' ),
+                $this->skip( 'route_server.deployed', $c, 'The member has no VLAN interface.' ),
+            ];
+        }
+
+        if( $deployed === [] ) {
+            $deployed[] = $this->skip( 'route_server.deployed', $c, 'No VLAN interface of the member is a route server client with a route server.' );
+        }
+
+        return array_merge( $configured, $deployed );
+    }
+
+    /**
+     * Whether a route server has updated its configuration since the VLAN interface, its ports
+     * or the member last changed, or since the member joined: `routers.last_updated`, which the
+     * route server's update script reports through the API once a new configuration is loaded.
+     *
+     * @param  Customer          $c
+     * @param  VirtualInterface  $vi
+     * @param  VlanInterface     $vli
+     * @param  Router|null       $router
+     * @param  Status            $configured  the status of route_server.configured
+     *
+     * @return array{0: Status, 1: string, 2: array<string,mixed>}
+     */
+    private function deployed( Customer $c, VirtualInterface $vi, VlanInterface $vli, ?Router $router, Status $configured ): array
+    {
+        if( $router === null ) {
+            throw new LogicException( 'The route server is no longer loaded.' );
+        }
+
+        $since = $vi->physicalInterfaces->map( fn( PhysicalInterface $pi ) => $pi->updated_at )
+            ->push( $vli->updated_at, $c->updated_at, $c->datejoin ? Carbon::parse( $c->datejoin )->startOfDay() : null )
+            ->filter()
+            ->max();
+
+        $data = [
+            'handle'                => $router->handle,
+            'last_updated'          => $router->last_updated?->toIso8601String(),
+            'last_update_started'   => $router->last_update_started?->toIso8601String(),
+            'paused'                => (bool)$router->pause_updates,
+            'updating'              => $router->isUpdating(),
+            'changed_at'            => $since?->toIso8601String(),
+        ];
+
+        return match( true ) {
+            $configured !== Status::Pass        => [ Status::Skip, 'The VLAN interface is not in the route server configuration.', $data ],
+            $router->last_updated === null      => [ Status::Unknown, "Route server {$router->handle} has never reported an update of its configuration.", $data ],
+            $since === null || $router->last_updated->gte( $since )
+                                                => [ Status::Pass, "Route server {$router->handle} has updated its configuration since the VLAN interface last changed.", $data ],
+            $data[ 'paused' ]                   => [ Status::Pending, "Updates of route server {$router->handle} are paused; it has not updated its configuration "
+                                                        . "since the VLAN interface last changed.", $data ],
+            $data[ 'updating' ] === true        => [ Status::Pending, "Route server {$router->handle} is updating its configuration.", $data ],
+            default                             => [ Status::Pending, "Route server {$router->handle} has not updated its configuration since the VLAN "
+                                                        . 'interface last changed.', $data ],
         };
     }
 

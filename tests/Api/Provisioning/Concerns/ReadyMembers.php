@@ -33,6 +33,7 @@ use Illuminate\Testing\TestResponse;
 use IXP\Models\{
     Customer,
     PhysicalInterface,
+    Router,
     User,
     VirtualInterface,
     VlanInterface
@@ -140,6 +141,26 @@ trait ReadyMembers
                     'first_seen' => now(), 'last_seen' => now() ] );
             }
         }
+    }
+
+    /**
+     * Record an update of the configuration of every route server, as their update scripts
+     * report it through the API.
+     *
+     * @param  CarbonInterface|null  $at          when it finished; now by default
+     * @param  array<string,mixed>   $attributes  over: started a minute before, not paused
+     *
+     * @return void
+     */
+    protected function routeServersUpdated( ?CarbonInterface $at = null, array $attributes = [] ): void
+    {
+        $at ??= now();
+
+        DB::table( 'routers' )->where( 'type', Router::TYPE_ROUTE_SERVER )->update( array_merge( [
+            'last_updated'          => $at,
+            'last_update_started'   => $at->copy()->subMinute(),
+            'pause_updates'         => false,
+        ], $attributes ) );
     }
 
     /**
