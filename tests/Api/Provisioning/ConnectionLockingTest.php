@@ -22,9 +22,12 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Support\Facades\DB;
+
 use IXP\Models\{
     Customer,
     IPv4Address,
+    PhysicalInterface,
     SwitchPort,
     VirtualInterface
 };
@@ -65,6 +68,27 @@ class ConnectionLockingTest extends TestCase
      * CI data: switch 1 carries virtual interface 1, a LAG with channel group 1.
      */
     private const int SWITCH = 1;
+
+    /**
+     * CI data: virtual interface 1 is a LAG with physical interfaces 1 and 2 on switch 1, and
+     * virtual interface 2 a LAG with physical interface 3 alone, on switch 2.
+     */
+    private const int LAG_TWO_PORTS = 1;
+    private const int LAG_ONE_PORT  = 2;
+    private const int LAG_ONE_PORT_PI = 3;
+
+    /**
+     * The switches of a connection, as LagBookkeeping::switchIdsOf() reads them - and as
+     * lagSwitchRejection() does for a port which is not moving.
+     */
+    private const string SWITCHES_OF = '/^select distinct `switchid` from `switchport` where `id` in \(select `switchportid` '
+        . 'from `physicalinterface` where `virtualinterfaceid` = \?\)$/';
+
+    /**
+     * lagSwitchRejection() for a port which is moving: the other ports' switches.
+     */
+    private const string SWITCHES_OF_OTHERS = '/^select distinct `switchid` from `switchport` where `id` in \(select '
+        . '`switchportid` from `physicalinterface` where `virtualinterfaceid` = \? and `id` != \?\)$/';
 
     /**
      * A connection payload with LAG framing, on a free port of switch 1 in VLAN 1.
@@ -204,5 +228,94 @@ class ConnectionLockingTest extends TestCase
         $this->assertNull( Customer::where( 'shortname', 'locktestnogroup' )->first() );
         $this->assertSame( 0, IPv4Address::whereHas( 'vlanInterface.virtualInterface.customer',
             fn( $q ) => $q->where( 'shortname', 'locktestnogroup' ) )->count() );
+    }
+
+    // ---- the switches of a connection, under its lock ------------------------------------------
+
+    /**
+     * Move a physical interface to another switch - what the request this one waits for did.
+     *
+     * @param  int  $piId
+     * @param  int  $switchId
+     *
+     * @return void
+     */
+    private function moveToSwitch( int $piId, int $switchId ): void
+    {
+        DB::table( 'physicalinterface' )->where( 'id', $piId )->update( [ 'switchportid' => $this->freePort( $switchId )->id ] );
+    }
+
+    /**
+     * A port for a LAG whose only port is on the same switch - fine when checked. The request
+     * this one waited for moved that port to another switch: checked again under the lock, the
+     * new port would make the LAG span switches.
+     */
+    public function testAPortAddedToALagMovedMeanwhileToAnotherSwitchIsAConflict(): void
+    {
+        $this->interveneBeforeTransaction( self::SWITCHES_OF, 1,
+            fn() => $this->moveToSwitch( self::LAG_ONE_PORT_PI, 1 ), $ran );
+
+        $this->provisioning( 'POST', 'connection/' . self::LAG_ONE_PORT . '/physical-interface', [
+            'switch' => 2, 'switchportid' => $this->freePort( 2 )->id, 'speed' => 1000,
+        ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'A LAG cannot span switches. Nothing was created.' ) );
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertSame( 1, PhysicalInterface::where( 'virtualinterfaceid', self::LAG_ONE_PORT )->count() );
+    }
+
+    /**
+     * The same, the move committed after the switches to lock were read: the switch the LAG
+     * is on now is not locked. A conflict too - its channel groups would be checked without
+     * the lock.
+     */
+    public function testAConnectionWhosePortsMovedToASwitchNotLockedIsAConflict(): void
+    {
+        $this->interveneBeforeTransaction( self::SWITCHES_OF, 2,
+            fn() => $this->moveToSwitch( self::LAG_ONE_PORT_PI, 1 ), $ran );
+
+        $this->provisioning( 'POST', 'connection/' . self::LAG_ONE_PORT . '/physical-interface', [
+            'switch' => 2, 'switchportid' => $this->freePort( 2 )->id, 'speed' => 1000,
+        ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', 'The physical interfaces of connection ' . self::LAG_ONE_PORT . ' were moved to '
+                . 'another switch while this request was waiting for it. Nothing was changed - retry the request.' );
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertSame( 1, PhysicalInterface::where( 'virtualinterfaceid', self::LAG_ONE_PORT )->count() );
+    }
+
+    /**
+     * A move within the switch of a LAG, while its other port was moved to another switch.
+     */
+    public function testAMoveWithinALagWhoseOtherPortMovedMeanwhileIsAConflict(): void
+    {
+        $this->interveneBeforeTransaction( self::SWITCHES_OF_OTHERS, 1, fn() => $this->moveToSwitch( 2, 2 ), $ran );
+
+        $was = (int)PhysicalInterface::findOrFail( 1 )->switchportid;
+
+        $this->provisioning( 'POST', 'physical-interface/1/move', [ 'switch' => 1, 'switchportid' => $this->freePort( 1 )->id ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'A LAG cannot span switches. Nothing was moved.' ) );
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertSame( $was, (int)PhysicalInterface::findOrFail( 1 )->switchportid );
+    }
+
+    /**
+     * PATCH connection/{vi} locks the switches it read before its transaction; one of the ports
+     * has meanwhile moved to another.
+     */
+    public function testAChangeToAConnectionWhosePortsMovedMeanwhileIsAConflict(): void
+    {
+        $this->interveneBeforeTransaction( self::SWITCHES_OF, 1, fn() => $this->moveToSwitch( 2, 2 ), $ran );
+
+        $this->provisioning( 'PATCH', 'connection/' . self::LAG_TWO_PORTS, [ 'channelgroup' => 7 ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'were moved to another switch while this request was waiting' ) );
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertSame( 1, (int)VirtualInterface::findOrFail( self::LAG_TWO_PORTS )->channelgroup );
     }
 }

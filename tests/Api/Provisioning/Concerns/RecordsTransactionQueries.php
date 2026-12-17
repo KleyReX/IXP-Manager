@@ -90,6 +90,36 @@ trait RecordsTransactionQueries
     }
 
     /**
+     * Run a callback once, right after the nth statement matching the pattern which runs before
+     * any transaction - standing in for a concurrent request which commits between the checks a
+     * request makes and the locks it then takes.
+     *
+     * @param  string    $pattern  a regular expression, matched against the SQL in lower case
+     * @param  int       $nth
+     * @param  callable  $then
+     * @param  bool      $ran      set once the callback has run
+     *
+     * @return void
+     */
+    protected function interveneBeforeTransaction( string $pattern, int $nth, callable $then, ?bool &$ran ): void
+    {
+        $ran  = false;
+        $base = DB::transactionLevel();
+        $seen = 0;
+
+        DB::listen( function( QueryExecuted $q ) use ( $pattern, $nth, $then, &$ran, $base, &$seen ) {
+            if( $ran || $q->connection->transactionLevel() !== $base || !preg_match( $pattern, strtolower( $q->sql ) ) ) {
+                return;
+            }
+
+            if( ++$seen === $nth ) {
+                $ran = true;
+                $then();
+            }
+        } );
+    }
+
+    /**
      * The statements of the first transaction which ran a statement matching the pattern.
      *
      * @param  array<int,array<int,string>>  $transactions

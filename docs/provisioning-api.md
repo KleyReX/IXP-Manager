@@ -2000,7 +2000,10 @@ or a physical interface therefore runs in one transaction which first locks the 
 switches involved, then the connection's row. Creating a connection - `POST
 /member/{cust}/connection` and the connection of `POST /onboarding` - locks the switch of its port
 before it reads or writes anything else. The same lock means two removals cannot each take one of
-a connection's last two ports.
+a connection's last two ports. Which switches to lock is read before the transaction; if a
+request this one waited for has moved a port of the connection to a switch not locked, or to
+another switch than a new port's - a LAG across two switches - the answer is `409` and nothing is
+written: retry the request.
 
 **VLAN interfaces and MAC addresses.** Every write takes its locks in one order — the connection,
 the interface, the VLAN, then the addresses — so that two of them queue rather than deadlock. The

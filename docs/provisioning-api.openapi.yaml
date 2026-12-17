@@ -3356,6 +3356,12 @@ paths:
                     message: >-
                       No channel group could be assigned to the LAG of connection 501: Could not
                       assign a free channel group number. Nothing was changed.
+                switchesChanged:
+                  summary: a concurrent request moved a port of the connection to another switch
+                  value:
+                    message: >-
+                      The physical interfaces of connection 501 were moved to another switch while
+                      this request was waiting for it. Nothing was changed - retry the request.
         '422':
           description: |
             The completed record failed validation. Nothing was written.
@@ -3456,7 +3462,8 @@ paths:
           `GET /port/free` offers (a physical interface, the port or its switch inactive, a type
           which is not orderable) - `422`, as for `POST /member/{cust}/connection`;
         - the port is on another switch than the connection's other ports - `422`, a LAG cannot
-          span switches;
+          span switches; `409` when a concurrent request moved them there while this one waited
+          for the connection's lock;
         - the connection already has a port and is not LAG framed - `409`: the switch
           configuration of a connection without LAG framing carries only its first port. Switch
           LAG framing on with `PATCH /connection/{vi}` first;
@@ -3514,12 +3521,19 @@ paths:
         '409':
           description: |
             The connection's state refuses another port, or another request took the switch port
-            between the check and the insert. Nothing was created.
+            between the check and the insert, or moved a port of the connection to another switch
+            while this one waited for its lock. Nothing was created.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               examples:
+                switchesChanged:
+                  summary: a concurrent request moved a port of the connection to another switch
+                  value:
+                    message: >-
+                      The physical interfaces of connection 501 were moved to another switch while
+                      this request was waiting for it. Nothing was changed - retry the request.
                 notLagFramed:
                   summary: a second port on a connection without LAG framing
                   value:
@@ -3844,12 +3858,19 @@ paths:
         '409':
           description: |
             The channel group is in use on the new switch, the port was taken by a concurrent
-            request, or the interface is on a fanout port or in a core link. Nothing was moved.
+            request, a concurrent request moved another port of the connection to another switch,
+            or the interface is on a fanout port or in a core link. Nothing was moved.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               examples:
+                switchesChanged:
+                  summary: a concurrent request moved a port of the connection to another switch
+                  value:
+                    message: >-
+                      The physical interfaces of connection 501 were moved to another switch while
+                      this request was waiting for it. Nothing was changed - retry the request.
                 channelGroup:
                   summary: the new switch already uses the connection's channel group
                   value:

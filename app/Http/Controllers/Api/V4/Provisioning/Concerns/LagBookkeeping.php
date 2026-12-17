@@ -84,16 +84,31 @@ trait LagBookkeeping
      * The switches are locked in id order, and always before the connection, so that two
      * requests cannot each hold what the other waits for.
      *
+     * Which switches to lock is read before the transaction, and the request this one waited
+     * for may have moved a physical interface of the connection to another switch in the
+     * meantime. So the switches are read again once the connection is locked - nothing which
+     * locks it can change them any more - and a switch not locked is a ConnectionConflict: its
+     * channel groups would be checked unprotected, and a check made before the transaction,
+     * such as lagSwitchRejection(), decided on what is no longer there. Locking it now, after
+     * the connection, would break the order; the caller retries instead.
+     *
      * @param  VirtualInterface  $vi
      * @param  array<int,mixed>  $switchIds  read before the transaction - see switchIdsOf()
      *
      * @return void
+     *
+     * @throws ConnectionConflict
      */
     protected function lockConnection( VirtualInterface $vi, array $switchIds ): void
     {
-        $this->lockSwitches( $switchIds );
+        $locked = $this->lockSwitches( $switchIds );
 
         VirtualInterface::whereKey( $vi->id )->lockForUpdate()->value( 'id' );
+
+        if( array_diff( self::switchIdsOf( $vi ), $locked ) ) {
+            throw new ConnectionConflict( 'The physical interfaces of connection ' . $vi->id . ' were moved to another '
+                . 'switch while this request was waiting for it. Nothing was changed - retry the request.' );
+        }
     }
 
     /**
@@ -107,15 +122,18 @@ trait LagBookkeeping
      *
      * @param  array<int,mixed>  $switchIds
      *
-     * @return void
+     * @return array<int,int>  the ids locked
      */
-    protected function lockSwitches( array $switchIds ): void
+    protected function lockSwitches( array $switchIds ): array
     {
         $switchIds = array_values( array_unique( array_map( 'intval', array_filter( $switchIds ) ) ) );
 
-        if( $switchIds ) {
-            Switcher::whereIn( 'id', $switchIds )->orderBy( 'id' )->lockForUpdate()->pluck( 'id' );
+        if( !$switchIds ) {
+            return [];
         }
+
+        return Switcher::whereIn( 'id', $switchIds )->orderBy( 'id' )->lockForUpdate()->pluck( 'id' )
+            ->map( fn( $id ) => (int)$id )->all();
     }
 
     /**
