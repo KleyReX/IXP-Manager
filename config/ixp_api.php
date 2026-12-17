@@ -372,6 +372,21 @@ return [
             'retries'       => env( 'IXP_API_PROVISIONING_SNMP_POLL_RETRIES', 5 ),
             'deadline'      => env( 'IXP_API_PROVISIONING_SNMP_POLL_DEADLINE', 0 ),
         ],
+
+        /*
+        | What GET member/{cust}/readiness takes as current. It reads the
+        | database only, so it judges what other processes stored there.
+        */
+        'readiness' => [
+
+            /*
+            | How old the state of a switch port stored by the scheduled SNMP
+            | poll (switches:snmp-poll, every five minutes) may be, in minutes,
+            | before the readiness of the port is unknown. The default is the
+            | hour after which the web UI's port diagnostics call it stale.
+            */
+            'snmp_max_age_minutes' => (int) env( 'IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES', 60 ),
+        ],
     ],
 
     /*

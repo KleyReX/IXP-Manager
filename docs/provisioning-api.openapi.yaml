@@ -83,6 +83,7 @@ info:
     | `IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS` | `1000` | `POST /switch/{switch}/snmp-poll`: the timeout of one attempt of an SNMP request, in milliseconds - that of `switch:snmp-poll` |
     | `IXP_API_PROVISIONING_SNMP_POLL_RETRIES` | `5` | the same: how often a request without an answer is repeated before the poll stops |
     | `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE` | `0` | the same: seconds after which the poll stops; `0` for none. Set it below what the web server and proxies wait for an answer |
+    | `IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES` | `60` | how old the state of a switch port stored by the SNMP poll may be before `GET /member/{cust}/readiness` cannot tell its link |
 
     ## Conventions
 
@@ -240,6 +241,10 @@ tags:
       the SNMP poll of a switch's ports.
   - name: Onboarding
     description: A member, an optional user and an optional connection in one transaction.
+  - name: Readiness
+    description: |
+      Whether a member is set up completely, from what IXP Manager's database holds - and if
+      not, what is missing or still under way.
 
 paths:
 
@@ -7720,6 +7725,98 @@ paths:
         '503':
           $ref: '#/components/responses/AutoAddressUnavailable'
 
+  /member/{cust}/readiness:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/CustomerId'
+    get:
+      tags: [ Readiness ]
+      operationId: showMemberReadiness
+      summary: Whether a member is set up completely, and if not, what is missing
+      description: |
+        A verdict - `ready`, `ready_with_warnings`, `unknown`, `pending` or `not_ready` - and
+        the checks it rests on: the member, its users, connections, ports and addresses. Each
+        check has a stable `id` and `key`, a `status` and fixed `data` keys (see
+        `ReadinessCheck`). The heaviest status decides the verdict: `fail`, then `pending`, then
+        `unknown`, then `warn`; a skipped check does not count.
+
+        Reads IXP Manager's database only and writes nothing: no switch is polled - the state
+        of a port is what the scheduled SNMP poll stored last - and nothing is locked. `200`
+        for every member, one which is not ready included. Takes no parameters; any is a `422`.
+      responses:
+        '200':
+          description: The member's readiness.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ readiness ]
+                properties:
+                  readiness:
+                    $ref: '#/components/schemas/MemberReadiness'
+              example:
+                readiness:
+                  custid: 97
+                  verdict: pending
+                  ready: false
+                  generated_at: '2026-12-17T10:15:02+00:00'
+                  counts: { pass: 12, warn: 0, pending: 1, fail: 0, unknown: 0, skip: 1 }
+                  checks:
+                    - key: member.current
+                      id: member.current
+                      group: member
+                      status: pass
+                      source: database
+                      subject: { type: member, id: 97 }
+                      protocol: null
+                      router: null
+                      message: The member is current.
+                      data: { is_current: true, has_left: false, left: false, datejoin: '2026-12-01', dateleave: null }
+                    - key: port.status:physical_interface=501
+                      id: port.status
+                      group: port
+                      status: pending
+                      source: database
+                      subject: { type: physical_interface, id: 501 }
+                      protocol: null
+                      router: null
+                      message: 'The physical interface is not connected yet: Awaiting X-Connect.'
+                      data: { status: 4, speed: 10000, switch: 1, switch_name: switch1, switchport: 23,
+                              switchport_name: Ethernet23, fanout_physical_interface: null }
+                    - key: addresses.ip:vlan_interface=812:ipv6
+                      id: addresses.ip
+                      group: addresses
+                      status: skip
+                      source: database
+                      subject: { type: vlan_interface, id: 812 }
+                      protocol: 6
+                      router: null
+                      message: IPv6 is not enabled on the VLAN interface.
+                      data: { vlan: 1, vlan_name: Peering LAN, enabled: false, address: null, hostname: null }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            The request carries a parameter - this endpoint takes none.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: "Unknown parameter 'live'. This endpoint takes no parameters."
+                errors:
+                  live:
+                    - "Unknown parameter 'live'. This endpoint takes no parameters."
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
 components:
 
   securitySchemes:
@@ -12423,3 +12520,136 @@ components:
             id:
               type: integer
               description: '`virtualinterface.id`.'
+
+    MemberReadiness:
+      type: object
+      title: MemberReadiness
+      description: |
+        The readiness of a member, as `ReadinessPresenter::toArray()` builds it.
+      required: [ custid, verdict, ready, generated_at, counts, checks ]
+      properties:
+        custid:
+          type: integer
+        verdict:
+          type: string
+          enum: [ ready, ready_with_warnings, unknown, pending, not_ready ]
+          description: |
+            The heaviest status among the checks: any `fail` is `not_ready`, else any `pending`
+            is `pending`, else any `unknown` is `unknown`, else any `warn` is
+            `ready_with_warnings`, otherwise `ready`. Skipped checks do not count.
+        ready:
+          type: boolean
+          description: True for `ready` and `ready_with_warnings`.
+        generated_at:
+          type: string
+          format: date-time
+        counts:
+          type: object
+          description: How many checks have each status - every status, `0` for none.
+          required: [ pass, warn, pending, fail, unknown, skip ]
+          properties:
+            pass:
+              type: integer
+            warn:
+              type: integer
+            pending:
+              type: integer
+            fail:
+              type: integer
+            unknown:
+              type: integer
+            skip:
+              type: integer
+        checks:
+          type: array
+          description: |
+            Every check, in the order of `ReadinessCheck.id` - each at least once: a check of
+            connections or interfaces is there once per subject, or once for the member,
+            skipped, where it has none.
+          items:
+            $ref: '#/components/schemas/ReadinessCheck'
+
+    ReadinessCheck:
+      type: object
+      title: ReadinessCheck
+      description: |
+        One check of one subject. `data` has exactly the keys of its `id`, all `null` after an
+        error (`status` `unknown`) or where the check is there for a member without subjects:
+
+        | id | per | data |
+        | --- | --- | --- |
+        | `member.current` | member | `is_current`, `has_left`, `left`, `datejoin`, `dateleave` |
+        | `member.status` | member | `status` |
+        | `member.type` | member | `type`, `connections_expected` |
+        | `member.asn` | member | `autsys` |
+        | `member.contact` | member | `missing` |
+        | `users.enabled` | member | `users` (`user_id`, `privs`, `enabled`, `last_login_date`), `peeringdb_oauth` |
+        | `users.admin` | member | `admins` |
+        | `connection.present` | member | `connections`, `with_physical_interface`, `with_vlan_interface` |
+        | `connection.config` | connection | `findings` (`status`, `name`) |
+        | `port.status` | physical interface | `status`, `speed`, `switch`, `switch_name`, `switchport`, `switchport_name`, `fanout_physical_interface` |
+        | `port.link` | physical interface | `ifAdminStatus`, `ifOperStatus`, `ifHighSpeed`, `speed`, `lastSnmpPoll` |
+        | `addresses.ip` | VLAN interface and protocol | `vlan`, `vlan_name`, `enabled`, `address`, `hostname` |
+        | `addresses.mac` | VLAN interface | `vlan`, `mac_count` |
+
+        `is_current` is `GET /member/{cust}`'s (true through the leave date itself), `has_left`
+        too (any leave date is set); `left` is true once the leave date is today or earlier.
+        What each status of each check means is in the prose documentation (*Readiness*).
+      required: [ key, id, group, status, source, subject, protocol, router, message, data ]
+      properties:
+        key:
+          type: string
+          description: |
+            Unique within the answer: the id, then the subject unless it is the member, the
+            protocol and the route server - `addresses.ip:vlan_interface=77:ipv6`. Stable.
+        id:
+          type: string
+          enum: [ member.current, member.status, member.type, member.asn, member.contact,
+                  users.enabled, users.admin, connection.present, connection.config,
+                  port.status, port.link, addresses.ip, addresses.mac ]
+        group:
+          type: string
+          enum: [ member, users, connection, port, addresses ]
+          description: The part of `id` before the dot.
+        status:
+          $ref: '#/components/schemas/ReadinessStatus'
+        source:
+          type: string
+          enum: [ database ]
+          description: Where the check got its answer from - IXP Manager's database, for every check.
+        subject:
+          type: object
+          required: [ type, id ]
+          properties:
+            type:
+              type: string
+              enum: [ member, connection, physical_interface, vlan_interface ]
+            id:
+              type: integer
+              description: '`cust.id`, `virtualinterface.id`, `physicalinterface.id` or `vlaninterface.id`.'
+        protocol:
+          type: [ integer, 'null' ]
+          enum: [ 4, 6, null ]
+        router:
+          type: [ integer, 'null' ]
+          description: The route server (`routers.id`) of a check of one, else null.
+        message:
+          type: string
+          description: What was found, in English. Not a stable identifier - match on `id`, `key` and `status`.
+        data:
+          type: object
+          description: The fixed keys of the check's `id` - see above.
+
+    ReadinessStatus:
+      type: string
+      title: ReadinessStatus
+      description: |
+        - `pass`: as it should be
+        - `warn`: works, but somebody should look at it
+        - `pending`: not done yet, and expected to come about without anything in IXP Manager
+          being corrected - a cross-connect, the join date, the member's side of a link, the
+          member's status set to normal once it is connected
+        - `fail`: not done, and will not be until something in IXP Manager is changed
+        - `unknown`: IXP Manager's data cannot tell, or the check failed with an error
+        - `skip`: does not apply to this member
+      enum: [ pass, warn, pending, fail, unknown, skip ]

@@ -35,15 +35,17 @@ zero disables), `manage_superusers` (default false: superusers are left to the w
 ports*), `duplicate_asn` (`IXP_API_PROVISIONING_DUPLICATE_ASN`, default `allow`: whether a
 new member may have an AS number another member holds - see *An AS number in use*),
 `auto_ip.exclude` (`IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, default empty: addresses and networks
-`"auto"` never hands out - see *Creating a connection*) and `snmp_poll.timeout_ms`, `.retries` and
+`"auto"` never hands out - see *Creating a connection*), `snmp_poll.timeout_ms`, `.retries` and
 `.deadline` (`IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS`, `_RETRIES`, `_DEADLINE`, defaults 1000,
-5 and 0 for none: the bounds of an SNMP poll of a switch - see *Discovering switch ports*). The
-rate limit counts only requests which passed everything in front of it — the allow-lists, the
-key and its privilege, the ids in the path and `X-Correlation-Id` — so callers sharing an
-address do not share it and requests with an invalid key do not use it up. A request over the
-limit gets `429` with `Retry-After`. Every answer to a request which counted carries
-`X-RateLimit-Limit` and `X-RateLimit-Remaining`, an error of the endpoint included; a request
-refused before the limit gets neither, and with a zero limit no answer does.
+5 and 0 for none: the bounds of an SNMP poll of a switch - see *Discovering switch ports*) and
+`readiness.snmp_max_age_minutes` (`IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES`, default
+60: how old the stored state of a switch port may be - see *Readiness*). The rate limit counts
+only requests which passed everything in front of it — the allow-lists, the key and its
+privilege, the ids in the path and `X-Correlation-Id` — so callers sharing an address do not
+share it and requests with an invalid key do not use it up. A request over the limit gets `429`
+with `Retry-After`. Every answer to a request which counted carries `X-RateLimit-Limit` and
+`X-RateLimit-Remaining`, an error of the endpoint included; a request refused before the limit
+gets neither, and with a zero limit no answer does.
 
 `allowed_ips` - the global list and the list of a key - is checked against the address Laravel
 reports for the request, which honours `TRUSTED_PROXIES` and `TRUSTED_HEADERS` (see
@@ -2722,6 +2724,116 @@ This endpoint does not orchestrate anything beyond the database. Rolling configu
 switches, regenerating route server configuration and updating reverse DNS remain the caller's
 responsibility; it only makes the IXP Manager side of an order indivisible.
 
+## Readiness
+
+```http
+GET /admin/api/v4/provisioning/member/{cust}/readiness
+```
+
+Whether a member is set up completely - "is it done?" - and if not, what is missing or still
+under way: for an ordering system which has created a member, its users and its connections and
+wants to know before it tells the customer. One verdict, and the checks it rests on.
+
+It reads IXP Manager's database and nothing else, and writes nothing. No switch is polled and
+nothing is locked: the state of a port is what the scheduled SNMP poll stored last. It takes no
+parameters - any is a `422`. The answer is `200` for every member, one which is not ready
+included: that is a state, not an error.
+
+```json
+{ "readiness": { "custid": 97, "verdict": "pending", "ready": false,
+    "generated_at": "2026-12-17T10:15:02+00:00",
+    "counts": { "pass": 12, "warn": 0, "pending": 1, "fail": 0, "unknown": 0, "skip": 1 },
+    "checks": [
+      { "key": "member.current", "id": "member.current", "group": "member", "status": "pass",
+        "source": "database", "subject": { "type": "member", "id": 97 }, "protocol": null,
+        "router": null, "message": "The member is current.",
+        "data": { "is_current": true, "has_left": false, "left": false,
+                  "datejoin": "2026-12-01", "dateleave": null } },
+      { "key": "port.status:physical_interface=501", "id": "port.status", "group": "port",
+        "status": "pending", "source": "database",
+        "subject": { "type": "physical_interface", "id": 501 }, "protocol": null, "router": null,
+        "message": "The physical interface is not connected yet: Awaiting X-Connect.",
+        "data": { "status": 4, "speed": 10000, "switch": 1, "switch_name": "switch1",
+                  "switchport": 23, "switchport_name": "Ethernet23",
+                  "fanout_physical_interface": null } },
+      "..." ] } }
+```
+
+Every check has one of six statuses:
+
+| status | meaning |
+| --- | --- |
+| `pass` | as it should be |
+| `warn` | works, but somebody should look at it |
+| `pending` | not done yet, and expected to come about in the course of things, without anything in IXP Manager being corrected: a cross-connect, the join date, the member's side of a link - or the member's status being set to normal once it is connected |
+| `fail` | not done, and will not be until something in IXP Manager is changed |
+| `unknown` | IXP Manager's data cannot tell - a switch port the SNMP poll has not reached lately, say; or the check failed with an error, which its `message` says and the log explains |
+| `skip` | does not apply to this member |
+
+The heaviest status of all checks decides the `verdict`: any `fail` makes it `not_ready`, else
+any `pending` makes it `pending`, else any `unknown` makes it `unknown`, else any `warn` makes it
+`ready_with_warnings`; otherwise it is `ready`. A skipped check does not count. `ready` is true
+for `ready` and `ready_with_warnings`. `counts` has every status, with `0` for none.
+
+- `id` names the check; `key` tells the checks of one answer apart - the id, then the subject
+  (unless it is the member), the protocol and the route server:
+  `addresses.ip:vlan_interface=77:ipv6`. Both are stable; `message` - what was found, in
+  English, for a person - is not.
+- `subject` is what the check is about, with its id: the `member`, a `connection` (virtual
+  interface), a `physical_interface` or a `vlan_interface`. A check of connections or
+  interfaces is in the answer once per subject. Where the member has none, it is there once for
+  the member, `skip`, with every data key `null` - so every check is in every answer, in the
+  order of the table below.
+- `protocol` is `4` or `6` for a check of one protocol, else `null`; `router` the id of the route
+  server for a check of one, else `null`.
+- `source` is `database` for every check.
+- `data` has the keys listed below, always all of them; after an error they are all `null`.
+  Codes are IXP Manager's integers (`status`, `type`), dates `Y-m-d`, times ISO 8601. No secret
+  is among them, and users appear by id only.
+
+| check | per | status | `data` |
+| --- | --- | --- | --- |
+| `member.current` | member | `fail` without a join date and once the member has left; `pending` before its join date; `warn` with a leave date in the future | `is_current`, `has_left`, `left`, `datejoin`, `dateleave` |
+| `member.status` | member | `pass` normal, `pending` not connected, `fail` suspended | `status` |
+| `member.type` | member | `pass` full, pro-bono and associate members; `warn` internal ones (infrastructure of the exchange) | `type`, `connections_expected` (false for an associate member) |
+| `member.asn` | member | `fail` without an AS number; `skip` for an associate member | `autsys` |
+| `member.contact` | member | `warn` without a peering or a NOC email address; `skip` for an associate member | `missing`: `peeringemail`, `nocemail` |
+| `users.enabled` | member | `fail` when no enabled user is linked to the member - `warn` where its users can log in with PeeringDB (`AUTH_PEERINGDB_ENABLED` and the member's `peeringdb_oauth`) | `users`: `user_id`, `privs`, `enabled`, `last_login_date` of each link; `peeringdb_oauth` |
+| `users.admin` | member | `warn` when no enabled user administers the member (privilege 2 or more); `skip` without an enabled user | `admins` |
+| `connection.present` | member | `fail` without a connection which has a physical interface and a VLAN interface | `connections`, `with_physical_interface`, `with_vlan_interface` |
+| `connection.config` | connection | the checks of the web UI's connection diagnostics (`VirtualInterfaceDiagnosticSuite`) which read the connection only - port types, LAG, LAG speeds, trunk, MTU; an error there fails, a warning warns | `findings`: `status` and `name` of each which did not pass. The names are the diagnostics', not part of this contract. |
+| `port.status` | physical interface | `pass` connected; `pending` quarantine, awaiting cross-connect, not connected; `fail` disabled, or on no switch port | `status`, `speed`, `switch`, `switch_name`, `switchport`, `switchport_name`, `fanout_physical_interface` |
+| `port.link` | physical interface | from the switch port as the SNMP poll stored it: `fail` not up, for a connected interface - `pending` for one not connected yet; `warn` up at another speed than configured; `unknown` never polled, or not within `snmp_max_age_minutes`; `skip` on a switch which is not polled (inactive, polling off or no SNMP community) and for a disabled interface | `ifAdminStatus`, `ifOperStatus`, `ifHighSpeed` (the switch port's, as SNMP reports them), `speed` (configured), `lastSnmpPoll` |
+| `addresses.ip` | VLAN interface and protocol | `fail` for a protocol enabled without an address; `skip` for one not enabled. A VLAN interface with neither protocol has one check without a protocol: `fail` - `skip` in a private VLAN. | `vlan`, `vlan_name`, `enabled`, `address`, `hostname` |
+| `addresses.mac` | VLAN interface | `warn` without a configured MAC address | `vlan`, `mac_count` |
+
+An associate member has no connections: all checks after `users.admin` are skipped for it.
+
+**Current, has left, left.** `member.current` reports three answers to "is the member still
+here?", and they differ:
+
+- `is_current` - joined on or before today, and the leave date, if any, not passed:
+  `Customer::SQL_CUST_CURRENT`, which decides whether the member is in the switch, route server
+  and IX-F exports - as `GET /member/{cust}` reports it. True through the leave date itself.
+- `has_left` - a leave date is set, any, one in the future included (`Customer::hasLeft()`), as
+  `GET /member/{cust}` reports it.
+- `left` - the leave date is today or earlier: the member has left, as IXP Manager refuses its
+  users' logins and as `duplicate_asn` reads it (see *An AS number in use*).
+
+On its leave date a member has `left` and is still current; with a leave date ahead it
+`has_left` and has not `left`. The check fails once the member has `left`, and warns while a
+leave date lies ahead.
+
+The checks of connections and ports call the logic IXP Manager decides these things with: the
+member's type, status and dates through `Customer` and `GET /member/{cust}`'s `is_current`, the
+configuration of a connection through the web UI's diagnostics. Their thresholds are
+configurable: `ixp_api.provisioning.readiness.snmp_max_age_minutes`
+(`IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES`, default 60 - the hour after which the
+web UI's port diagnostics call the stored state stale; the poll runs every five minutes).
+
+The answer costs a fixed number of queries, however many connections the member has - about a
+dozen.
+
 ## Validation
 
 The API form requests **extend the web ones** rather than restating their rules, so a rule
@@ -3129,6 +3241,12 @@ the same moment queues rather than deadlocks.
   interface at all, writes what it found - as the scheduled poll would five minutes later all
   the same. It names such findings in `warnings` rather than refusing; whether a connection has
   to move to another port is decided by somebody who has looked.
+- **No live check of a member's readiness.** `GET /member/{cust}/readiness` reads the database:
+  it does not poll a switch port, ping an address or ask a route server about a session - the
+  web UI's diagnostics do that, for a person to read. What it knows of a port is what the
+  scheduled SNMP poll stored last.
+- **No event when a member becomes ready.** The verdict is worked out when it is asked for, and
+  not stored; nothing records when it changed, and no webhook reports it. A caller asks again.
 
 ## Webhooks
 
@@ -3140,7 +3258,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 48 paths with 74 operations, 114 schemas, every field derived from the controllers,
+build step. 49 paths with 75 operations, 117 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 

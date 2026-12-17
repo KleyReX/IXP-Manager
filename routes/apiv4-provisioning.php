@@ -175,3 +175,6 @@ Route::delete( 'note/{cn}',          'NoteController@destroy' )->name( 'api-v4-p
 
 // ---- snmp port discovery ------------------------------------------------
 Route::post( 'switch/{switch}/snmp-poll', 'SnmpPollController@poll' )->name( 'api-v4-provisioning@switch-snmp-poll' );
+
+// ---- readiness ----------------------------------------------------------
+Route::get( 'member/{cust}/readiness', 'ReadinessController@show' )->name( 'api-v4-provisioning@member-readiness-show' );

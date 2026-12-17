@@ -1,0 +1,633 @@
+<?php
+
+namespace Tests\Api\Provisioning;
+
+/*
+ * Copyright (C) 2026 KleyReX. All Rights Reserved.
+ *
+ * This file is part of IXP Manager.
+ *
+ * IXP Manager is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation, version v2.0 of the License.
+ *
+ * IXP Manager is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License v2.0
+ * along with IXP Manager.  If not, see:
+ *
+ * http://www.gnu.org/licenses/gpl-2.0.html
+ */
+
+use Illuminate\Support\Facades\{
+    DB,
+    Log
+};
+use Illuminate\Testing\TestResponse;
+
+use IXP\Models\{
+    Customer,
+    CustomerToUser,
+    PhysicalInterface,
+    User
+};
+
+use IXP\Services\Diagnostics\DiagnosticResult;
+
+use IXP\Support\Provisioning\Readiness\{
+    Check,
+    ReadinessInspector,
+    Report,
+    Status
+};
+
+use OSS_SNMP\MIBS\Iface;
+
+use Tests\Api\Provisioning\Concerns\ReadyMembers;
+use Tests\TestCase;
+
+/**
+ * GET member/{cust}/readiness: the answer, its guards, and the checks of the member, its users,
+ * connections, ports and addresses.
+ *
+ * @author     KleyReX
+ * @category   IXP
+ * @package    Tests\Api\Provisioning
+ * @copyright  Copyright (C) 2026 KleyReX
+ * @license    http://www.gnu.org/licenses/gpl-2.0.html GNU GPL V2.0
+ */
+class ReadinessTest extends TestCase
+{
+    use ReadyMembers;
+
+    /**
+     * The queries ReadinessInspector::inspect() runs for a member with connections - however
+     * many it has.
+     */
+    private const int QUERIES = 12;
+
+    // ------------------------------------------------------------------------------ helpers
+
+    /**
+     * What every answer is: the contract of the representation.
+     *
+     * @param  TestResponse  $r
+     * @param  bool          $evaluated  whether every check is to have been evaluated
+     *
+     * @return void
+     */
+    private function assertContract( TestResponse $r, bool $evaluated = true ): void
+    {
+        $r->assertOk();
+
+        $readiness = $r->json( 'readiness' );
+
+        $this->assertSame( [ 'custid', 'verdict', 'ready', 'generated_at', 'counts', 'checks' ], array_keys( $readiness ) );
+        $this->assertContains( $readiness[ 'verdict' ], Report::VERDICTS );
+        $this->assertSame( in_array( $readiness[ 'verdict' ], [ 'ready', 'ready_with_warnings' ], true ), $readiness[ 'ready' ] );
+        $this->assertMatchesRegularExpression( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/', $readiness[ 'generated_at' ] );
+
+        $counts = array_fill_keys( array_column( Status::cases(), 'value' ), 0 );
+
+        foreach( $readiness[ 'checks' ] as $check ) {
+            $this->assertSame( [ 'key', 'id', 'group', 'status', 'source', 'subject', 'protocol', 'router', 'message', 'data' ], array_keys( $check ) );
+            $this->assertArrayHasKey( $check[ 'id' ], ReadinessInspector::CHECKS );
+            $this->assertSame( ReadinessInspector::CHECKS[ $check[ 'id' ] ], array_keys( $check[ 'data' ] ), $check[ 'key' ] );
+            $this->assertSame( explode( '.', $check[ 'id' ] )[ 0 ], $check[ 'group' ] );
+            $this->assertSame( 'database', $check[ 'source' ] );
+            $this->assertContains( $check[ 'subject' ][ 'type' ], Check::SUBJECT_TYPES );
+            $this->assertIsInt( $check[ 'subject' ][ 'id' ] );
+
+            if( $evaluated ) {
+                $this->assertNotSame( ReadinessInspector::UNEVALUATED, $check[ 'message' ], $check[ 'key' ] );
+            }
+
+            $counts[ $check[ 'status' ] ]++;
+        }
+
+        $this->assertSame( $counts, $readiness[ 'counts' ] );
+
+        $keys = array_column( $readiness[ 'checks' ], 'key' );
+        $this->assertSame( $keys, array_values( array_unique( $keys ) ), 'the keys are unique' );
+
+        // every check is in every answer, in the order of the catalogue
+        $ids = array_values( array_unique( array_column( $readiness[ 'checks' ], 'id' ) ) );
+        $this->assertSame( array_keys( ReadinessInspector::CHECKS ), $ids );
+    }
+
+    /**
+     * Run the inspector directly and count its queries.
+     *
+     * @param  Customer  $c
+     *
+     * @return int
+     */
+    private function queriesOf( Customer $c ): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        app( ReadinessInspector::class )->inspect( $c );
+
+        $n = count( DB::getQueryLog() );
+
+        DB::disableQueryLog();
+
+        return $n;
+    }
+
+    /**
+     * The statements which write, of what a request runs.
+     *
+     * @param  callable  $request
+     *
+     * @return array<int,string>
+     */
+    private function writesOf( callable $request ): array
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $request();
+
+        $sql = array_column( DB::getQueryLog(), 'query' );
+
+        DB::disableQueryLog();
+
+        return array_values( array_unique( array_filter( $sql, fn( string $q ) => (bool)preg_match( '/^\s*(insert|update|delete|replace)\b/i', $q ) ) ) );
+    }
+
+    // ------------------------------------------------------------------------------ the answer
+
+    public function test_a_member_set_up_completely_is_ready(): void
+    {
+        $c = $this->readyMember( 'readyall' );
+
+        $r = $this->readiness( $c );
+
+        $this->assertContract( $r );
+
+        $r->assertJsonPath( 'readiness.custid', $c->id )
+            ->assertJsonPath( 'readiness.verdict', 'ready' )
+            ->assertJsonPath( 'readiness.ready', true );
+
+        $this->assertSame( [], array_diff( $this->statuses( $r ), [ 'pass', 'skip' ] ) );
+
+        $check = $this->checkOf( $r, 'member.current' );
+        $this->assertSame( [ 'type' => 'member', 'id' => $c->id ], $check[ 'subject' ] );
+        $this->assertNull( $check[ 'protocol' ] );
+        $this->assertNull( $check[ 'router' ] );
+    }
+
+    public function test_the_ci_member_with_two_lags(): void
+    {
+        $r = $this->readiness( 2 );
+
+        $this->assertContract( $r );
+
+        // HEAnet: virtual interface 1 with physical interfaces 1 and 2, virtual interface 2 with 3
+        foreach( [ 'connection.config:connection=1', 'connection.config:connection=2', 'port.status:physical_interface=1',
+                     'port.status:physical_interface=2', 'port.status:physical_interface=3', 'port.link:physical_interface=3',
+                     'addresses.ip:vlan_interface=1:ipv4', 'addresses.ip:vlan_interface=2:ipv6', 'addresses.mac:vlan_interface=2' ] as $key ) {
+            $this->checkOf( $r, $key );
+        }
+
+        // never polled in the CI data
+        $this->assertSame( 'unknown', $this->checkOf( $r, 'port.link:physical_interface=1' )[ 'status' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'unknown' );
+    }
+
+    public function test_an_unknown_member_or_an_id_which_is_not_a_number_is_404(): void
+    {
+        $this->readiness( 99999999 )->assertNotFound();
+        $this->provisioning( 'GET', 'member/2abc/readiness' )->assertNotFound();
+    }
+
+    public function test_only_a_superuser_key_may_ask(): void
+    {
+        $this->readiness( 2, self::API_KEY_CUSTUSER )->assertForbidden();
+        $this->readiness( 2, self::API_KEY_CUSTADMIN )->assertForbidden();
+    }
+
+    public function test_any_parameter_is_refused(): void
+    {
+        foreach( [
+            'live=bgp'              => [ 'live' ],
+            'timeout=3'             => [ 'timeout' ],
+            'live=bgp&timeout=2'    => [ 'live', 'timeout' ],
+            'verbose=1'             => [ 'verbose' ],
+        ] as $query => $fields ) {
+            $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+                ->getJson( "/admin/api/v4/provisioning/member/2/readiness?{$query}" )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( $fields )
+                ->assertJsonPath( "errors.{$fields[0]}.0", "Unknown parameter '{$fields[0]}'. This endpoint takes no parameters." );
+        }
+    }
+
+    public function test_it_writes_nothing(): void
+    {
+        $c  = $this->readyMember( 'readyro' );
+        $sp = DB::table( 'switchport' )->where( 'id', $this->onlyPhysicalInterface( $this->onlyConnection( $c ) )->switchportid )->first();
+
+        $ping      = $this->writesOf( fn() => $this->provisioning( 'GET', 'ping' )->assertOk() );
+        $readiness = $this->writesOf( fn() => $this->readiness( $c )->assertOk() );
+
+        // nothing but what every request writes - when the key was last used, at most
+        $this->assertSame( $ping, $readiness );
+
+        $this->assertEquals( $sp, DB::table( 'switchport' )->where( 'id', $sp->id )->first() );
+    }
+
+    public function test_the_number_of_queries_does_not_grow_with_the_connections(): void
+    {
+        $c = $this->readyMember( 'readyqueries' );
+
+        $this->assertSame( self::QUERIES, $this->queriesOf( $c ) );
+
+        // a LAG of two ports, and one with IPv4 only
+        $second = $this->createConnection( $c->id, $this->freePort( 1 ), [ 'vlanid' => 1, 'lag_framing' => true ] );
+        $this->createConnection( $c->id, $this->freePort( 1 ), [ 'vlanid' => 1, 'ipv6enabled' => false ] );
+
+        $this->provisioning( 'POST', "connection/{$second->id}/physical-interface", [
+            'switch' => 1, 'switchportid' => $this->freePort( 1 )->id, 'speed' => 10000,
+        ] )->assertStatus( 201 );
+
+        $this->assertSame( self::QUERIES, $this->queriesOf( $c->fresh() ) );
+    }
+
+    // ------------------------------------------------------------------------------ member
+
+    public function test_a_member_without_a_connection_is_not_ready(): void
+    {
+        $id = $this->provisioning( 'POST', 'member', [
+            'name' => 'Readiness Test bare', 'shortname' => 'readybare', 'abbreviatedName' => 'readybare',
+            'type' => Customer::TYPE_FULL, 'status' => Customer::STATUS_NORMAL, 'datejoin' => '2026-01-01', 'autsys' => 65554,
+        ] )->assertStatus( 201 )->json( 'member.id' );
+
+        $r = $this->readiness( $id );
+
+        $this->assertContract( $r );
+        $r->assertJsonPath( 'readiness.verdict', 'not_ready' )->assertJsonPath( 'readiness.ready', false );
+
+        $this->assertSame( 'fail', $this->checkOf( $r, 'connection.present' )[ 'status' ] );
+        $this->assertSame( [ 'connections' => 0, 'with_physical_interface' => 0, 'with_vlan_interface' => 0 ],
+            $this->checkOf( $r, 'connection.present' )[ 'data' ] );
+        $this->assertSame( 'fail', $this->checkOf( $r, 'users.enabled' )[ 'status' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, 'users.admin' )[ 'status' ] );
+        $this->assertSame( 'warn', $this->checkOf( $r, 'member.contact' )[ 'status' ] );
+
+        foreach( [ 'connection.config', 'port.status', 'port.link', 'addresses.ip', 'addresses.mac' ] as $key ) {
+            $check = $this->checkOf( $r, $key );
+            $this->assertSame( 'skip', $check[ 'status' ], $key );
+            $this->assertSame( [ 'type' => 'member', 'id' => $id ], $check[ 'subject' ] );
+            $this->assertSame( [], array_filter( $check[ 'data' ], fn( $v ) => $v !== null ) );
+        }
+    }
+
+    public function test_current_joined_and_left(): void
+    {
+        $c = $this->readyMember( 'readydates' );
+
+        $cases = [
+            // datejoin, dateleave => status, is_current, has_left, left
+            [ now()->addDay(), null,                 'pending', false, false, false ],
+            [ null, null,                            'fail',    false, false, false ],
+            [ now()->subYear(), now()->subDay(),     'fail',    false, true,  true  ],
+            [ now()->subYear(), now(),               'fail',    true,  true,  true  ],
+            [ now()->subYear(), now()->addMonth(),   'warn',    true,  true,  false ],
+            [ now()->subYear(), null,                'pass',    true,  false, false ],
+        ];
+
+        foreach( $cases as [ $join, $leave, $status, $current, $hasLeft, $left ] ) {
+            DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'datejoin' => $join?->format( 'Y-m-d' ), 'dateleave' => $leave?->format( 'Y-m-d' ) ] );
+
+            $check = $this->checkOf( $this->readiness( $c ), 'member.current' );
+
+            $label = 'join ' . ( $join?->format( 'Y-m-d' ) ?? 'null' ) . ', leave ' . ( $leave?->format( 'Y-m-d' ) ?? 'null' );
+            $this->assertSame( $status, $check[ 'status' ], $label );
+            $this->assertSame( [
+                'is_current'    => $current,
+                'has_left'      => $hasLeft,
+                'left'          => $left,
+                'datejoin'      => $join?->format( 'Y-m-d' ),
+                'dateleave'     => $leave?->format( 'Y-m-d' ),
+            ], $check[ 'data' ], $label );
+        }
+    }
+
+    public function test_status(): void
+    {
+        $c = $this->readyMember( 'readystatus' );
+
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'status' => Customer::STATUS_SUSPENDED ] );
+        $r = $this->readiness( $c );
+        $this->assertSame( 'fail', $this->checkOf( $r, 'member.status' )[ 'status' ] );
+        $this->assertSame( [ 'status' => Customer::STATUS_SUSPENDED ], $this->checkOf( $r, 'member.status' )[ 'data' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'not_ready' );
+
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'status' => Customer::STATUS_NOTCONNECTED ] );
+        $r = $this->readiness( $c );
+        $this->assertSame( 'pending', $this->checkOf( $r, 'member.status' )[ 'status' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'pending' )->assertJsonPath( 'readiness.ready', false );
+
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'status' => 9 ] );
+        $this->assertSame( 'unknown', $this->checkOf( $this->readiness( $c ), 'member.status' )[ 'status' ] );
+    }
+
+    public function test_an_internal_member_is_ready_with_a_warning(): void
+    {
+        $c = $this->readyMember( 'readyinternal' );
+
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'type' => Customer::TYPE_INTERNAL ] );
+
+        $r = $this->readiness( $c );
+
+        $this->assertSame( 'warn', $this->checkOf( $r, 'member.type' )[ 'status' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'ready_with_warnings' )->assertJsonPath( 'readiness.ready', true );
+
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'type' => Customer::TYPE_PROBONO ] );
+        $this->readiness( $c )->assertJsonPath( 'readiness.verdict', 'ready' );
+    }
+
+    public function test_an_associate_member_needs_no_connection(): void
+    {
+        $id = $this->provisioning( 'POST', 'member', [
+            'name' => 'Readiness Test associate', 'shortname' => 'readyassoc', 'abbreviatedName' => 'readyassoc',
+            'type' => Customer::TYPE_ASSOCIATE, 'status' => Customer::STATUS_NORMAL, 'datejoin' => '2026-01-01',
+        ] )->assertStatus( 201 )->json( 'member.id' );
+
+        $this->provisioning( 'POST', "member/{$id}/user", [
+            'name' => 'Readiness Test User', 'username' => 'readyassoc-user', 'email' => 'readyassoc@example.com',
+            'privs' => User::AUTH_CUSTADMIN, 'send_welcome_email' => false,
+        ] )->assertStatus( 201 );
+
+        $r = $this->readiness( $id );
+
+        $this->assertContract( $r );
+        $r->assertJsonPath( 'readiness.verdict', 'ready' );
+
+        $this->assertSame( [ 'type' => Customer::TYPE_ASSOCIATE, 'connections_expected' => false ], $this->checkOf( $r, 'member.type' )[ 'data' ] );
+        $this->assertSame( 'pass', $this->checkOf( $r, 'member.type' )[ 'status' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, 'member.asn' )[ 'status' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, 'member.contact' )[ 'status' ] );
+
+        foreach( $r->json( 'readiness.checks' ) as $check ) {
+            if( !in_array( $check[ 'group' ], [ 'member', 'users' ], true ) ) {
+                $this->assertSame( 'skip', $check[ 'status' ], $check[ 'key' ] );
+                $this->assertSame( 'Associate members have no connections.', $check[ 'message' ] );
+            }
+        }
+    }
+
+    public function test_asn_and_contacts(): void
+    {
+        $c = $this->readyMember( 'readyasn' );
+
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'autsys' => null, 'nocemail' => '' ] );
+
+        $r = $this->readiness( $c );
+
+        $this->assertSame( 'fail', $this->checkOf( $r, 'member.asn' )[ 'status' ] );
+        $this->assertSame( [ 'autsys' => null ], $this->checkOf( $r, 'member.asn' )[ 'data' ] );
+        $this->assertSame( 'warn', $this->checkOf( $r, 'member.contact' )[ 'status' ] );
+        $this->assertSame( [ 'missing' => [ 'nocemail' ] ], $this->checkOf( $r, 'member.contact' )[ 'data' ] );
+    }
+
+    // ------------------------------------------------------------------------------ users
+
+    public function test_users(): void
+    {
+        $c    = $this->readyMember( 'readyusers' );
+        $link = CustomerToUser::where( 'customer_id', $c->id )->firstOrFail();
+
+        $r = $this->readiness( $c );
+        $this->assertSame( [ 'users' => [ [ 'user_id' => $link->user_id, 'privs' => User::AUTH_CUSTADMIN, 'enabled' => true, 'last_login_date' => null ] ],
+            'peeringdb_oauth' => false ], $this->checkOf( $r, 'users.enabled' )[ 'data' ] );
+        $this->assertSame( [ 'admins' => 1 ], $this->checkOf( $r, 'users.admin' )[ 'data' ] );
+
+        // a user, but none who administers the member
+        DB::table( 'customer_to_users' )->where( 'id', $link->id )->update( [ 'privs' => User::AUTH_CUSTUSER ] );
+        $r = $this->readiness( $c );
+        $this->assertSame( 'pass', $this->checkOf( $r, 'users.enabled' )[ 'status' ] );
+        $this->assertSame( 'warn', $this->checkOf( $r, 'users.admin' )[ 'status' ] );
+        $this->assertSame( [ 'admins' => 0 ], $this->checkOf( $r, 'users.admin' )[ 'data' ] );
+
+        // only a disabled user
+        DB::table( 'user' )->where( 'id', $link->user_id )->update( [ 'disabled' => 1 ] );
+        $r = $this->readiness( $c );
+        $this->assertSame( 'fail', $this->checkOf( $r, 'users.enabled' )[ 'status' ] );
+        $this->assertFalse( $this->checkOf( $r, 'users.enabled' )[ 'data' ][ 'users' ][ 0 ][ 'enabled' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, 'users.admin' )[ 'status' ] );
+
+        // ... whose users can log in with PeeringDB instead
+        config( [ 'auth.peeringdb.enabled' => true ] );
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'peeringdb_oauth' => true ] );
+        $r = $this->readiness( $c );
+        $this->assertSame( 'warn', $this->checkOf( $r, 'users.enabled' )[ 'status' ] );
+        $this->assertTrue( $this->checkOf( $r, 'users.enabled' )[ 'data' ][ 'peeringdb_oauth' ] );
+    }
+
+    // ------------------------------------------------------------------------------ connections
+
+    public function test_the_configuration_of_a_connection_comes_from_the_diagnostics(): void
+    {
+        $c  = $this->readyMember( 'readyconfig' );
+        $vi = $this->onlyConnection( $c );
+
+        DB::table( 'virtualinterface' )->where( 'id', $vi->id )->update( [ 'mtu' => 1400 ] );
+
+        $check = $this->checkOf( $this->readiness( $c ), "connection.config:connection={$vi->id}" );
+
+        $this->assertSame( 'fail', $check[ 'status' ] );
+        $this->assertSame( [ 'type' => 'connection', 'id' => $vi->id ], $check[ 'subject' ] );
+        $this->assertSame( [ [ 'status' => 'fail', 'name' => 'L2 MTU - <1500 (1400)' ] ], $check[ 'data' ][ 'findings' ] );
+
+        DB::table( 'virtualinterface' )->where( 'id', $vi->id )->update( [ 'mtu' => 4000 ] );
+        $this->assertSame( 'warn', $this->checkOf( $this->readiness( $c ), "connection.config:connection={$vi->id}" )[ 'status' ] );
+    }
+
+    public function test_a_check_which_throws_is_unknown_and_logged(): void
+    {
+        $c  = $this->readyMember( 'readythrows' );
+        $vi = $this->onlyConnection( $c );
+        $pi = $this->onlyPhysicalInterface( $vi );
+
+        // the port types of the diagnostics read the switch port of every physical interface
+        DB::table( 'physicalinterface' )->where( 'id', $pi->id )->update( [ 'switchportid' => null ] );
+
+        Log::spy();
+
+        $r = $this->readiness( $c );
+
+        $this->assertContract( $r, false );
+
+        $check = $this->checkOf( $r, "connection.config:connection={$vi->id}" );
+        $this->assertSame( 'unknown', $check[ 'status' ] );
+        $this->assertSame( ReadinessInspector::UNEVALUATED, $check[ 'message' ] );
+        $this->assertSame( [ 'findings' => null ], $check[ 'data' ] );
+
+        $this->assertSame( 'fail', $this->checkOf( $r, "port.status:physical_interface={$pi->id}" )[ 'status' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, "port.link:physical_interface={$pi->id}" )[ 'status' ] );
+
+        Log::shouldHaveReceived( 'warning' )->withArgs( fn( string $m ) => str_contains( $m, "readiness check connection.config (connection {$vi->id})" ) )->once();
+    }
+
+    // ------------------------------------------------------------------------------ ports
+
+    public function test_the_status_of_a_port(): void
+    {
+        $c  = $this->readyMember( 'readyport' );
+        $pi = $this->onlyPhysicalInterface( $this->onlyConnection( $c ) );
+
+        foreach( [
+            PhysicalInterface::STATUS_XCONNECT      => 'pending',
+            PhysicalInterface::STATUS_QUARANTINE    => 'pending',
+            PhysicalInterface::STATUS_NOTCONNECTED  => 'pending',
+            PhysicalInterface::STATUS_DISABLED      => 'fail',
+            PhysicalInterface::STATUS_CONNECTED     => 'pass',
+        ] as $status => $expected ) {
+            DB::table( 'physicalinterface' )->where( 'id', $pi->id )->update( [ 'status' => $status ] );
+
+            $check = $this->checkOf( $this->readiness( $c ), "port.status:physical_interface={$pi->id}" );
+
+            $this->assertSame( $expected, $check[ 'status' ], "status {$status}" );
+            $this->assertSame( $status, $check[ 'data' ][ 'status' ] );
+        }
+
+        $this->assertSame( [
+            'status'                    => PhysicalInterface::STATUS_CONNECTED,
+            'speed'                     => 10000,
+            'switch'                    => 1,
+            'switch_name'               => 'switch1',
+            'switchport'                => $pi->switchportid,
+            'switchport_name'           => $pi->switchPort->name,
+            'fanout_physical_interface' => null,
+        ], $check[ 'data' ] );
+    }
+
+    public function test_the_link_of_a_port_as_the_snmp_poll_stored_it(): void
+    {
+        $c   = $this->readyMember( 'readylink' );
+        $pi  = $this->onlyPhysicalInterface( $this->onlyConnection( $c ) );
+        $key = "port.link:physical_interface={$pi->id}";
+
+        $link = function( array $state, array $interface = [], array $switch = [] ) use( $c, $key ) : array {
+            $p = $this->onlyPhysicalInterface( $this->onlyConnection( $c ) );
+
+            DB::table( 'physicalinterface' )->where( 'id', $p->id )->update( array_merge( [ 'status' => PhysicalInterface::STATUS_CONNECTED ], $interface ) );
+            DB::table( 'switch' )->where( 'id', 1 )->update( array_merge( [ 'active' => true, 'poll' => true, 'snmppasswd' => 'public' ], $switch ) );
+            $this->snmpState( $p, $state );
+
+            return $this->checkOf( $this->readiness( $c ), $key );
+        };
+
+        $this->assertSame( 'pass', $link( [] )[ 'status' ] );
+        $this->assertSame( 'fail', $link( [ 'ifOperStatus' => Iface::IF_OPER_STATUS_DOWN ] )[ 'status' ] );
+        $this->assertSame( 'fail', $link( [ 'ifAdminStatus' => Iface::IF_ADMIN_STATUS_DOWN, 'ifOperStatus' => Iface::IF_OPER_STATUS_DOWN ] )[ 'status' ] );
+        $this->assertSame( 'pending', $link( [ 'ifOperStatus' => Iface::IF_OPER_STATUS_DOWN ], [ 'status' => PhysicalInterface::STATUS_XCONNECT ] )[ 'status' ] );
+        $this->assertSame( 'pass', $link( [], [ 'status' => PhysicalInterface::STATUS_QUARANTINE ] )[ 'status' ] );
+        $this->assertSame( 'skip', $link( [], [ 'status' => PhysicalInterface::STATUS_DISABLED ] )[ 'status' ] );
+        $this->assertSame( 'warn', $link( [ 'ifHighSpeed' => 1000 ] )[ 'status' ] );
+        $this->assertSame( 'unknown', $link( [ 'lastSnmpPoll' => now()->subHours( 2 )->format( 'Y-m-d H:i:s' ) ] )[ 'status' ] );
+        $this->assertSame( 'unknown', $link( [ 'lastSnmpPoll' => null ] )[ 'status' ] );
+
+        // a switch which is not polled cannot tell
+        $this->assertSame( 'skip', $link( [ 'ifOperStatus' => Iface::IF_OPER_STATUS_DOWN ], [], [ 'poll' => false ] )[ 'status' ] );
+        $this->assertSame( 'skip', $link( [ 'ifOperStatus' => Iface::IF_OPER_STATUS_DOWN ], [], [ 'active' => false ] )[ 'status' ] );
+        $this->assertSame( 'skip', $link( [ 'ifOperStatus' => Iface::IF_OPER_STATUS_DOWN ], [], [ 'snmppasswd' => '' ] )[ 'status' ] );
+
+        // the age limit is configurable
+        config( [ 'ixp_api.provisioning.readiness.snmp_max_age_minutes' => 180 ] );
+        $check = $link( [ 'lastSnmpPoll' => now()->subHours( 2 )->format( 'Y-m-d H:i:s' ), 'ifHighSpeed' => 1000 ] );
+        $this->assertSame( 'warn', $check[ 'status' ] );
+        $this->assertSame( [ 'ifAdminStatus', 'ifOperStatus', 'ifHighSpeed', 'speed', 'lastSnmpPoll' ], array_keys( $check[ 'data' ] ) );
+        $this->assertSame( [ Iface::IF_ADMIN_STATUS_UP, Iface::IF_OPER_STATUS_UP, 1000, 10000 ], array_slice( array_values( $check[ 'data' ] ), 0, 4 ) );
+    }
+
+    // ------------------------------------------------------------------------------ addresses
+
+    public function test_addresses_and_macs(): void
+    {
+        $c   = $this->readyMember( 'readyaddr' );
+        $vli = $this->onlyVlanInterface( $this->onlyConnection( $c ) );
+
+        // IPv6 enabled without an address
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'ipv6addressid' => null, 'ipv6hostname' => 'v6.example.com' ] );
+        DB::table( 'l2address' )->where( 'vlan_interface_id', $vli->id )->delete();
+
+        $r = $this->readiness( $c );
+
+        $check = $this->checkOf( $r, "addresses.ip:vlan_interface={$vli->id}:ipv6" );
+        $this->assertSame( 'fail', $check[ 'status' ] );
+        $this->assertSame( 6, $check[ 'protocol' ] );
+        $this->assertSame( [ 'vlan' => 1, 'vlan_name' => 'Peering LAN 1', 'enabled' => true, 'address' => null, 'hostname' => 'v6.example.com' ], $check[ 'data' ] );
+        $this->assertSame( 'pass', $this->checkOf( $r, "addresses.ip:vlan_interface={$vli->id}:ipv4" )[ 'status' ] );
+
+        $this->assertSame( 'warn', $this->checkOf( $r, "addresses.mac:vlan_interface={$vli->id}" )[ 'status' ] );
+        $this->assertSame( [ 'vlan' => 1, 'mac_count' => 0 ], $this->checkOf( $r, "addresses.mac:vlan_interface={$vli->id}" )[ 'data' ] );
+
+        // neither protocol: one check without a protocol
+        DB::table( 'vlaninterface' )->where( 'id', $vli->id )->update( [ 'ipv4enabled' => false, 'ipv6enabled' => false ] );
+        $r = $this->readiness( $c );
+        $this->assertSame( 'fail', $this->checkOf( $r, "addresses.ip:vlan_interface={$vli->id}" )[ 'status' ] );
+        $this->assertNull( $this->checkOf( $r, "addresses.ip:vlan_interface={$vli->id}" )[ 'protocol' ] );
+
+        // ... which a private VLAN does not need
+        DB::table( 'vlan' )->where( 'id', 1 )->update( [ 'private' => true ] );
+        $this->assertSame( 'skip', $this->checkOf( $this->readiness( $c ), "addresses.ip:vlan_interface={$vli->id}" )[ 'status' ] );
+    }
+
+    // ------------------------------------------------------------------------------ verdict
+
+    public function test_the_verdict_is_decided_by_the_heaviest_status(): void
+    {
+        $report = fn( Status ...$statuses ) => tap( new Report( 1, now() ), function( Report $r ) use( $statuses ) {
+            foreach( $statuses as $i => $s ) {
+                $r->add( new Check( 'member.current', $s, '', [], 'member', $i ) );
+            }
+        } );
+
+        $this->assertSame( 'ready', $report()->verdict() );
+        $this->assertSame( 'ready', $report( Status::Skip )->verdict() );
+        $this->assertSame( 'ready', $report( Status::Pass, Status::Skip )->verdict() );
+        $this->assertSame( 'ready_with_warnings', $report( Status::Pass, Status::Warn, Status::Skip )->verdict() );
+        $this->assertSame( 'unknown', $report( Status::Warn, Status::Unknown, Status::Pass )->verdict() );
+        $this->assertSame( 'pending', $report( Status::Unknown, Status::Pending, Status::Warn )->verdict() );
+        $this->assertSame( 'not_ready', $report( Status::Pending, Status::Fail, Status::Unknown, Status::Warn )->verdict() );
+
+        $this->assertTrue( $report( Status::Warn )->ready() );
+        $this->assertFalse( $report( Status::Unknown )->ready() );
+
+        $this->assertSame( [ 'pass' => 1, 'warn' => 2, 'pending' => 0, 'fail' => 0, 'unknown' => 0, 'skip' => 1 ],
+            $report( Status::Warn, Status::Pass, Status::Skip, Status::Warn )->counts() );
+    }
+
+    public function test_the_results_of_the_diagnostics(): void
+    {
+        foreach( [
+            DiagnosticResult::TYPE_FATAL    => Status::Fail,
+            DiagnosticResult::TYPE_ERROR    => Status::Fail,
+            DiagnosticResult::TYPE_WARN     => Status::Warn,
+            DiagnosticResult::TYPE_GOOD     => Status::Pass,
+            DiagnosticResult::TYPE_INFO     => Status::Pass,
+            DiagnosticResult::TYPE_UNKNOWN  => Status::Unknown,
+            DiagnosticResult::TYPE_DEBUG    => Status::Pass,
+            DiagnosticResult::TYPE_TRACE    => Status::Pass,
+        ] as $result => $status ) {
+            $this->assertSame( $status, Status::fromDiagnostic( $result ), DiagnosticResult::$RESULT_TYPES_TEXT[ $result ] );
+        }
+    }
+
+    public function test_a_key_names_the_subject_the_protocol_and_the_router(): void
+    {
+        $this->assertSame( 'member.current', ( new Check( 'member.current', Status::Pass, '', [], 'member', 5 ) )->key() );
+        $this->assertSame( 'addresses.ip:vlan_interface=77:ipv6', ( new Check( 'addresses.ip', Status::Pass, '', [], 'vlan_interface', 77, 6 ) )->key() );
+        $this->assertSame( 'route_server.deployed:vlan_interface=77:ipv4:router=6',
+            ( new Check( 'route_server.deployed', Status::Pass, '', [], 'vlan_interface', 77, 4, 6 ) )->key() );
+        $this->assertSame( 'route_server', ( new Check( 'route_server.deployed', Status::Pass, '', [], 'member', 1 ) )->group() );
+    }
+}
