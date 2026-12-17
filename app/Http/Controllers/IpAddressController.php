@@ -298,11 +298,11 @@ class IpAddressController extends Controller
      *
      * @return string[]
      *
-     * @throws
+     * @throws \IPTools\Exception\IpException
      *
      * @psalm-return list<string>
      */
-    private static function generateSequentialAddresses( IPToolsNetwork $network, bool $decimal = false, bool $overflow = true ): array
+    public static function generateSequentialAddresses( IPToolsNetwork $network, bool $decimal = false, bool $overflow = true ): array
     {
         $addresses = [];
 
