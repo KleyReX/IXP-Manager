@@ -24,6 +24,7 @@ namespace IXP\Jobs\Provisioning;
 
 use Throwable;
 
+use Illuminate\Cache\Lock as CacheLock;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -76,7 +77,10 @@ use IXP\Tasks\Irrdb\{
  * (UpdateDb::lockFor()) with the refresh's id as their owner before it queues the job, and this
  * job releases them once the refresh has ended, however it ended - so that from the request to
  * the end of the refresh the scheduled update, the web UI and another refresh leave the member
- * alone.
+ * alone. The job renews them when it starts, for their full lifetime: a job which waited in the
+ * queue for most of it still holds them for as long as the worker lets it run. A job which
+ * starts when they have expired - queued for longer than they last - does nothing, as somebody
+ * else may be updating the member by then.
  *
  * It runs where the installation runs its jobs: in the request with QUEUE_CONNECTION=sync (the
  * default), in a queue worker otherwise. For a worker:
@@ -110,7 +114,8 @@ final class RefreshMemberIrrdb extends Job implements ShouldQueue
     public int $tries = 1;
 
     /**
-     * A worker stops the job after the lifetime of the locks it holds.
+     * A worker stops the job after the lifetime of the locks it holds, which it renews when it
+     * starts.
      *
      * @var int
      */
@@ -202,6 +207,16 @@ final class RefreshMemberIrrdb extends Job implements ShouldQueue
         $this->result = array_fill_keys( MemberIrrdb::TYPES, null );
 
         try {
+            if( !$this->renewLocks() ) {
+                IrrdbRefreshRuns::failed( $this->customerId, $this->runId, 'internal', 'The refresh no longer held its locks '
+                    . 'when it started - it was queued for longer than they last (' . UpdateDb::LOCK_SECONDS . ' seconds), or the '
+                    . 'cache lost them - so nothing was done.' );
+
+                Log::warning( "Provisioning API: IRRDB refresh {$this->runId} of member id {$this->customerId} no longer held "
+                    . 'its locks when it started, so nothing was done' );
+                return;
+            }
+
             $irrdb = app( IrrQuerier::class );
 
             if( !( $c = Customer::find( $this->customerId ) ) ) {
@@ -291,6 +306,30 @@ final class RefreshMemberIrrdb extends Job implements ShouldQueue
         }
 
         IrrdbRefreshRuns::lock( $this->customerId, $this->runId )?->release();
+    }
+
+    /**
+     * Renew the refresh's locks for their full lifetime from now - as long as the worker lets the
+     * job run. False if the refresh does not hold all of them any more: they expired while it was
+     * queued, or the cache lost them.
+     *
+     * Every lock of Laravel's cache stores can be renewed, by its owner only; one which cannot
+     * throws, and the refresh fails.
+     *
+     * @return bool
+     */
+    private function renewLocks(): bool
+    {
+        $locks   = array_map( fn( string $type ) => UpdateDb::lockFor( $this->customerId, $type, $this->runId ), $this->types );
+        $locks[] = IrrdbRefreshRuns::lock( $this->customerId, $this->runId );
+
+        foreach( $locks as $lock ) {
+            if( !$lock instanceof CacheLock || !$lock->refresh() ) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

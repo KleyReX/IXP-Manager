@@ -10441,9 +10441,10 @@ components:
           type: string
           enum: [ queued, running, completed, failed, lost ]
           description: |
-            `lost`: still queued or running an hour after it was queued, when its locks have
-            expired - the process which was to run it never reported back (a queue worker which
-            died, or none running at all).
+            `lost`: still queued an hour after it was queued, or still running an hour after it
+            started, when its locks have expired - the process which was to run it never reported
+            back (a queue worker which died, or none running at all). Should it reach a worker
+            after all, it does nothing.
         types:
           type: array
           items:

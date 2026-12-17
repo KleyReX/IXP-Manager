@@ -1954,9 +1954,10 @@ scheduled update deletes it.
     "error": null }
 ```
 
-- `state`: `queued`, `running`, `completed`, `failed` - or `lost`: still queued or running an
-  hour after it was queued, when its locks have expired. The process which was to run it never
-  reported back: a queue worker which died, or none running at all. Start another one.
+- `state`: `queued`, `running`, `completed`, `failed` - or `lost`: still queued an hour after
+  it was queued, or still running an hour after it started, when its locks have expired. The
+  process which was to run it never reported back: a queue worker which died, or none running
+  at all. Start another one. Should the old one reach a worker after all, it does nothing.
 - `result`, per type - null for a type which was not refreshed or not reached - and per
   protocol - null for one which was not refreshed: `updated` (the stored data now matches the
   IRRDB; `total` entries in the answer, `added` new, `removed` no longer there), `irr_empty`
@@ -2006,11 +2007,14 @@ runs a queue worker. If the caller gives up waiting, the refresh still runs to i
 /member/{cust}/irrdb` reports it.
 
 **In a queue worker** the job is tried once - a failed refresh is reported, not repeated
-against the IRRDB - and may run for an hour (the lifetime of its locks) instead of the worker's
-default of 60 seconds. A queue delivers a job again when it has not finished within its
-connection's `retry_after` - 90 seconds in `config/queue.php`, which a large member exceeds. The
-refresh ignores that second delivery and runs on, but it leaves an entry in `failed_jobs`
-(`MaxAttemptsExceededException`) which can be disregarded.
+against the IRRDB - and may run for an hour from when it starts instead of the worker's default
+of 60 seconds: it renews its locks then, for as long. A job which reaches a worker only after
+its locks have expired - more than an hour after the request - does nothing and is recorded as
+`failed`, as the scheduled update or another refresh may be at the member by then. A queue
+delivers a job again when it has not finished within its connection's `retry_after` - 90
+seconds in `config/queue.php`, which a large member exceeds. The refresh ignores that second
+delivery and runs on, but it leaves an entry in `failed_jobs` (`MaxAttemptsExceededException`)
+which can be disregarded.
 
 No webhook events: the stored prefixes and ASNs are not among the resources webhooks report,
 and nothing in the member's representation changes.

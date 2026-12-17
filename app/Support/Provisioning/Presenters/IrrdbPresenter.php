@@ -101,9 +101,10 @@ final class IrrdbPresenter
     /**
      * A refresh as IrrdbRefreshRuns records it, or null for none.
      *
-     * A refresh which is still queued or running when its locks have expired
-     * (UpdateDb::LOCK_SECONDS after it was queued) is `lost`: the process which was to run it
-     * never reported back - a queue worker which died, or none running at all.
+     * A refresh which is still queued or running when its locks have expired is `lost`: the
+     * process which was to run it never reported back - a queue worker which died, or none
+     * running at all. They last UpdateDb::LOCK_SECONDS from when it was queued, and as long
+     * again from when it started, when the job renews them.
      *
      * @param  array<string,mixed>|null  $run
      *
@@ -118,7 +119,7 @@ final class IrrdbPresenter
         $state = $run[ 'state' ];
 
         if( in_array( $state, [ 'queued', 'running' ], true )
-            && Carbon::parse( $run[ 'queued_at' ] )->addSeconds( UpdateDb::LOCK_SECONDS )->isPast() ) {
+            && Carbon::parse( $run[ 'started_at' ] ?? $run[ 'queued_at' ] )->addSeconds( UpdateDb::LOCK_SECONDS )->isPast() ) {
             $state = 'lost';
         }
 

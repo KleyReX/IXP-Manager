@@ -148,6 +148,24 @@ class IrrdbRefreshTest extends TestCase
     }
 
     /**
+     * A query utility which counts the queries - rather than one which refuses them, as the job
+     * catches what a mock throws.
+     */
+    private function countQueries(): \stdClass
+    {
+        $queries = new \stdClass();
+        $queries->n = 0;
+
+        $q = $this->mockQuerier();
+        $q->shouldReceive( 'getPrefixList', 'getAsnList' )->andReturnUsing( function() use ( $queries ) {
+            $queries->n++;
+            return [];
+        } );
+
+        return $queries;
+    }
+
+    /**
      * The job Queue::fake() caught.
      */
     private function pushedJob(): RefreshMemberIrrdb
@@ -933,6 +951,115 @@ class IrrdbRefreshTest extends TestCase
 
         $this->travel( UpdateDb::LOCK_SECONDS + 1 )->seconds();
 
+        $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )->assertJsonPath( 'irrdb.refresh.state', 'lost' );
+
+        $this->travelBack();
+    }
+
+    public function test_a_job_whose_locks_have_expired_leaves_a_newer_refresh_alone(): void
+    {
+        Queue::fake();
+
+        $c = $this->irrdbMember( [ 'ipv6enabled' => false ] );
+        $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertStatus( 202 );
+        $old = $this->pushedJob();
+
+        // no worker for more than an hour - the refresh is lost, and the caller starts another one:
+        $this->travel( UpdateDb::LOCK_SECONDS + 1 )->seconds();
+        $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )->assertJsonPath( 'irrdb.refresh.state', 'lost' );
+
+        $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertStatus( 202 );
+        $record = IrrdbRefreshRuns::latest( $c->id );
+
+        // then the worker comes back, and gets to the old job first:
+        $queries = $this->countQueries();
+        Log::spy();
+
+        $old->handle();
+
+        $this->assertSame( 0, $queries->n );
+        $this->assertSame( $record, IrrdbRefreshRuns::latest( $c->id ) );
+        $this->assertFalse( $this->lockFree( $c, 'prefix' ) );
+        $this->assertFalse( $this->refreshLockFree( $c ) );
+        Log::shouldHaveReceived( 'warning' )->with( Mockery::pattern( "/{$old->runId}.*nothing was done/" ) )->once();
+
+        $this->travelBack();
+    }
+
+    public function test_a_job_whose_locks_have_expired_is_recorded_as_failed(): void
+    {
+        Queue::fake();
+
+        $c = $this->irrdbMember( [ 'ipv6enabled' => false ] );
+        $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertStatus( 202 );
+        $job = $this->pushedJob();
+
+        $this->travel( UpdateDb::LOCK_SECONDS + 1 )->seconds();
+
+        // the scheduled update has been at the member in the meantime:
+        $scheduler = UpdateDb::lockFor( $c, 'prefix' );
+        $this->assertTrue( $scheduler->get() );
+
+        $queries = $this->countQueries();
+
+        $job->handle();
+
+        $this->assertSame( 0, $queries->n );
+
+        $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )
+            ->assertJsonPath( 'irrdb.refresh.id', $job->runId )
+            ->assertJsonPath( 'irrdb.refresh.state', 'failed' )
+            ->assertJsonPath( 'irrdb.refresh.error.kind', 'internal' )
+            ->assertJsonPath( 'irrdb.refresh.result', [ 'prefix' => null, 'asn' => null ] );
+
+        $this->assertStringContainsString( 'nothing was done', IrrdbRefreshRuns::latest( $c->id )[ 'error' ][ 'message' ] );
+
+        // the lock somebody else holds now stays theirs:
+        $this->assertFalse( $this->lockFree( $c, 'prefix' ) );
+        $scheduler->release();
+
+        $this->travelBack();
+    }
+
+    public function test_a_job_which_starts_late_holds_its_locks_for_their_lifetime_from_its_start(): void
+    {
+        Queue::fake();
+
+        $c = $this->irrdbMember( [ 'ipv6enabled' => false ] );
+        $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertStatus( 202 );
+        $job = $this->pushedJob();
+
+        // the worker gets to the job 50 minutes after the request ...
+        $this->travel( UpdateDb::LOCK_SECONDS - 600 )->seconds();
+
+        $during = [];
+
+        $this->mockQuerier()->expects( 'getPrefixList' )->with( 'as64511', 4 )->andReturnUsing( function() use ( $c, &$during ) {
+            // ... and the refresh takes 20 minutes, past the hour after the request:
+            $this->travel( 1200 )->seconds();
+
+            $during = [
+                'prefix'  => $this->lockFree( $c, 'prefix' ),
+                'refresh' => $this->refreshLockFree( $c ),
+                'state'   => $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )->json( 'irrdb.refresh.state' ),
+            ];
+
+            return [ '192.0.2.0/24' ];
+        } );
+
+        $job->handle();
+
+        $this->assertSame( [ 'prefix' => false, 'refresh' => false, 'state' => 'running' ], $during );
+        $this->assertSame( 'completed', IrrdbRefreshRuns::latest( $c->id )[ 'state' ] );
+        $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
+
+        // a refresh still running an hour after it started is lost:
+        IrrdbRefreshRuns::queued( $c, 'stuck', [ 'prefix' ], [ 4 ], 'someone' );
+        IrrdbRefreshRuns::running( $c->id, 'stuck' );
+        $this->travel( UpdateDb::LOCK_SECONDS - 1 )->seconds();
+        $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )->assertJsonPath( 'irrdb.refresh.state', 'running' );
+        $this->travel( 2 )->seconds();
         $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )->assertJsonPath( 'irrdb.refresh.state', 'lost' );
 
         $this->travelBack();
