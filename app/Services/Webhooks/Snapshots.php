@@ -63,9 +63,8 @@ use IXP\Support\Provisioning\Presenters\{
  *                returns it - a superset of the connection's own VLAN interface shape, which
  *                adds the configured MAC addresses
  *   switch_port  SwitchPortPresenter: type, active, assignment and whether port/free offers it
- *   note         NotePresenter; the API has no endpoint for notes. A private note - shown to
- *                superusers only - is no note at all unless IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES
- *                is set (hidden())
+ *   note         GET note/{cn}. A private note - shown to superusers only - is no note at all
+ *                unless IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES is set (hidden())
  *
  * A snapshot is always read fresh from the database, never from a model in memory: the recorder
  * takes the "before" snapshot while a model already holds its new, unsaved values.

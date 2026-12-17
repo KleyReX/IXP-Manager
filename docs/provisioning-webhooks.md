@@ -252,7 +252,7 @@ applied with the same code as a `GET`. Secrets are never part of it: no password
 secret (only `ipv4bgpmd5secret_set` / `ipv6bgpmd5secret_set`), no SNMP community, no token. Nor,
 unless asked for, is what a receiver does not need for provisioning: private notes
 (`IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES`) and the address of a user's last login
-(`IXP_WEBHOOKS_INCLUDE_LOGIN_IP`). Notes have no provisioning API endpoint.
+(`IXP_WEBHOOKS_INCLUDE_LOGIN_IP`).
 
 | Resource | `data` is | Events |
 | --- | --- | --- |
@@ -261,7 +261,7 @@ unless asked for, is what a receiver does not need for provisioning: private not
 | `contact` | `GET contact/{contact}`, roles included | `contact.created`, `contact.updated`, `contact.deleted` |
 | `connection` | `GET connection/{vi}`, with each VLAN interface as `GET vlan-interface/{vli}` returns it (a superset of the connection's own VLAN interface shape, adding the configured MACs as `mac_addresses`) | `connection.created`, `connection.updated`, `connection.deleted` |
 | `switch_port` | `{id, name, switch, switch_name, infrastructure, type, active, physical_interface, connection, custid, free}` | `switch_port.updated`; `switch_port.created` / `.deleted` when a port is discovered or removed |
-| `note` | `{id, custid, title, note, private, created_at, updated_at}`; private notes only if `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` is true | `note.created`, `note.updated`, `note.deleted` |
+| `note` | `GET note/{cn}`; private notes only if `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` is true | `note.created`, `note.updated`, `note.deleted` |
 | - | `{message, endpoint}` | `webhook.ping`, from `webhooks:ping` only |
 
 ### member.*
@@ -456,7 +456,9 @@ Exclude it with `IXP_WEBHOOKS_EXCLUDE_EVENTS=switch_port.created` if that is noi
 
 ### note.*
 
-Staff notes on a member (`admin/api/v4/customer-note`, used by the member overview page).
+Staff notes on a member, written on the member overview page (`admin/api/v4/customer-note`) or
+through `POST member/{cust}/note`, `PATCH note/{cn}` and `DELETE note/{cn}`. A change of `private`
+alone sends none of IXP Manager's note emails, from either, but is reported like any other change.
 `private` notes are shown to superusers only, and are not sent unless
 `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES=true`: until then a note made private is reported as
 `note.deleted` and one made public as `note.created`. Switching the setting reports nothing by

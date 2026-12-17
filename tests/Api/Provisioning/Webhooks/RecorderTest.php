@@ -695,6 +695,76 @@ class RecorderTest extends TestCase
     }
 
     /**
+     * The note endpoints: one event per change, from the provisioning API with the caller's key
+     * and correlation id, and as data what GET note/{cn} returns. A change of `private` alone,
+     * which sends no email, is an event all the same; a PATCH which changes nothing is none.
+     */
+    public function testNotesWrittenThroughTheApi(): void
+    {
+        Mail::fake();
+        $this->enableWebhooks( [], [ 'include_private_notes' => true ] );
+
+        $id = $this->provisioningWith( 'POST', 'member/2/note', [ 'title' => 'Order 4711', 'note' => 'Cross-connect *ordered*' ],
+            [ 'X-Correlation-Id' => 'order-4711' ] )->assertCreated()->json( 'note.id' );
+
+        $created = $this->onlyEnvelope( 'note.created' );
+
+        $this->assertSame( [ 'type' => 'note', 'id' => $id, 'member_id' => 2 ], $created[ 'resource' ] );
+        $this->assertSame( 'provisioning_api', $created[ 'origin' ][ 'channel' ] );
+        $this->assertSame( 'api-v4-provisioning@note-store', $created[ 'origin' ][ 'route' ] );
+        $this->assertSame( $this->apiKeyId(), $created[ 'origin' ][ 'api_key_id' ] );
+        $this->assertSame( 'order-4711', $created[ 'origin' ][ 'correlation_id' ] );
+        $this->assertSame( $this->provisioning( 'GET', "note/{$id}" )->json( 'note' ), $created[ 'data' ] );
+        $this->assertTrue( $created[ 'data' ][ 'private' ] );
+
+        $this->provisioningWith( 'PATCH', "note/{$id}", [ 'private' => false ], [ 'X-Correlation-Id' => 'order-4711-publish' ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'private' ] );
+        $this->provisioning( 'PATCH', "note/{$id}", [ 'private' => false, 'title' => 'Order 4711' ] )
+            ->assertOk()->assertJsonPath( 'changed', [] );
+
+        $updated = $this->onlyEnvelope( 'note.updated' );
+
+        $this->assertSame( 'api-v4-provisioning@note-update', $updated[ 'origin' ][ 'route' ] );
+        $this->assertSame( 'order-4711-publish', $updated[ 'origin' ][ 'correlation_id' ] );
+        $this->assertSame( [ '/private' ], $this->changedPaths( $updated ) );
+        $this->assertSame( $this->provisioning( 'GET', "note/{$id}" )->json( 'note' ), $updated[ 'data' ] );
+
+        $this->provisioning( 'DELETE', "note/{$id}" )->assertOk();
+
+        $deleted = $this->onlyEnvelope( 'note.deleted' );
+
+        $this->assertSame( 'api-v4-provisioning@note-destroy', $deleted[ 'origin' ][ 'route' ] );
+        $this->assertSame( 'Order 4711', $deleted[ 'data' ][ 'title' ] );
+        $this->assertFalse( $deleted[ 'data' ][ 'private' ] );
+
+        $this->assertSame( [ 'note.created', 'note.updated', 'note.deleted' ], $this->eventTypes(),
+            'nothing else - the key owner\'s preferences are not touched' );
+    }
+
+    /**
+     * A note created through the API is private unless asked otherwise, and a private note is
+     * left out unless IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES is set: made public, it is created as
+     * far as the receiver is concerned.
+     */
+    public function testAPrivateNoteWrittenThroughTheApiIsLeftOut(): void
+    {
+        Mail::fake();
+        $this->enableWebhooks();
+
+        $id = $this->provisioning( 'POST', 'member/3/note', [ 'title' => 'Internal', 'note' => 'Payment reminder sent' ] )
+            ->assertCreated()->json( 'note.id' );
+
+        $this->assertSame( [], $this->eventTypes(), 'a private note is not announced' );
+
+        $this->provisioning( 'PATCH', "note/{$id}", [ 'private' => false ] )->assertOk();
+
+        $event = $this->onlyEnvelope( 'note.created' );
+
+        $this->assertSame( 'api-v4-provisioning@note-update', $event[ 'origin' ][ 'route' ] );
+        $this->assertSame( 'Payment reminder sent', $event[ 'data' ][ 'note' ] );
+    }
+
+    /**
      * IXP_WEBHOOKS_INCLUDE_CONSOLE=false leaves out what artisan, the scheduler and queue workers
      * change.
      */
