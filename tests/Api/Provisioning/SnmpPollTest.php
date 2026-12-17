@@ -683,8 +683,9 @@ class SnmpPollTest extends TestCase
         $before = $this->stored();
 
         $this->poll( $this->switch, [ 'dry_run' => true ] )->assertStatus( 503 )->assertExactJson( [
-            'message' => 'Switch snmp-test-sw answered an SNMP request with an error: Could not perform walk for OID '
-                . Iface::OID_IF_NAME . '. Nothing was changed.',
+            'message' => 'An SNMP request to switch snmp-test-sw (snmp-test-sw.example.net) failed: Could not perform walk for OID '
+                . Iface::OID_IF_NAME . '. The switch may have answered it with an error, or its hostname cannot be resolved. '
+                . 'Nothing was changed.',
             'reason'  => 'snmp_error',
         ] );
 
@@ -692,9 +693,32 @@ class SnmpPollTest extends TestCase
 
         $this->poll( $this->switch )->assertStatus( 503 )
             ->assertJsonPath( 'reason', 'snmp_error' )
-            ->assertJsonPath( 'message', 'Switch snmp-test-sw answered an SNMP request with an error: Could not perform walk for '
-                . 'OID ' . Iface::OID_IF_NAME . '. What the poll had written by then stays: repeat it once the switch answers, '
-                . 'which completes it.' );
+            ->assertJsonPath( 'message', 'An SNMP request to switch snmp-test-sw (snmp-test-sw.example.net) failed: Could not perform '
+                . 'walk for OID ' . Iface::OID_IF_NAME . '. The switch may have answered it with an error, or its hostname cannot '
+                . 'be resolved. What the poll had written by then stays: repeat it once the switch answers, which completes it.' );
+    }
+
+    /**
+     * A request which fails without an answer the PHP SNMP extension can tell - for a hostname
+     * which cannot be resolved, say - is an SNMP error as well, which does not claim that the
+     * switch answered.
+     */
+    public function testAHostnameWhichCannotBeResolvedIsAnSnmpError(): void
+    {
+        // every request fails - OSS_SNMP's test mode does not ask for the platform, which would be the first
+        $this->fakeSnmp( array_map( fn() => ScriptedSnmp::UNRESOLVED, [ MAU::OID_TYPE => [] ] + self::ifMib( self::interfaces() ) ) );
+
+        $before = $this->stored();
+
+        $this->poll( $this->switch, [ 'dry_run' => true ] )->assertStatus( 503 )->assertExactJson( [
+            'message' => 'An SNMP request to switch snmp-test-sw (snmp-test-sw.example.net) failed: Could not perform walk for OID '
+                . Iface::OID_IF_INDEX . '. The switch may have answered it with an error, or its hostname cannot be resolved. '
+                . 'Nothing was changed.',
+            'reason'  => 'snmp_error',
+        ] );
+
+        $this->assertNull( $this->snmpHosts[ 0 ]->aborted(), 'a request which failed at once does not stop the host' );
+        $this->assertEquals( $before, $this->stored() );
     }
 
     /**

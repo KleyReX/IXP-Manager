@@ -37,9 +37,10 @@ use IXP\Support\Provisioning\BoundedSnmp;
  * reports a fixed platform instead of querying one.
  *
  * The script maps an OID to its answer: for a walk the values by index, for a get the value;
- * TIMEOUT for a request the switch does not answer, ERROR for one it answers with an error. An
- * OID which is not in the script is answered with an error, as by a switch without the MIB.
- * Both raise the warning the PHP SNMP extension raises.
+ * TIMEOUT for a request the switch does not answer, ERROR for one it answers with an error, and
+ * UNRESOLVED for one which fails as for a hostname which cannot be resolved. An OID which is not
+ * in the script is answered with an error, as by a switch without the MIB. Each raises the
+ * warning the PHP SNMP extension raises.
  *
  * @author     KleyReX
  * @category   IXP
@@ -49,8 +50,9 @@ use IXP\Support\Provisioning\BoundedSnmp;
  */
 class ScriptedSnmp extends BoundedSnmp
 {
-    public const string TIMEOUT = 'timeout';
-    public const string ERROR   = 'error';
+    public const string TIMEOUT    = 'timeout';
+    public const string ERROR      = 'error';
+    public const string UNRESOLVED = 'unresolved';
 
     /**
      * The requests which reached the switch, as "<get|walk> <oid>".
@@ -96,9 +98,12 @@ class ScriptedSnmp extends BoundedSnmp
         $answer   = $this->script[ $oid ] ?? self::ERROR;
         $function = $kind === 'get' ? 'snmp2_get' : 'snmp2_real_walk';
 
-        if( $answer === self::TIMEOUT || $answer === self::ERROR ) {
-            trigger_error( $answer === self::TIMEOUT ? "{$function}(): No response from 192.0.2.1"
-                : "{$function}(): Error in packet at '{$oid}': (noSuchName) There is no such variable name in this MIB.", E_USER_WARNING );
+        if( in_array( $answer, [ self::TIMEOUT, self::ERROR, self::UNRESOLVED ], true ) ) {
+            trigger_error( match( $answer ) {
+                self::TIMEOUT       => "{$function}(): No response from 192.0.2.1",
+                self::UNRESOLVED    => "{$function}(): php_network_getaddresses: getaddrinfo for switch.invalid failed: Name or service not known",
+                default             => "{$function}(): Error in packet at '{$oid}': (noSuchName) There is no such variable name in this MIB.",
+            }, E_USER_WARNING );
 
             if( $kind === 'get' ) {
                 throw new SnmpException( 'Could not perform walk for OID ' . $oid );

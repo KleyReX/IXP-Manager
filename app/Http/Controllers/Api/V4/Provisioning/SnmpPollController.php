@@ -220,8 +220,11 @@ class SnmpPollController extends Controller
                 . SnmpHostFactory::deadline() . ' seconds (IXP_API_PROVISIONING_SNMP_POLL_DEADLINE).',
             self::INCONSISTENT_DATA  => "Switch {$switch->name} answered the SNMP requests of the poll with tables which "
                 . 'do not fit together - an interface added or removed while they were read, say. The poll stopped there.',
-            default                  => "Switch {$switch->name} answered an SNMP request with an error"
-                . ( $error === null ? '.' : ': ' . rtrim( $error, '.' ) . '.' ),
+            // OSS_SNMP reports every failed request alike: one the switch answered with an
+            // error, and one which was never sent - for a hostname which cannot be resolved, say
+            default                  => "An SNMP request to switch {$switch->name} ({$switch->hostname}) failed"
+                . ( $error === null ? '.' : ': ' . rtrim( $error, '.' ) . '.' )
+                . ' The switch may have answered it with an error, or its hostname cannot be resolved.',
         };
 
         if( $written ) {

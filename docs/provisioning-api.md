@@ -2307,8 +2307,9 @@ if set:
   which leaves them unanswered cannot be polled here.
 - `503` with `reason` `deadline`: the deadline passed. A request sent before it can take its
   timeouts beyond it.
-- `503` with `reason` `snmp_error`: the switch answered a request the poll cannot do without with
-  an error; the message names the OID.
+- `503` with `reason` `snmp_error`: a request the poll cannot do without failed otherwise - the
+  switch answered it with an error, or its hostname cannot be resolved; the message names the
+  OID.
 - `503` with `reason` `inconsistent_data`: the switch answered with tables which do not fit
   together - an interface in one walk and not in the next, as when one is added or removed while
   the poll reads them. A port the poll had just added for a new interface can be left without its
