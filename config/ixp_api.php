@@ -381,7 +381,7 @@ return [
 
             /*
             | How old the state of a switch port stored by the scheduled SNMP
-            | poll (switches:snmp-poll, every five minutes) may be, in minutes,
+            | poll (switch:snmp-poll, every five minutes) may be, in minutes,
             | before the readiness of the port is unknown. The default is the
             | hour after which the web UI's port diagnostics call it stale.
             */

@@ -444,7 +444,7 @@ final class ReadinessInspector
     /**
      * The state of the switch port as the scheduled SNMP poll last stored it - the switch is not
      * asked. A switch which is not polled (inactive, polling off or no SNMP community - the
-     * selection of switches:snmp-poll) cannot tell; neither can a poll older than
+     * selection of switch:snmp-poll) cannot tell; neither can a poll older than
      * ixp_api.provisioning.readiness.snmp_max_age_minutes.
      *
      * @param  PhysicalInterface  $pi
