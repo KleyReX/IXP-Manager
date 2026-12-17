@@ -149,13 +149,13 @@ Four operational points:
   somebody else's username from the uniqueness check. The user and member link endpoints remove
   every key named like one of their route parameters (`u`, `cust`) for the same reason. Any other
   field a request does not take is ignored as well.
-- Responses are JSON, with one exception worth knowing: `401` and `403` raised by the
-  upstream authentication middleware are plain text (`Unauthorized.`, `API key expired`,
-  `Insufficient permissions`), not JSON. Only the guards added here answer with `{message}`.
-  A client must not assume a JSON body on an authentication failure.
+- Responses are JSON, with one exception worth knowing: `401` and `403` raised by IXP Manager's
+  own API v4 middleware (`ApiAuthenticate`, `assert.privilege`) are plain text (`Unauthorized.`,
+  `API key expired`, `Insufficient permissions`), not JSON. Only the guards added here answer with
+  `{message}`. A client must not assume a JSON body on an authentication failure.
 - Every representation is an explicit field list, built by the presenters in
-  `IXP\Support\Provisioning\Presenters` rather than by the model's `toArray()`: a column added
-  upstream does not appear on its own, and no secret ever does - no password hash, remember-me
+  `IXP\Support\Provisioning\Presenters` rather than by the model's `toArray()`: a column added to
+  the schema does not appear on its own, and no secret ever does - no password hash, remember-me
   token, SNMP community or BGP MD5 secret (those are write-only, reported as `*_set`).
 - Validation failures are `422` with `message` and `errors`, the latter keyed by field.
   Refusals raised by the code itself — an address outside the pool, an unusable switch port —
@@ -216,7 +216,7 @@ see *Validation* below.
 ```
 
 `shortname` is lower-case letters and digits only (`^[a-z0-9]+$`), at most 30 characters, and
-unique. The web rule enforces the format in full since upstream #1205; before, a shortname only
+unique. The web rule enforces the format in full since #1205; before, a shortname only
 had to contain one such character, so existing members may hold others — see *Changing a
 member* for how those are treated. `datejoin` and `dateleave` are `Y-m-d`.
 
@@ -2960,11 +2960,11 @@ server, and one where IRRDB data is expected but has never been fetched.
 ## Validation
 
 The API form requests **extend the web ones** rather than restating their rules, so a rule
-changed upstream applies here automatically. Each adds a declared delta, and `RulesParityTest`
-subtracts that delta and asserts the remainder is identical — divergence fails a test rather
-than surfacing as a behavioural difference. Where the web validates inline, in a controller,
-there is nothing to extend: the API restates those rules, and a parity test sends the same
-payloads to the web and to the API and asserts that the same fields fail.
+changed in the web request applies here automatically. Each adds a declared delta, and
+`RulesParityTest` subtracts that delta and asserts the remainder is identical — divergence fails
+a test rather than surfacing as a behavioural difference. Where the web validates inline, in a
+controller, there is nothing to extend: the API restates those rules, and a parity test sends the
+same payloads to the web and to the API and asserts that the same fields fail.
 
 PATCH requests are completed with the record's current values before validation, so a change is
 validated as the web edit form would validate the whole record. The completion is for
@@ -3040,10 +3040,10 @@ The web validates contacts inline, in `ContactController::checkForm()`, so there
 request to extend. `StoreContact` reproduces those rules — the superuser branch, which requires
 `custid` — and adds `roles` as its delta; `UpdateContact` applies the same rules to the fields a
 PATCH sends. `ContactParityTest` holds the copy to the original: it captures the rules
-`checkForm()` hands to the validator and compares them with the copy, so an upstream change fails
-a test at merge time; it sends the same invalid payloads to the web form and to the API and
-asserts that the same fields fail; and it compares the rows and group links both entry points
-leave behind.
+`checkForm()` hands to the validator and compares them with the copy, so a change to the web
+rules fails a test; it sends the same invalid payloads to the web form and to the API and asserts
+that the same fields fail; and it compares the rows and group links both entry points leave
+behind.
 
 ### Notes
 
@@ -3127,7 +3127,7 @@ each checked by `VlanInterfaceRulesParityTest`:
   their secrets the same way. `PATCH` checks a secret it is sent; a stored one it is not sent -
   from the web UI, say, which does not check - is left as it is and does not block the change.
 
-`VlanInterfaceRulesParityTest` also fails when upstream adds a field to the edit form, so that
+`VlanInterfaceRulesParityTest` also fails when a field is added to the web edit form, so that
 whether `PATCH` takes it is decided rather than forgotten.
 
 The MAC endpoint has no web form request to extend — the web controller checks inline
@@ -3316,8 +3316,8 @@ than deadlocks.
   with `send_welcome_email: false` and sends it with `POST /user/{u}/welcome-email` and
   `{"resend": false}`. Neither is there a setting which leaves the mail out for
   every user: that is decided per request.
-- **No unique AS number.** `duplicate_asn` refuses a duplicate on request; nothing in the
-  schema does. Upstream allows duplicates, installations hold some, and the web UI creates them
+- **No unique AS number.** `duplicate_asn` refuses a duplicate on request; nothing in the schema
+  does. IXP Manager allows duplicates, installations hold some, and the web UI creates them
   without asking.
 - **No endpoint to bring a member back.** It is a `PATCH` of the leave date and the status,
   after the users and contacts have been reviewed - a decision per member which no single call
