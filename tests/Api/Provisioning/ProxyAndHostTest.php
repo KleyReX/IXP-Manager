@@ -62,10 +62,13 @@ class ProxyAndHostTest extends TestCase
 
     /**
      * Without TRUSTED_PROXIES the allow-list sees the address which connected: a forwarded
-     * address is ignored, whoever sends it.
+     * address is ignored, whoever sends it - even with `for` in TRUSTED_HEADERS.
      */
     public function test_without_trusted_proxies_the_connecting_address_is_checked(): void
     {
+        // set here, not taken from the environment the tests run in
+        $this->defineTrustedProxies( null )->defineTrustedHeaders( 'for' );
+
         config( [ 'ixp_api.provisioning.allowed_ips' => '192.0.2.10' ] );
 
         $this->pingFrom( '203.0.113.5', '192.0.2.10' )->assertForbidden();
