@@ -1120,14 +1120,14 @@ configuration leaves such a member out; nobody would be told. The web offers ass
 connection at all. A member whose joining date lies ahead is not refused.
 
 The switch port is checked before anything is written: it must exist, belong to `switch` and be
-one `GET /port/free` offers - no physical interface, the port and its switch active, an
-orderable type - and its switch must belong to the VLAN's infrastructure, otherwise `422`. An
+one `GET /port/free` offers - no physical interface, the port and its switch active, an orderable
+type - and its switch must belong to the VLAN's infrastructure, otherwise `422`. An
 infrastructure is one switching fabric with its own VLANs, and the peering LANs of two of them
 often share a tag: ids mixed up by a caller would give a connection which the switch puts into
 its own VLAN of that tag, with an address and route server sessions of the other fabric. The web
-does not check this; an operator picks both from lists. The response is `201` with the connection and `warnings`. IRRDB filtering is on unless
-`irrdbfilter: false` is sent - the column default - so a route server client of a member without
-an IRRDB source is warned about.
+does not check this; an operator picks both from lists. The response is `201` with the connection
+and `warnings`. IRRDB filtering is on unless `irrdbfilter: false` is sent - the column default -
+so a route server client of a member without an IRRDB source is warned about.
 
 ### Reading connections
 
@@ -1296,28 +1296,30 @@ once means no configuration is ever generated for a 10G setting on a 100G port. 
 `switchportid` and whatever else changed; `warnings` is there as for every write (`PATCH
 /physical-interface/{pi}` answers it too, always empty).
 
-On the web a move is a side effect of the edit form, which checks nothing about the target: a taken
-port ends in a `500`. Here the target passes the same gate as a new port (`422`) - a port on another
-infrastructure than the connection's VLANs included - a LAG member stays on its LAG's switch
-(`422`), and the connection's channel group is validated again on the new switch, which may already
-use it - `409`, and nothing moves. The infrastructure and the LAG's switch are checked again under
-the connection's lock, as for a new port (`409`). Asking for the port the interface is already on
-moves nothing. The new port becomes a peering port, or a reseller port if the old one was; the old
-one keeps its type, as on the web, and is free for the next order. Interfaces on fanout ports and in
-core links are refused with `409`.
+On the web a move is a side effect of the edit form, which checks nothing about the target: a
+taken port ends in a `500`. Here the target passes the same gate as a new port (`422`) - a port
+on another infrastructure than the connection's VLANs included - a LAG member stays on its LAG's
+switch (`422`), and the connection's channel group is validated again on the new switch, which
+may already use it - `409`, and nothing moves. The infrastructure and the LAG's switch are
+checked again under the connection's lock, as for a new port (`409`). Asking for the port the
+interface is already on moves nothing. The new port becomes a peering port, or a reseller port if
+the old one was; the old one keeps its type, as on the web, and is free for the next order.
+Interfaces on fanout ports and in core links are refused with `409`.
 
 ### Removing a physical interface
 
 `DELETE /physical-interface/{pi}` removes one port of a connection and answers
-`{"deleted": true, "warnings": []}`. **Never the last one**: a connection without a physical interface keeps its
-addresses but appears in no switch configuration. The web allows it and leaves exactly that
-behind; here it is a `409`, and `DELETE /connection/{vi}` removes the whole connection.
+`{"deleted": true, "warnings": []}`. **Never the last one**: a connection without a physical
+interface keeps its addresses but appears in no switch configuration. The web allows it and
+leaves exactly that behind; here it is a `409`, and `DELETE /connection/{vi}` removes the whole
+connection.
 
 The removal is the inherited `deletePi()`, fanout-aware and without the web's `related` option,
 as for `DELETE /connection/{vi}`: a reseller's fanout interface is unlinked and its port returned
-to peering, not deleted - and `warnings` says so. `deletePi()` works out the LAG settings but never saves them; this API
-saves them. A single remaining port stays a single-member LAG. An interface in a core link is
-refused with `409`, as on the web. Removing the same interface twice gives `200`, then `404`.
+to peering, not deleted - and `warnings` says so. `deletePi()` works out the LAG settings but
+never saves them; this API saves them. A single remaining port stays a single-member LAG. An
+interface in a core link is refused with `409`, as on the web. Removing the same interface twice
+gives `200`, then `404`.
 
 ### Removing a connection
 
@@ -1325,9 +1327,9 @@ refused with `409`, as on the web. Removing the same interface twice gives `200`
 interfaces and MAC addresses, in one transaction; its addresses return to the VLAN's pool, and
 the answer is `{"deleted": true, "warnings": []}`. A reseller fanout link of one of its ports is
 removed as `DELETE /physical-interface/{pi}` removes it, and `warnings` names it. It refuses with
-`409` if the virtual interface belongs to a core bundle. Removing the same
-connection twice gives `200`, then `404`. The configured MACs go in bulk, without the
-`Layer2Address\Deleted` event that `DELETE /vlan-interface/{vli}` raises for each of them.
+`409` if the virtual interface belongs to a core bundle. Removing the same connection twice gives
+`200`, then `404`. The configured MACs go in bulk, without the `Layer2Address\Deleted` event that
+`DELETE /vlan-interface/{vli}` raises for each of them.
 
 ## VLAN interfaces and MAC addresses
 
@@ -2041,31 +2043,33 @@ a physical interface. A retry will normally produce a `422` naming the resource 
 taken.
 
 **Connections and physical interfaces.** Channel groups must be unique per switch, and nothing in
-the schema enforces that. Two requests for connections on one switch could otherwise pick or check
-the same number, neither seeing the other's uncommitted write. Every write of a connection or a
-physical interface therefore runs in one transaction which first locks the rows of the switches
-involved, then the connection's row. Creating a connection - `POST /member/{cust}/connection` and
-the connection of `POST /onboarding` - locks the switch of its port before it reads or writes
-anything else. The same lock means two removals cannot each take one of a connection's last two
-ports. `DELETE /connection/{vi}` takes the locks too, and reads what to remove under them: a port or
-VLAN interface which a request it waited for added is removed with the others, rather than by the
-foreign keys' cascade without any record of it. Which switches to lock is read before the
-transaction; if a request this one waited for has moved a port of the connection to a switch not
-locked, or to another switch than a new port's - a LAG across two switches - the answer is `409` and
-nothing is written: retry the request. The same goes for a VLAN interface of another infrastructure
-than a new or moved port's, which such a request added to a connection without one.
+the schema enforces that. Two requests for connections on one switch could otherwise pick or
+check the same number, neither seeing the other's uncommitted write. Every write of a connection
+or a physical interface therefore runs in one transaction which first locks the rows of the
+switches involved, then the connection's row. Creating a connection -
+`POST /member/{cust}/connection` and the connection of `POST /onboarding` - locks the switch of
+its port before it reads or writes anything else. The same lock means two removals cannot each
+take one of a connection's last two ports. `DELETE /connection/{vi}` takes the locks too, and
+reads what to remove under them: a port or VLAN interface which a request it waited for added is
+removed with the others, rather than by the foreign keys' cascade without any record of it. Which
+switches to lock is read before the transaction; if a request this one waited for has moved a
+port of the connection to a switch not locked, or to another switch than a new port's - a LAG
+across two switches - the answer is `409` and nothing is written: retry the request. The same
+goes for a VLAN interface of another infrastructure than a new or moved port's, which such a
+request added to a connection without one.
 
 **VLAN interfaces and MAC addresses.** Every write takes its locks in one order — the connection,
 the interface, the VLAN, then the addresses — so that two of them queue rather than deadlock, and
-takes them before its first plain read: under MySQL's REPEATABLE READ that read fixes the snapshot
-every later check sees, which must include what a request it waited for committed. Creating a
-connection locks the VLAN right after the switch, for the same reason: two orders in one VLAN queue,
-and the second allocates from the addresses the first left free. The checks made during validation
-(one interface per VLAN, a MAC unique within a VLAN) are repeated under those locks, and so is the
-infrastructure of the connection's ports; a request which lost a race to another one gets `409`, as
-does one whose change another request made impossible in between (an address gone, say), and nothing
-is written. A MAC's uniqueness within a VLAN exists only in that check — the schema enforces
-uniqueness per interface — so every MAC write locks the VLAN row and checks again before it inserts.
+takes them before its first plain read: under MySQL's REPEATABLE READ that read fixes the
+snapshot every later check sees, which must include what a request it waited for committed.
+Creating a connection locks the VLAN right after the switch, for the same reason: two orders in
+one VLAN queue, and the second allocates from the addresses the first left free. The checks made
+during validation (one interface per VLAN, a MAC unique within a VLAN) are repeated under those
+locks, and so is the infrastructure of the connection's ports; a request which lost a race to
+another one gets `409`, as does one whose change another request made impossible in between (an
+address gone, say), and nothing is written. A MAC's uniqueness within a VLAN exists only in that
+check — the schema enforces uniqueness per interface — so every MAC write locks the VLAN row and
+checks again before it inserts.
 
 **Contacts.** Group limits are checked under a row lock on the member — on a PATCH, the contact
 and the member it ends up with — so two requests through this API cannot both take the last place
