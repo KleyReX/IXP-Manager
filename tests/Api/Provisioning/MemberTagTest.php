@@ -458,6 +458,27 @@ class MemberTagTest extends TestCase
     }
 
     /**
+     * Likewise for a tag of the complete list, reported under `tags`.
+     */
+    public function testATagOfTheCompleteListDeletedSinceValidationIsRefused(): void
+    {
+        $three  = $this->addTag( 'test-tag3' );
+        $before = $this->allLinks();
+
+        // the second check of `exists` is the new tag's - the first is tag 1's:
+        $this->interveneBeforeTransaction( '/^select count\(\*\) as `aggregate` from `cust_tag`/', 2,
+            fn() => DB::table( 'cust_tag' )->where( 'id', $three )->delete(), $ran );
+
+        $this->patchTags( 5, [ 'tags' => [ 1, $three ] ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'tags' ] )
+            ->assertJsonPath( 'errors.tags.0', "Tag {$three} no longer exists. Nothing was changed." );
+
+        $this->assertTrue( $ran, 'the deletion was not simulated' );
+        $this->assertSame( $before, $this->allLinks() );
+    }
+
+    /**
      * The web UI takes no lock: a tag it sets between this request's read of the member's tags
      * and its insert collides with the primary key. Two requests cannot be raced from one PHP
      * process; the moment this request creates the link, the same link is inserted behind its
