@@ -22,7 +22,7 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Auth, Closure, Log;
+use Auth, Closure, Log, Throwable;
 
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -36,6 +36,8 @@ use IXP\Events\Layer2Address\{
 
 use IXP\Http\Controllers\Api\V4\Controller;
 use IXP\Http\Requests\Api\V4\Provisioning\StoreMacAddress;
+
+use IXP\Listeners\Layer2Address\Changed as Layer2AddressChangedListener;
 
 use IXP\Models\{
     Layer2Address,
@@ -69,6 +71,13 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  * through its current customer anyway - User::privs() reads the customer_to_users row of
  * user.custid. MacAddressTest holds that premise. The events fire once the change has
  * committed, so that a notification never describes a change which was rolled back.
+ *
+ * The notification is an email, sent synchronously by the listener. Where it is mandatory but
+ * its destination is not a valid address, the web refuses the change before making it, and so
+ * does this API - with 503, as the key is fine and the installation is not (see
+ * notificationRejection()). A notification which fails all the same - the mail server is down,
+ * say - fails after the change has been committed: that is logged and reported in `warnings`
+ * rather than turned into a 500 for a change which was made, and which a retry would find made.
  *
  * @see \IXP\Http\Controllers\Api\V4\Layer2AddressController  the web equivalent
  *
@@ -169,6 +178,10 @@ class MacAddressController extends Controller
     {
         $mac = $r->validated()[ 'mac' ];
 
+        if( $rejection = self::notificationRejection( 'Nothing was added.' ) ) {
+            return $rejection;
+        }
+
         try {
             $l2a = DB::transaction( function() use ( $vli, $mac ) {
                 if( !( $locked = VlanInterface::whereKey( $vli->id )->lockForUpdate()->first() ) ) {
@@ -199,12 +212,15 @@ class MacAddressController extends Controller
 
         $l2a->setRelation( 'vlanInterface', $vli->refresh()->load( 'virtualInterface.customer' ) );
 
-        event( new Layer2AddressAddedEvent( $l2a, self::actor() ) );
+        $warning = self::notify( new Layer2AddressAddedEvent( $l2a, self::actor() ) );
 
         Log::notice( 'Provisioning API: added MAC ' . $l2a->macFormatted( ':' ) . " to VLAN interface {$vli->id} of "
             . ( $vli->virtualInterface?->customer?->name ?? 'unknown' ) . ' as ' . Auth::user()->username );
 
-        return response()->json( [ 'mac_address' => MacAddressPresenter::toArray( $l2a ) ], 201 );
+        return response()->json( [
+            'mac_address' => MacAddressPresenter::toArray( $l2a ),
+            'warnings'    => $warning === null ? [] : [ $warning ],
+        ], 201 );
     }
 
     /**
@@ -220,17 +236,21 @@ class MacAddressController extends Controller
      */
     public function destroy( Layer2Address $l2a ): JsonResponse
     {
+        if( $rejection = self::notificationRejection( 'Nothing was deleted.' ) ) {
+            return $rejection;
+        }
+
         $vli = $l2a->vlanInterface;
         $mac = (string)$l2a->macFormatted( ':' );
 
         $l2a->delete();
 
-        self::notifyDeleted( $mac, $vli );
+        $warning = self::notifyDeleted( $mac, $vli );
 
         Log::notice( "Provisioning API: deleted MAC {$mac} from VLAN interface {$l2a->vlan_interface_id} of "
             . ( $vli?->virtualInterface?->customer?->name ?? 'unknown' ) . ' as ' . Auth::user()->username );
 
-        return response()->json( [ 'deleted' => true ] );
+        return response()->json( [ 'deleted' => true, 'warnings' => $warning === null ? [] : [ $warning ] ] );
     }
 
     /**
@@ -242,13 +262,67 @@ class MacAddressController extends Controller
      * @param  string              $macColon  the MAC, colon-separated, as the web passes it
      * @param  VlanInterface|null  $vli
      *
-     * @return void
+     * @return string|null  a warning for the response if the notification failed - see notify()
      */
-    public static function notifyDeleted( string $macColon, ?VlanInterface $vli ): void
+    public static function notifyDeleted( string $macColon, ?VlanInterface $vli ): ?string
     {
-        if( $vli ) {
-            event( new Layer2AddressDeletedEvent( $macColon, $vli, self::actor() ) );
+        return $vli ? self::notify( new Layer2AddressDeletedEvent( $macColon, $vli, self::actor() ) ) : null;
+    }
+
+    /**
+     * Refuse a change to MAC addresses whose mandatory notification cannot be sent.
+     *
+     * The web refuses it the same way, before changing anything (Api\V4\Layer2AddressController,
+     * both checking Layer2Address\Changed::destinationProblem()). The web answers 401; this API
+     * answers 503, since the key is authorised and the fault is the installation's
+     * configuration. Public and static for VlanInterfaceController, whose deletion of an
+     * interface deletes its MACs.
+     *
+     * @param  string  $nothing  what the message says was not done, e.g. "Nothing was added."
+     *
+     * @return JsonResponse|null  the refusal, or null if the change may go ahead
+     */
+    public static function notificationRejection( string $nothing ): ?JsonResponse
+    {
+        if( !( $problem = Layer2AddressChangedListener::destinationProblem( self::actor() ) ) ) {
+            return null;
         }
+
+        Log::error( 'Provisioning API: refused a change to MAC addresses as ' . self::actor()->username . ': ' . $problem );
+
+        return response()->json( [
+            'message' => 'This installation notifies every change to MAC addresses by email, but the address to notify '
+                . '(ixp_fe.layer2-addresses.email_on_change_dest) is not a valid email address. ' . $nothing
+                . ' Correct the configuration, then retry.',
+        ], 503 );
+    }
+
+    /**
+     * Fire a Layer2Address event once the change it reports has been committed.
+     *
+     * The listener sends its email synchronously, so a mail server which is down throws here -
+     * after the change was made. That is logged and returned as a warning instead: a 500 would
+     * tell the caller the change failed, and its retry would then find the MAC added, or gone.
+     *
+     * @param  Layer2AddressAddedEvent|Layer2AddressDeletedEvent  $event
+     *
+     * @return string|null  the warning, or null if the event was handled
+     */
+    private static function notify( Layer2AddressAddedEvent|Layer2AddressDeletedEvent $event ): ?string
+    {
+        $what = ( $event instanceof Layer2AddressAddedEvent ? 'Added' : 'Deleted' ) . ' MAC address '
+            . wordwrap( str_replace( ':', '', $event->mac ), 2, ':', true ) . " of VLAN interface {$event->vli->id}";
+
+        try {
+            event( $event );
+        } catch( Throwable $e ) {
+            Log::error( "Provisioning API: {$what}, but notifying the change failed: " . get_class( $e ) . ': ' . $e->getMessage() );
+
+            return "{$what}, but the notification of the change failed - see the IXP Manager log. Whoever is to be "
+                . 'notified has not been.';
+        }
+
+        return null;
     }
 
     /**

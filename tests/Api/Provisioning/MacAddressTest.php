@@ -24,6 +24,7 @@ namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 
 use IXP\Events\Layer2Address\{
     Added   as Layer2AddressAddedEvent,
@@ -36,6 +37,8 @@ use IXP\Models\{
     Layer2Address,
     VlanInterface
 };
+
+use Symfony\Component\Mailer\Exception\TransportException;
 
 use Tests\TestCase;
 
@@ -71,7 +74,8 @@ class MacAddressTest extends TestCase
             ->assertJsonPath( 'mac_address.vlan', 1 )
             ->assertJsonPath( 'mac_address.custid', $vi->custid )
             ->assertJsonPath( 'mac_address.member_name', 'VLAN Interface Test mactadd' )
-            ->assertJsonPath( 'mac_address.created_at', fn( $t ) => is_string( $t ) && strtotime( $t ) !== false );
+            ->assertJsonPath( 'mac_address.created_at', fn( $t ) => is_string( $t ) && strtotime( $t ) !== false )
+            ->assertJsonPath( 'warnings', [] );
 
         $id = $response->json( 'mac_address.id' );
 
@@ -92,7 +96,7 @@ class MacAddressTest extends TestCase
 
         $this->withKey()->deleteJson( self::BASE . "/mac/{$id}" )
             ->assertOk()
-            ->assertJsonPath( 'deleted', true );
+            ->assertExactJson( [ 'deleted' => true, 'warnings' => [] ] );
 
         $this->assertNull( Layer2Address::find( $id ) );
 
@@ -311,5 +315,76 @@ class MacAddressTest extends TestCase
 
         Event::assertNotDispatched( Layer2AddressAddedEvent::class );
         $this->assertSame( 0, $vli->layer2addresses()->count() );
+    }
+
+    // ---- the change notification -----------------------------------------------------------------
+
+    /**
+     * Configured to notify MAC changes by a superuser, with no valid address to notify: nothing
+     * is added or deleted, as in the web, and the answer says why - 503, not the web's 401, as
+     * the key is not the problem.
+     */
+    public function testAChangeWhichCannotBeNotifiedAsRequiredIsRefused(): void
+    {
+        $vli = $this->createConnection( 'mactnodest' )->vlanInterfaces()->firstOrFail();
+        $l2a = Layer2Address::create( [ 'mac' => '02005eabcd21', 'vlan_interface_id' => $vli->id ] );
+
+        config( [ 'ixp_fe.layer2-addresses.email_on_superuser_change' => true ] );
+
+        foreach( [ null, '', 'ops at example' ] as $destination ) {
+            config( [ 'ixp_fe.layer2-addresses.email_on_change_dest' => $destination ] );
+
+            $this->addMac( $vli, '02:00:5e:ab:cd:22' )
+                ->assertStatus( 503 )
+                ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'email_on_change_dest' ) && str_contains( $m, 'Nothing was added.' ) );
+
+            $this->withKey()->deleteJson( self::BASE . "/mac/{$l2a->id}" )
+                ->assertStatus( 503 )
+                ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'Nothing was deleted.' ) );
+        }
+
+        $this->assertSame( [ '02005eabcd21' ], $vli->layer2addresses()->pluck( 'mac' )->all() );
+
+        // notifications for changes by members only: a superuser's change goes ahead
+        config( [
+            'ixp_fe.layer2-addresses.email_on_superuser_change' => false,
+            'ixp_fe.layer2-addresses.email_on_customer_change'  => true,
+        ] );
+
+        $this->addMac( $vli, '02:00:5e:ab:cd:22' )->assertStatus( 201 );
+    }
+
+    /**
+     * A notification which fails after the change has been committed - the mail server is
+     * down - leaves the change made and answers success with a warning, rather than a 500
+     * whose retry then finds the MAC already added, or gone.
+     */
+    public function testANotificationWhichFailsAfterTheChangeIsAWarning(): void
+    {
+        $vli = $this->createConnection( 'mactmailfail' )->vlanInterfaces()->firstOrFail();
+
+        config( [
+            'ixp_fe.layer2-addresses.email_on_superuser_change' => true,
+            'ixp_fe.layer2-addresses.email_on_change_dest'      => 'notifications@ixp.example',
+        ] );
+
+        Mail::shouldReceive( 'to' )->twice()->andThrow( new TransportException( 'Connection refused' ) );
+
+        $id = $this->addMac( $vli, '02:00:5e:ab:cd:31' )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'mac_address.mac', '02005eabcd31' )
+            ->assertJsonCount( 1, 'warnings' )
+            ->assertJsonPath( 'warnings.0', fn( $w ) => str_contains( $w, 'Added MAC address 02:00:5e:ab:cd:31' ) )
+            ->json( 'mac_address.id' );
+
+        $this->assertNotNull( Layer2Address::find( $id ) );
+
+        $this->withKey()->deleteJson( self::BASE . "/mac/{$id}" )
+            ->assertOk()
+            ->assertJsonPath( 'deleted', true )
+            ->assertJsonCount( 1, 'warnings' )
+            ->assertJsonPath( 'warnings.0', fn( $w ) => str_contains( $w, 'Deleted MAC address 02:00:5e:ab:cd:31' ) );
+
+        $this->assertNull( Layer2Address::find( $id ) );
     }
 }

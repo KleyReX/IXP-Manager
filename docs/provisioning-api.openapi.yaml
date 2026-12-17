@@ -4317,7 +4317,9 @@ paths:
         Removes the interface and the MACs configured for it, in one transaction; its addresses
         return to the VLAN's pool (the address records stay). Every MAC removed raises the
         `Layer2Address\Deleted` event once the deletion has committed, as `DELETE /mac/{l2a}`
-        does - the web's own delete removes them in bulk without one.
+        does - the web's own delete removes them in bulk without one. An interface with MACs is
+        not deleted when that notification is mandatory but cannot be sent (`503`); one which
+        fails after the commit is a warning per MAC.
 
         **Not the last VLAN interface of a connection**: that is `409`, because a connection
         without one is a port in no VLAN which the switch configuration silently drops. Remove
@@ -4331,13 +4333,16 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ deleted ]
+                required: [ deleted, warnings ]
                 properties:
                   deleted:
                     type: boolean
                     const: true
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
               example:
                 deleted: true
+                warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4359,6 +4364,22 @@ paths:
           $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: |
+            Every change to MAC addresses is to be notified by email
+            (`ixp_fe.layer2-addresses.email_on_superuser_change`), but the address to notify,
+            `ixp_fe.layer2-addresses.email_on_change_dest`, is not a valid email address.
+            Nothing was deleted - the web refuses the change the same way. Correct the
+            configuration, then retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                message: >-
+                  This installation notifies every change to MAC addresses by email, but the
+                  address to notify (ixp_fe.layer2-addresses.email_on_change_dest) is not a valid
+                  email address. Nothing was deleted. Correct the configuration, then retry.
 
   /vlan-interface/{vli}/mac:
     parameters:
@@ -4400,6 +4421,9 @@ paths:
 
         Raises `Layer2Address\Added` once the MAC has committed, which sends the change
         notification e-mail when `ixp_fe.layer2-addresses.email_on_superuser_change` is set.
+        With the notification set but its destination no valid address nothing is added
+        (`503`), as in the web. A notification which fails after the commit leaves the MAC
+        added and is reported in `warnings`.
         The customer limits on the number of MACs apply to members editing their own, not to
         superusers, and so not here.
       requestBody:
@@ -4417,10 +4441,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ mac_address ]
+                required: [ mac_address, warnings ]
                 properties:
                   mac_address:
                     $ref: '#/components/schemas/MacAddress'
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
               example:
                 mac_address:
                   id: 4711
@@ -4432,6 +4458,7 @@ paths:
                   custid: 97
                   member_name: Example Networks GmbH
                   created_at: '2026-11-24T20:03:34+00:00'
+                warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4484,6 +4511,22 @@ paths:
                           (id 2), on VLAN interface 790. A MAC address is unique within a VLAN.
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: |
+            Every change to MAC addresses is to be notified by email
+            (`ixp_fe.layer2-addresses.email_on_superuser_change`), but the address to notify,
+            `ixp_fe.layer2-addresses.email_on_change_dest`, is not a valid email address.
+            Nothing was added - the web refuses the change the same way. Correct the
+            configuration, then retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                message: >-
+                  This installation notifies every change to MAC addresses by email, but the
+                  address to notify (ixp_fe.layer2-addresses.email_on_change_dest) is not a valid
+                  email address. Nothing was added. Correct the configuration, then retry.
 
   /mac:
     parameters:
@@ -4551,8 +4594,10 @@ paths:
       operationId: deleteMac
       summary: Remove a configured MAC address
       description: |
-        Raises `Layer2Address\Deleted`, as the web does. The customer limit on the minimum number
-        of MACs does not apply to superusers, and so not here.
+        Raises `Layer2Address\Deleted`, as the web does - and is refused beforehand, as there,
+        when its notification is mandatory but cannot be sent (`503`). A notification which fails
+        after the commit leaves the MAC deleted and is reported in `warnings`. The customer limit
+        on the minimum number of MACs does not apply to superusers, and so not here.
       responses:
         '200':
           description: The MAC was deleted.
@@ -4560,13 +4605,16 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ deleted ]
+                required: [ deleted, warnings ]
                 properties:
                   deleted:
                     type: boolean
                     const: true
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
               example:
                 deleted: true
+                warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4577,6 +4625,22 @@ paths:
           $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: |
+            Every change to MAC addresses is to be notified by email
+            (`ixp_fe.layer2-addresses.email_on_superuser_change`), but the address to notify,
+            `ixp_fe.layer2-addresses.email_on_change_dest`, is not a valid email address.
+            Nothing was deleted - the web refuses the change the same way. Correct the
+            configuration, then retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                message: >-
+                  This installation notifies every change to MAC addresses by email, but the
+                  address to notify (ixp_fe.layer2-addresses.email_on_change_dest) is not a valid
+                  email address. Nothing was deleted. Correct the configuration, then retry.
 
   /ping:
     parameters:
@@ -6324,13 +6388,15 @@ components:
       title: Warnings
       description: |
         What a write did or found which does not stop it, and which the caller should know -
-        in the connection and physical interface endpoints and in `POST /onboarding`:
+        in the connection, physical interface and MAC address endpoints and in
+        `POST /onboarding`:
 
         - IRRDB filtering on a route server client whose member has no IRRDB source: the
           route servers will block every prefix of the member;
         - the channel group and bundle name the LAG bookkeeping assigned, and a LAG left
           without a bundle name, which the switch configuration would name `''`;
-        - what a removal did to a reseller fanout link - another member's port.
+        - what a removal did to a reseller fanout link - another member's port;
+        - a change notification for MAC addresses which failed once the change had been made.
 
         The first two are the web UI's own messages, which it shows on the next page view.
         Always present, empty when there is nothing to say. Not a stable identifier — do not

@@ -327,6 +327,10 @@ class VlanInterfaceController extends Common
      * been deleted like any other. The events fire once the deletion has committed. The
      * interface's addresses return to the pool; the address records stay.
      *
+     * An interface with MACs is not deleted when the notification of their deletion is mandatory
+     * but cannot be sent (MacAddressController::notificationRejection()); a notification which
+     * fails after the commit is reported in `warnings`.
+     *
      * @param  VlanInterface  $vli
      *
      * @return JsonResponse
@@ -334,6 +338,10 @@ class VlanInterfaceController extends Common
     public function destroy( VlanInterface $vli ): JsonResponse
     {
         $custName = $vli->virtualInterface?->customer?->name ?? 'unknown';
+
+        if( $vli->layer2addresses()->exists() && ( $rejection = MacAddressController::notificationRejection( 'Nothing was deleted.' ) ) ) {
+            return $rejection;
+        }
 
         try {
             $macs = DB::transaction( function() use ( $vli ) {
@@ -364,15 +372,19 @@ class VlanInterfaceController extends Common
             return response()->json( [ 'message' => $e->getMessage() ], 409 );
         }
 
+        $warnings = [];
+
         foreach( $macs as $mac ) {
-            MacAddressController::notifyDeleted( $mac, $vli );
+            if( $warning = MacAddressController::notifyDeleted( $mac, $vli ) ) {
+                $warnings[] = $warning;
+            }
         }
 
         Log::notice( "Provisioning API: deleted VLAN interface {$vli->id} (VLAN {$vli->vlanid}, connection "
             . "{$vli->virtualinterfaceid}) of {$custName}" . ( $macs ? ' with MAC(s) ' . implode( ', ', $macs ) : '' )
             . ' as ' . Auth::user()->username );
 
-        return response()->json( [ 'deleted' => true ] );
+        return response()->json( [ 'deleted' => true, 'warnings' => $warnings ] );
     }
 
     /**

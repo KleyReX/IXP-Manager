@@ -24,6 +24,7 @@ namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 
 use IXP\Events\Layer2Address\Deleted as Layer2AddressDeletedEvent;
 
@@ -38,6 +39,8 @@ use IXP\Models\{
 };
 
 use IXP\Support\Provisioning\IpAllocator;
+
+use Symfony\Component\Mailer\Exception\TransportException;
 
 use Tests\TestCase;
 
@@ -977,7 +980,7 @@ class VlanInterfaceTest extends TestCase
 
         $this->withKey()->deleteJson( self::BASE . "/vlan-interface/{$vli->id}" )
             ->assertOk()
-            ->assertJsonPath( 'deleted', true );
+            ->assertExactJson( [ 'deleted' => true, 'warnings' => [] ] );
 
         $this->assertNull( VlanInterface::find( $vli->id ) );
         $this->assertSame( 0, Layer2Address::where( 'vlan_interface_id', $vli->id )->count() );
@@ -989,6 +992,68 @@ class VlanInterfaceTest extends TestCase
         Event::assertDispatchedTimes( Layer2AddressDeletedEvent::class, 2 );
         Event::assertDispatched( Layer2AddressDeletedEvent::class, fn( $e ) => $e->mac === '02:00:5e:10:00:0a' && $e->vli->id === $vli->id );
         Event::assertDispatched( Layer2AddressDeletedEvent::class, fn( $e ) => $e->mac === '02:00:5e:10:00:0b' );
+    }
+
+    /**
+     * With the notification of MAC changes mandatory and its destination no valid address, an
+     * interface with MACs is not deleted - the web refuses MAC changes the same way. One
+     * without MACs has nothing to notify and is deleted.
+     */
+    public function testAnInterfaceWithMacsIsKeptWhenTheirDeletionCannotBeNotified(): void
+    {
+        $vi    = $this->createConnection( 'vlitdelnotify' );
+        $vli   = $this->createVlanInterface( $vi );
+        $empty = $vi->vlanInterfaces()->where( 'id', '!=', $vli->id )->firstOrFail();
+
+        $this->addMac( $vli, '02:00:5e:10:00:1a' )->assertStatus( 201 );
+
+        config( [
+            'ixp_fe.layer2-addresses.email_on_superuser_change' => true,
+            'ixp_fe.layer2-addresses.email_on_change_dest'      => 'not-an-address',
+        ] );
+
+        $this->withKey()->deleteJson( self::BASE . "/vlan-interface/{$vli->id}" )
+            ->assertStatus( 503 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'email_on_change_dest' ) && str_contains( $m, 'Nothing was deleted.' ) );
+
+        $this->assertNotNull( VlanInterface::find( $vli->id ) );
+        $this->assertSame( 1, $vli->layer2addresses()->count() );
+
+        $this->assertSame( 0, $empty->layer2addresses()->count() );
+        $this->withKey()->deleteJson( self::BASE . "/vlan-interface/{$empty->id}" )->assertOk();
+        $this->assertNull( VlanInterface::find( $empty->id ) );
+    }
+
+    /**
+     * A notification which fails once the interface and its MACs are gone - the mail server is
+     * down - does not undo the deletion or make it a 500: it is a warning, one per MAC, and
+     * each MAC's notification is attempted.
+     */
+    public function testAFailedNotificationOfTheDeletedMacsIsAWarning(): void
+    {
+        $vi  = $this->createConnection( 'vlitdelmail' );
+        $vli = $this->createVlanInterface( $vi );
+
+        $this->addMac( $vli, '02:00:5e:10:00:2a' )->assertStatus( 201 );
+        $this->addMac( $vli, '02:00:5e:10:00:2b' )->assertStatus( 201 );
+
+        config( [
+            'ixp_fe.layer2-addresses.email_on_superuser_change' => true,
+            'ixp_fe.layer2-addresses.email_on_change_dest'      => 'notifications@ixp.example',
+        ] );
+
+        Mail::shouldReceive( 'to' )->twice()->andThrow( new TransportException( 'Connection refused' ) );
+
+        $warnings = $this->withKey()->deleteJson( self::BASE . "/vlan-interface/{$vli->id}" )
+            ->assertOk()
+            ->assertJsonPath( 'deleted', true )
+            ->assertJsonCount( 2, 'warnings' )
+            ->json( 'warnings' );
+
+        $this->assertStringContainsString( '02:00:5e:10:00:2a', $warnings[ 0 ] );
+        $this->assertStringContainsString( '02:00:5e:10:00:2b', $warnings[ 1 ] );
+        $this->assertNull( VlanInterface::find( $vli->id ) );
+        $this->assertSame( 0, Layer2Address::where( 'vlan_interface_id', $vli->id )->count() );
     }
 
     /**

@@ -1480,7 +1480,8 @@ ignored like any other field outside the form.
 ### Removing a VLAN interface
 
 `DELETE /vlan-interface/{vli}` removes the interface and the MACs configured for it; its
-addresses return to the pool. The answer is `{"deleted": true}`, then `404` on a repeat.
+addresses return to the pool. The answer is `{"deleted": true, "warnings": []}`, then `404` on a
+repeat.
 
 **Not the last one of a connection** — that is `409`. A connection without a VLAN interface is a
 port in no VLAN: the switch configuration silently drops it while the port stays assigned. A
@@ -1490,7 +1491,9 @@ The web UI allows it.
 Each MAC removed with the interface raises the same `Layer2Address\Deleted` event as
 `DELETE /mac/{l2a}`, after the commit. The web's own delete removes them in bulk without one, so
 whoever keeps switch MAC filters in step with the change notification e-mail would never hear of
-them.
+them. An interface with MACs is not deleted when that notification is mandatory but cannot be
+sent (`503`, see *The change notification* below); one which fails after the commit is a warning
+per MAC.
 
 ### Configured MAC addresses
 
@@ -1521,7 +1524,14 @@ and raise the same events.
   tell its own MAC from somebody else's. The same MAC in another VLAN is accepted.
 - **The change notification**: adding and deleting raise `Layer2Address\Added` / `Deleted`, which
   send the e-mail of `ixp_fe.layer2-addresses.email_on_change_dest` when
-  `email_on_superuser_change` is set — exactly as a superuser's change in the web UI does.
+  `email_on_superuser_change` is set — exactly as a superuser's change in the web UI does. Like
+  the web, nothing is changed when the notification is mandatory but its destination is not a
+  valid e-mail address: that is a `503` (the web answers `401`, but the key is not what is
+  wrong), and the error log says so. The mail is sent synchronously once the change has
+  committed; if it fails then — the mail server is down — the change stands, the failure is
+  logged, and the answer is the usual `201` / `200` with a line in `warnings`. Retrying would
+  find the MAC added, or gone, and not send the notification either: whoever is to be notified
+  has to be told some other way.
 - **No customer limits.** `ixp_fe.layer2-addresses.customer_params` (minimum and maximum number of
   MACs) applies to members editing their own MACs, not to superusers — so not here. A caller
   acting on a member's behalf enforces them itself.
@@ -1531,7 +1541,8 @@ and raise the same events.
 listed — the whole set a reconciliation compares against, in one request. An unknown member or
 VLAN is an empty list, not a `404`. A `mac` which is not twelve hex digits is a `422`.
 
-`DELETE /mac/{l2a}` answers `{"deleted": true}`.
+`DELETE /mac/{l2a}` answers `{"deleted": true, "warnings": []}`. Adding a MAC answers the MAC
+and `warnings` as well; both are empty unless the change notification failed.
 
 ## Reference data
 
