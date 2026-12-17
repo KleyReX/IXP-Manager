@@ -734,11 +734,14 @@ class OnboardingTest extends TestCase
     }
 
     /**
-     * The same guard as the dedicated endpoint applies: superuser is acceptable on an internal
-     * customer. Asserting this keeps the guard from being over-tightened into "never".
+     * The same guard as the dedicated endpoint applies: where this API manages superusers, a
+     * superuser is acceptable on an internal customer. Asserting this keeps the guard from
+     * being over-tightened into "never".
      */
-    public function testOnboardingAllowsSuperuserOnAnInternalMember(): void
+    public function testOnboardingAllowsSuperuserOnAnInternalMemberWhereSuperusersAreManaged(): void
     {
+        config( [ 'ixp_api.provisioning.manage_superusers' => true ] );
+
         $order = $this->order( 'h', [
             'member' => [ 'type' => Customer::TYPE_INTERNAL ],
             'user'   => [ 'privs' => User::AUTH_SUPERUSER ],
@@ -748,6 +751,26 @@ class OnboardingTest extends TestCase
         $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
 
         $this->assertNotNull( User::where( 'username', self::PREFIX . 'huser' )->first() );
+    }
+
+    /**
+     * By default the API does not create superusers, so an order cannot either - not even with
+     * an internal member of its own making.
+     */
+    public function testOnboardingRefusesSuperuserPrivilegesByDefault(): void
+    {
+        $order = $this->order( 'su', [
+            'member' => [ 'type' => Customer::TYPE_INTERNAL ],
+            'user'   => [ 'privs' => User::AUTH_SUPERUSER ],
+        ] );
+        unset( $order[ 'connection' ] );
+
+        $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'user.privs' ] );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'su' )->first() );
+        $this->assertNull( User::where( 'username', self::PREFIX . 'suuser' )->first() );
     }
 
     /**

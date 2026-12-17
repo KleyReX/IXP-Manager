@@ -97,6 +97,26 @@ class PortalUserTest extends TestCase
         return User::where( 'username', $username )->firstOrFail();
     }
 
+    /**
+     * Let this API grant and change superusers - off by default.
+     */
+    private function manageSuperusers( bool $managed = true ): void
+    {
+        config( [ 'ixp_api.provisioning.manage_superusers' => $managed ] );
+    }
+
+    /**
+     * A second superuser on the internal member, created while this API may do so.
+     */
+    private function createSuperuser( string $username ): User
+    {
+        $this->manageSuperusers();
+        $user = $this->createUser( Customer::findOrFail( 1 ), $username, [ 'privs' => User::AUTH_SUPERUSER ] );
+        $this->manageSuperusers( false );
+
+        return $user;
+    }
+
     private function patchUser( int $id, array $data, string $key = self::API_KEY_SUPERUSER ): TestResponse
     {
         return $this->api( $key )->patchJson( self::BASE . "/user/{$id}", $data );
@@ -621,9 +641,13 @@ class PortalUserTest extends TestCase
     /**
      * The key authenticates as its owner: disabling the owner would lock the API out, and its
      * username is what the API's actions are recorded under. Anything else may change.
+     *
+     * The owner is a superuser, so this only comes into play where the API manages superusers.
      */
     public function testTheKeyOwnerCannotBeDisabledOrRenamed(): void
     {
+        $this->manageSuperusers();
+
         $owner = $this->getSuperUser();
 
         $this->patchUser( $owner->id, [ 'enabled' => false ] )
@@ -643,13 +667,103 @@ class PortalUserTest extends TestCase
         $this->api()->getJson( self::BASE . '/ping' )->assertOk();
     }
 
-    public function testAnotherSuperuserCanBeDisabled(): void
+    public function testAnotherSuperuserCanBeDisabledWhereSuperusersAreManaged(): void
     {
+        $this->manageSuperusers();
+
         $other = $this->createUser( Customer::findOrFail( 1 ), 'portalsuper', [ 'privs' => User::AUTH_SUPERUSER ] );
 
         $this->patchUser( $other->id, [ 'enabled' => false ] )
             ->assertOk()
             ->assertJsonPath( 'changed', [ 'enabled' ] );
+    }
+
+    // ------------------------------------------------------------- superusers
+
+    /**
+     * Unless the API manages superusers, it does not create one. A key holder could otherwise
+     * give themselves an administrator account which outlives the key.
+     */
+    public function testSuperuserPrivilegesAreNotGrantedByDefault(): void
+    {
+        Mail::fake();
+
+        $user = [ 'name' => 'Portal Superuser', 'username' => 'portalsunew', 'email' => 'portalsunew@example.com', 'privs' => User::AUTH_SUPERUSER ];
+
+        $this->api()->postJson( self::BASE . '/member/1/user', $user )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'privs' ] );
+
+        $this->assertNull( User::where( 'username', 'portalsunew' )->first() );
+        Mail::assertNothingSent();
+
+        // on a member which is not internal, the web's own refusal stands - once, not twice:
+        $cust = $this->createMember( 'portalsunot' );
+
+        $response = $this->api()->postJson( self::BASE . "/member/{$cust->id}/user", $user )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'privs' ] );
+
+        $this->assertCount( 1, $response->json( 'errors.privs' ) );
+
+        $this->manageSuperusers();
+
+        $this->api()->postJson( self::BASE . '/member/1/user', $user )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user.privs', User::AUTH_SUPERUSER );
+    }
+
+    /**
+     * Unless the API manages superusers, it leaves an existing one alone: changing the address
+     * and resending the welcome email would hand the account over, and disabling or deleting
+     * the other administrators would lock them out. Reading is not refused.
+     */
+    public function testASuperuserIsLeftAloneByDefault(): void
+    {
+        $other  = $this->createSuperuser( 'portalsuleft' );
+        $before = $other->fresh()->getAttributes();
+
+        Mail::fake();
+
+        foreach( [ [ 'email' => 'someone-else@example.net' ], [ 'enabled' => false ], [ 'name' => 'Renamed' ] ] as $change ) {
+            $this->patchUser( $other->id, $change )
+                ->assertStatus( 409 )
+                ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'superuser' ) );
+        }
+
+        $this->api()->postJson( self::BASE . "/user/{$other->id}/welcome-email" )->assertStatus( 409 );
+        $this->api()->deleteJson( self::BASE . "/user/{$other->id}" )->assertStatus( 409 );
+
+        $this->assertEquals( $before, $other->fresh()->getAttributes() );
+        Mail::assertNothingSent();
+
+        $this->api()->getJson( self::BASE . "/user/{$other->id}" )->assertOk();
+        $this->api()->getJson( self::BASE . '/user?privs=' . User::AUTH_SUPERUSER )->assertOk();
+    }
+
+    /**
+     * Superuser privileges on any member count, not only on the default member IXP Manager
+     * reads the privilege from: the default member changes at login, and at the user's choice.
+     */
+    public function testSuperuserPrivilegesOnAnyMemberCount(): void
+    {
+        $cust = $this->createMember( 'portalsuany' );
+        $user = $this->createUser( $cust, 'portalsuany-noc' );
+
+        $c2u = new CustomerToUser;
+        $c2u->customer_id = 1;
+        $c2u->user_id     = $user->id;
+        $c2u->privs       = User::AUTH_SUPERUSER;
+        $c2u->save();
+
+        $this->assertSame( $cust->id, (int)$user->fresh()->custid );
+
+        $this->patchUser( $user->id, [ 'name' => 'Not Written' ] )->assertStatus( 409 );
+        $this->assertSame( 'Portal Test User', $user->fresh()->name );
+
+        $this->manageSuperusers();
+
+        $this->patchUser( $user->id, [ 'name' => 'Written' ] )->assertOk();
     }
 
     // ------------------------------------------------------------- DELETE user/{u}
@@ -718,6 +832,8 @@ class PortalUserTest extends TestCase
 
     public function testTheKeyOwnerCannotBeDeleted(): void
     {
+        $this->manageSuperusers();
+
         $owner = $this->getSuperUser();
 
         $this->api()->deleteJson( self::BASE . "/user/{$owner->id}" )

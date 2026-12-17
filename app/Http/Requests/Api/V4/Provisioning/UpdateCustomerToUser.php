@@ -33,6 +33,8 @@ use IXP\Models\{
     User
 };
 
+use IXP\Support\Provisioning\Superusers;
+
 /**
  * Provisioning API - UpdateCustomerToUser request (change a user's privilege on a member)
  *
@@ -43,6 +45,10 @@ use IXP\Models\{
  *   - the privilege must be one of User::$PRIVILEGES, 1 to 3
  *     (app/Http/Controllers/User/CustomerToUserController.php:151-153);
  *   - superuser privileges only on an internal member (:168-170, StoreCustomerToUser::superuserRefusal()).
+ *
+ * Beyond the web, a sent superuser privilege is refused unless this API manages superusers
+ * (Superusers). A privilege which is not sent is not refused for that reason: it is the one
+ * stored, and any change to a superuser's link is the controller's 409.
  *
  * The web's third check - superuser privileges only when granted by a superuser (:164-166) -
  * always passes for a provisioning key. Its guard against users demoting themselves while
@@ -81,6 +87,14 @@ class UpdateCustomerToUser extends FormRequest
     private ?CustomerToUser $link = null;
 
     /**
+     * Whether the caller sent `privs`, rather than the request being completed with the
+     * stored one.
+     *
+     * @var bool
+     */
+    private bool $privsSent = false;
+
+    /**
      * The web route is in the superuser-only route file; the provisioning route group is
      * superuser-only too. Repeated here so this request does not rely on where it is mounted.
      *
@@ -104,7 +118,8 @@ class UpdateCustomerToUser extends FormRequest
     }
 
     /**
-     * Refuse superuser privileges on a member which is not internal.
+     * Refuse superuser privileges on a member which is not internal - and, when sent, anywhere
+     * unless this API manages superusers.
      *
      * @param  Validator  $validator
      *
@@ -117,7 +132,12 @@ class UpdateCustomerToUser extends FormRequest
                 return;
             }
 
-            if( $message = StoreCustomerToUser::superuserRefusal( $cust, $this->input( 'privs' ) ) ) {
+            $privs = $this->input( 'privs' );
+
+            $message = StoreCustomerToUser::superuserRefusal( $cust, $privs )
+                ?? ( $this->privsSent ? Superusers::privilegeRefusal( $privs ) : null );
+
+            if( $message ) {
                 $validator->errors()->add( 'privs', $message );
             }
         } );
@@ -164,7 +184,9 @@ class UpdateCustomerToUser extends FormRequest
 
         $link = $this->link();
 
-        if( !$this->exists( 'privs' ) ) {
+        $this->privsSent = $this->exists( 'privs' );
+
+        if( !$this->privsSent ) {
             $this->merge( [ 'privs' => (int)$link->privs ] );
         }
     }

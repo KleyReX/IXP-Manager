@@ -22,9 +22,12 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Validation\Validator;
+
 use IXP\Http\Requests\Api\V4\Provisioning\Concerns\StripsInputKeys;
 use IXP\Http\Requests\User\Store;
 use IXP\Models\Customer;
+use IXP\Support\Provisioning\Superusers;
 
 /**
  * Provisioning API - StoreUser request
@@ -36,6 +39,10 @@ use IXP\Models\Customer;
  * controller inverts (UserController@store: `$user->disabled = $r->disabled ? 0 : 1`), which
  * reads as a bug and is at best surprising. Rather than reproduce that inversion, the API
  * takes an `enabled` boolean and the controller writes the `disabled` column from it.
+ *
+ * The inherited withValidator() refuses superuser privileges on a member which is not
+ * internal. On top of that, superuser privileges are refused altogether unless this API
+ * manages superusers - see Superusers.
  *
  * @author     KleyReX
  * @category   IXP
@@ -72,6 +79,32 @@ class StoreUser extends Store
     public function rules(): array
     {
         return array_merge( parent::rules(), self::delta() );
+    }
+
+    /**
+     * The web request's checks, then the refusal of superuser privileges unless this API
+     * manages superusers.
+     *
+     * Added as a second after-hook, so that a `privs` the web request has refused already - a
+     * superuser on a member which is not internal - is not refused twice. Returns what the web
+     * request's hook returns.
+     *
+     * @param  Validator  $validator
+     *
+     * @return false
+     */
+    #[\Override]
+    public function withValidator( Validator $validator ): bool
+    {
+        $result = parent::withValidator( $validator );
+
+        $validator->after( function( Validator $validator ) {
+            if( !$validator->errors()->has( 'privs' ) && ( $message = Superusers::privilegeRefusal( $this->input( 'privs' ) ) ) ) {
+                $validator->errors()->add( 'privs', $message );
+            }
+        } );
+
+        return $result;
     }
 
     /**

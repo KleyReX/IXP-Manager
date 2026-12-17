@@ -64,6 +64,7 @@ info:
     | `IXP_API_PROVISIONING_REQUIRE_KEY` | `true` | refuse ambient browser credentials |
     | `IXP_API_PROVISIONING_ALLOWED_IPS` | `""` | comma-separated addresses / CIDR, IPv4 and IPv6 |
     | `IXP_API_PROVISIONING_RATE_LIMIT` | `60` | requests per minute per user (the key's owner); `0` disables |
+    | `IXP_API_PROVISIONING_MANAGE_SUPERUSERS` | `false` | let the API grant superuser privileges and change superusers (see below) |
 
     ## Conventions
 
@@ -123,6 +124,12 @@ info:
       superuser on that member. Closing or suspending the key owner's own member
       (`PATCH /member/{cust}`), disabling, renaming or deleting the owner, and lowering its
       privilege on its default member are therefore refused with `409`.
+    - **Superusers are left to the web UI** unless `ixp_api.provisioning.manage_superusers` is
+      true. Until then, `privs: 3` is refused with `422` wherever a privilege is given (creating
+      or linking a user, changing a link, the user section of an onboarding order), and every
+      change to a user who holds privilege 3 on any member - the user, their links, their
+      welcome email - is refused with `409`. Reading them is not. Otherwise whoever holds the
+      key could create or take over an administrator account which outlives the key.
 
     **Correlation ids.** Every endpoint accepts an optional `X-Correlation-Id` header. It is
     echoed in the response and stamped, as `origin.correlation_id`, on every outgoing webhook
@@ -1687,6 +1694,8 @@ paths:
           description: |
             Refused, nothing written:
 
+            - the user holds superuser privileges on some member, and the API does not manage
+              superusers (`ixp_api.provisioning.manage_superusers`);
             - the user owns the API key making the request, and the change would disable it
               (every key of a disabled user is refused with `401`) or rename it (the API's
               actions are logged and recorded under its username);
@@ -1750,7 +1759,10 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The user owns the API key making the request; the key would be deleted with it.
+          description: |
+            Refused, nothing deleted: the user holds superuser privileges on some member and the
+            API does not manage superusers, or the user owns the API key making the request - the
+            key would be deleted with it.
           content:
             application/json:
               schema:
@@ -1799,7 +1811,8 @@ paths:
         '409':
           description: |
             Refused, nothing sent: the user is disabled (the link would lead to an account which
-            cannot log in), or has no email address.
+            cannot log in), has no email address, or holds superuser privileges while the API
+            does not manage superusers - the link sets the account's password.
           content:
             application/json:
               schema:
@@ -2176,7 +2189,9 @@ paths:
 
         The API takes **`enabled`** (default `true`); the web form's inverted `disabled` field
         is not reproduced. Superuser privileges (`privs: 3`) are refused unless the member is an
-        internal customer (`type: 3`), which the inherited `User\Store::withValidator()` enforces.
+        internal customer (`type: 3`), which the inherited `User\Store::withValidator()` enforces,
+        and unless the API manages superusers (`ixp_api.provisioning.manage_superusers`), which a
+        second after-hook in `StoreUser` enforces.
 
         `username` and `email` are lowercased before being stored.
 
@@ -2266,6 +2281,18 @@ paths:
                     errors:
                       privs:
                         - You are not allowed to set this User as a Super User for Example Networks GmbH
+                superusersNotManaged:
+                  summary: superuser privileges asked for while the API does not manage superusers
+                  value:
+                    message: >-
+                      Superuser privileges are not granted through the provisioning API. Grant them
+                      in the web UI (or allow this API to with ixp_api.provisioning.manage_superusers).
+                    errors:
+                      privs:
+                        - >-
+                          Superuser privileges are not granted through the provisioning API. Grant
+                          them in the web UI (or allow this API to with
+                          ixp_api.provisioning.manage_superusers).
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2312,7 +2339,9 @@ paths:
         (`User\CustomerToUser\Store`, which is final, so the API delegates to it rather than
         extending it), with `privs` narrowed to 1-3 as a declared override: the web also accepts
         0 (PUBLIC), a link which grants nothing. Superuser privileges (`3`) only on an internal
-        member (`type: 3`).
+        member (`type: 3`), and only where the API manages superusers
+        (`ixp_api.provisioning.manage_superusers`). Until it does, a user who already holds them
+        is not linked either (`409`).
 
         The member and the user come from the route; ids in the body are ignored. The link
         records the key owner as its creator (`created_by: {type: api, user_id}`); the user's
@@ -2349,7 +2378,8 @@ paths:
           description: |
             The user is linked to this member already - found up front, or by the unique index on
             `(customer_id, user_id)` when another request made the link in the meantime. Change
-            the privilege with `PATCH` instead.
+            the privilege with `PATCH` instead. Or the user holds superuser privileges on some
+            member, and the API does not manage superusers.
           content:
             application/json:
               schema:
@@ -2357,7 +2387,9 @@ paths:
               example:
                 message: This user is already linked to this customer. Change the privilege with PATCH instead.
         '422':
-          description: The privilege is missing, unknown, or superuser on a member which is not internal.
+          description: |
+            The privilege is missing or unknown, or it is superuser - on a member which is not
+            internal, or while the API does not manage superusers.
           content:
             application/json:
               schema:
@@ -2379,7 +2411,9 @@ paths:
         a privilege of 1 to 3, superuser only on an internal member - and answers `422`;
         `UserRulesParityTest` sends the same values to both and compares what each refuses.
 
-        A body without `privs` keeps the privilege, so `{}` is a no-op.
+        A body without `privs` keeps the privilege, so `{}` is a no-op. Unless the API manages
+        superusers, a sent `privs: 3` is refused as well (`422`), and so is every change to the
+        links of a user who holds superuser privileges on any member (`409`) - `{}` included.
       requestBody:
         required: true
         content:
@@ -2409,7 +2443,12 @@ paths:
                 message: This user is not linked to this customer.
         '409':
           description: |
-            The change would lock the API out, so nothing was written:
+            Refused, nothing written:
+
+            - the user holds superuser privileges on some member, and the API does not manage
+              superusers;
+
+            or the change would lock the API out:
 
             - it lowers the privilege of the key owner's link to its default member, from which
               IXP Manager reads the owner's privilege - anything below superuser makes every
@@ -2421,7 +2460,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: The privilege is null, unknown, or superuser on a member which is not internal.
+          description: |
+            The privilege is null or unknown, or it is a sent superuser privilege - on a member
+            which is not internal, or while the API does not manage superusers.
           content:
             application/json:
               schema:
@@ -2467,8 +2508,9 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: |
-            Refused, nothing removed: it is the user's last link, or the link of the key owner to
-            its default member.
+            Refused, nothing removed: the user holds superuser privileges on some member and the
+            API does not manage superusers, it is the user's last link, or it is the link of the
+            key owner to its default member.
           content:
             application/json:
               schema:
@@ -7128,8 +7170,9 @@ components:
           enum: [ 1, 2, 3 ]
           description: |
             `1` CUSTUSER, `2` CUSTADMIN, `3` SUPERUSER. **`3` is only accepted when the member is
-            an internal customer** (`type: 3`); anywhere else it is `422`. That check is the only
-            thing standing between an order and a full IXP Manager administrator whose
+            an internal customer** (`type: 3`) **and the API manages superusers**
+            (`ixp_api.provisioning.manage_superusers`, default false); otherwise it is `422`.
+            Those checks stand between an order and a full IXP Manager administrator whose
             password-reset link is mailed out automatically.
         enabled:
           type: boolean
@@ -7193,7 +7236,8 @@ components:
           enum: [ 1, 2, 3 ]
           description: |
             `1` CUSTUSER, `2` CUSTADMIN, `3` SUPERUSER - the last only on an internal member
-            (`type: 3`). The web also accepts `0`; this API does not.
+            (`type: 3`), and only where the API manages superusers. The web also accepts `0`;
+            this API does not.
 
     MemberLinkUpdate:
       type: object

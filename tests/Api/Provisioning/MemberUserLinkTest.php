@@ -70,6 +70,14 @@ class MemberUserLinkTest extends TestCase
         return $this->api( $key )->postJson( $this->url( $cust, $u ), $data );
     }
 
+    /**
+     * Let this API grant and change superusers - off by default.
+     */
+    private function manageSuperusers( bool $managed = true ): void
+    {
+        config( [ 'ixp_api.provisioning.manage_superusers' => $managed ] );
+    }
+
     private function c2u( int $cust, int $u ): ?CustomerToUser
     {
         return CustomerToUser::where( 'customer_id', $cust )->where( 'user_id', $u )->first();
@@ -196,7 +204,15 @@ class MemberUserLinkTest extends TestCase
             ->assertStatus( 422 )->assertJsonValidationErrors( [ 'privs' ] );
 
         $this->assertNull( $this->c2u( self::HEANET, $user->id ) );
+
+        // ... and only where this API manages superusers:
+        $this->link( self::INTERNAL, $user->id, [ 'privs' => User::AUTH_SUPERUSER ] )
+            ->assertStatus( 422 )->assertJsonValidationErrors( [ 'privs' ] );
+
+        $this->assertNull( $this->c2u( self::INTERNAL, $user->id ) );
         Mail::assertNothingSent();
+
+        $this->manageSuperusers();
 
         $this->link( self::INTERNAL, $user->id, [ 'privs' => User::AUTH_SUPERUSER ] )
             ->assertStatus( 201 )
@@ -295,6 +311,73 @@ class MemberUserLinkTest extends TestCase
     }
 
     /**
+     * Promoting a user to superuser is refused unless this API manages superusers - on the
+     * internal member too, where the web would allow it.
+     */
+    public function testAPromotionToSuperuserIsRefusedByDefault(): void
+    {
+        Mail::fake();
+
+        $user = $this->getCustUser();
+
+        $this->link( self::INTERNAL, $user->id )->assertStatus( 201 );
+
+        $this->api()->patchJson( $this->url( self::INTERNAL, $user->id ), [ 'privs' => User::AUTH_SUPERUSER ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'privs' ] );
+
+        $this->assertSame( User::AUTH_CUSTUSER, (int)$this->c2u( self::INTERNAL, $user->id )->privs );
+
+        $this->manageSuperusers();
+
+        $this->api()->patchJson( $this->url( self::INTERNAL, $user->id ), [ 'privs' => User::AUTH_SUPERUSER ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'privs' ] );
+    }
+
+    /**
+     * Unless this API manages superusers, the links of a user who holds superuser privileges
+     * stay as they are: no new member, no demotion - which would lock an administrator out -
+     * and no unlinking. An empty PATCH is refused as a change to the superuser, not as a
+     * request for privilege 3: it sends none.
+     */
+    public function testASuperusersLinksAreLeftAloneByDefault(): void
+    {
+        Mail::fake();
+
+        $this->manageSuperusers();
+
+        $this->api()->post( $this->url( self::INTERNAL ), [
+            'name' => 'Linked Superuser', 'username' => 'linktest-su', 'email' => 'linktest-su@example.com',
+            'privs' => User::AUTH_SUPERUSER,
+        ] )->assertStatus( 201 );
+
+        $su = User::where( 'username', 'linktest-su' )->firstOrFail();
+
+        $this->link( self::IMAGINE, $su->id )->assertStatus( 201 );
+
+        $this->manageSuperusers( false );
+
+        $this->link( self::HEANET, $su->id )->assertStatus( 409 );
+        $this->assertNull( $this->c2u( self::HEANET, $su->id ) );
+
+        foreach( [ [ 'privs' => User::AUTH_CUSTADMIN ], [] ] as $body ) {
+            $this->api()->patchJson( $this->url( self::INTERNAL, $su->id ), $body )
+                ->assertStatus( 409 )
+                ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'superuser' ) );
+        }
+
+        // the user is a superuser, whichever link the request is about:
+        $this->api()->patchJson( $this->url( self::IMAGINE, $su->id ), [ 'privs' => User::AUTH_CUSTADMIN ] )->assertStatus( 409 );
+        $this->api()->deleteJson( $this->url( self::IMAGINE, $su->id ) )->assertStatus( 409 );
+
+        $this->assertSame( User::AUTH_SUPERUSER, (int)$this->c2u( self::INTERNAL, $su->id )->privs );
+        $this->assertSame( User::AUTH_CUSTUSER, (int)$this->c2u( self::IMAGINE, $su->id )->privs );
+
+        $this->api()->getJson( $this->url( self::INTERNAL, $su->id ) )->assertOk();
+    }
+
+    /**
      * A link which does not exist is a 404 - not a 422 about the body of the request.
      */
     public function testChangingALinkWhichDoesNotExistIs404(): void
@@ -314,6 +397,9 @@ class MemberUserLinkTest extends TestCase
     public function testTheKeyOwnerCannotBeDemotedOnItsDefaultMember(): void
     {
         Mail::fake();
+
+        // the owner is a superuser, so this only comes into play where superusers are managed:
+        $this->manageSuperusers();
 
         $owner = $this->getSuperUser();
 
@@ -345,6 +431,9 @@ class MemberUserLinkTest extends TestCase
     public function testTheKeyOwnerCannotDemoteItselfAsTheLastWithItsPrivilege(): void
     {
         Mail::fake();
+
+        // the owner is a superuser, so this only comes into play where superusers are managed:
+        $this->manageSuperusers();
 
         $owner = $this->getSuperUser();
 
@@ -421,6 +510,9 @@ class MemberUserLinkTest extends TestCase
     public function testTheKeyOwnerKeepsItsDefaultMember(): void
     {
         Mail::fake();
+
+        // the owner is a superuser, so this only comes into play where superusers are managed:
+        $this->manageSuperusers();
 
         $owner = $this->getSuperUser();
 

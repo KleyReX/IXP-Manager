@@ -55,6 +55,7 @@ use IXP\Models\{
 };
 
 use IXP\Support\Provisioning\Presenters\UserPresenter;
+use IXP\Support\Provisioning\Superusers;
 
 /**
  * Provisioning API - Portal User Controller
@@ -81,6 +82,12 @@ use IXP\Support\Provisioning\Presenters\UserPresenter;
  *     the owner's link to their default member. Disabling, renaming or deleting the owner, and
  *     demoting or removing that link, are refused with 409. The web only stops users from
  *     demoting themselves while they are the last with their privilege; that guard is kept.
+ *
+ * And one restriction the web does not have: unless `ixp_api.provisioning.manage_superusers`
+ * is true, superusers are out of this API's reach. Every change to a user who holds superuser
+ * privileges on any member - the user, their links, their welcome email - is refused with
+ * 409, and the requests refuse to grant the privilege with 422. See Superusers. The key owner
+ * is a superuser, so the guards above only come into play where superusers are managed.
  *
  * @see \IXP\Http\Controllers\User\UserController            the web equivalent for users
  * @see \IXP\Http\Controllers\User\CustomerToUserController  the web equivalent for links
@@ -232,6 +239,10 @@ class PortalUserController extends Controller
     {
         $validated = $r->validated();
 
+        if( $refusal = Superusers::userRefusal( $u ) ) {
+            return $this->conflict( $refusal );
+        }
+
         if( $this->isKeyOwner( $u ) ) {
             if( array_key_exists( 'enabled', $validated ) && !$r->boolean( 'enabled' ) ) {
                 return $this->conflict( 'This user owns the API key making this request. Disabling it would lock '
@@ -313,6 +324,10 @@ class PortalUserController extends Controller
      */
     public function destroy( DeleteUser $r, User $u ): JsonResponse
     {
+        if( $refusal = Superusers::userRefusal( $u ) ) {
+            return $this->conflict( $refusal );
+        }
+
         if( $this->isKeyOwner( $u ) ) {
             return $this->conflict( 'This user owns the API key making this request, and the key would be deleted '
                 . 'with it. Delete the user in the web UI, or with another superuser\'s key.' );
@@ -357,7 +372,8 @@ class PortalUserController extends Controller
      * Every call mails a third party, so it is limited to WELCOME_EMAIL_LIMIT sends per user
      * within WELCOME_EMAIL_WINDOW; beyond that the answer is 429 with Retry-After. Only mails
      * which actually went out count. Refused with 409 for a disabled user, whose link would
-     * lead to an account that cannot log in, and for a user without an address.
+     * lead to an account that cannot log in, for a user without an address, and for a
+     * superuser unless this API manages superusers: the link sets the account's password.
      *
      * @param  User  $u
      *
@@ -365,6 +381,10 @@ class PortalUserController extends Controller
      */
     public function welcomeEmail( User $u ): JsonResponse
     {
+        if( $refusal = Superusers::userRefusal( $u ) ) {
+            return $this->conflict( $refusal );
+        }
+
         if( $u->disabled ) {
             return $this->conflict( 'This user is disabled, so the link in the welcome email would lead to an '
                 . 'account which cannot log in. Enable the user first.' );
@@ -464,6 +484,10 @@ class PortalUserController extends Controller
      */
     public function storeLink( StoreCustomerToUser $r, Customer $cust, User $u ): JsonResponse
     {
+        if( $refusal = Superusers::userRefusal( $u ) ) {
+            return $this->conflict( $refusal );
+        }
+
         if( CustomerToUser::where( 'customer_id', $cust->id )->where( 'user_id', $u->id )->exists() ) {
             return $this->alreadyLinked();
         }
@@ -504,7 +528,7 @@ class PortalUserController extends Controller
         $link  = $r->link();
         $privs = (int)$r->validated()[ 'privs' ];
 
-        if( $refusal = $this->privilegeChangeRefusal( $link, $privs ) ) {
+        if( $refusal = Superusers::userRefusal( $u ) ?? $this->privilegeChangeRefusal( $link, $privs ) ) {
             return $this->conflict( $refusal );
         }
 
@@ -547,6 +571,10 @@ class PortalUserController extends Controller
     public function destroyLink( Customer $cust, User $u ): JsonResponse
     {
         $link = $this->findLink( $cust, $u );
+
+        if( $refusal = Superusers::userRefusal( $u ) ) {
+            return $this->conflict( $refusal );
+        }
 
         if( $this->isKeyOwner( $u ) && (int)$cust->id === (int)Auth::user()->custid ) {
             return $this->conflict( 'This is the link of the API key\'s owner to its default '

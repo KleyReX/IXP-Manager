@@ -33,6 +33,8 @@ use IXP\Models\{
     User
 };
 
+use IXP\Support\Provisioning\Superusers;
+
 /**
  * Provisioning API - StoreCustomerToUser request (link an existing user to a member)
  *
@@ -59,6 +61,9 @@ use IXP\Models\{
  *     since it is a conflict with existing state rather than a malformed request;
  *   - superuser privileges only when granted by a superuser: always true for a provisioning
  *     key, which the route group requires to be a superuser's.
+ *
+ * Beyond the web's checks, superuser privileges are refused altogether unless this API manages
+ * superusers (Superusers), also a 422 on `privs`.
  *
  * The member and the user come from the route. Their ids are merged in under the names the
  * web rules expect (`customer_id`, `user_id`), overwriting anything the body says.
@@ -119,7 +124,8 @@ class StoreCustomerToUser extends FormRequest
     }
 
     /**
-     * Refuse superuser privileges on a member which is not internal.
+     * Refuse superuser privileges on a member which is not internal - and anywhere, unless this
+     * API manages superusers.
      *
      * Only once everything else has passed: the check needs a valid `privs`.
      *
@@ -134,7 +140,9 @@ class StoreCustomerToUser extends FormRequest
                 return;
             }
 
-            if( $message = self::superuserRefusal( $cust, $this->input( 'privs' ) ) ) {
+            $privs = $this->input( 'privs' );
+
+            if( $message = self::superuserRefusal( $cust, $privs ) ?? Superusers::privilegeRefusal( $privs ) ) {
                 $validator->errors()->add( 'privs', $message );
             }
         } );

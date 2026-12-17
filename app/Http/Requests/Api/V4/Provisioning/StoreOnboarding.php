@@ -31,6 +31,8 @@ use IXP\Models\PhysicalInterface;
 use IXP\Models\ProvisioningReference;
 use IXP\Models\User;
 
+use IXP\Support\Provisioning\Superusers;
+
 /**
  * Provisioning API - StoreOnboarding request
  *
@@ -249,10 +251,12 @@ class StoreOnboarding extends FormRequest
     }
 
     /**
-     * Superuser privileges may only be granted on an internal customer.
+     * Superuser privileges may only be granted on an internal customer - and only when this API
+     * manages superusers at all.
      *
      * Mirrors IXP\Http\Requests\User\Store::withValidator(), evaluated against the customer
-     * this request is creating rather than one already in the database.
+     * this request is creating rather than one already in the database, and StoreUser's
+     * refusal of superuser privileges (Superusers).
      *
      * @param  \Illuminate\Contracts\Validation\Validator  $validator
      *
@@ -273,6 +277,12 @@ class StoreOnboarding extends FormRequest
                 'user.privs',
                 'You are not allowed to set this user as a super user: the member being created is not an internal customer.'
             );
+
+            return;
+        }
+
+        if( $message = Superusers::privilegeRefusal( $this->input( 'user.privs' ) ) ) {
+            $validator->errors()->add( 'user.privs', $message );
         }
     }
 

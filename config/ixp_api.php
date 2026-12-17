@@ -259,6 +259,20 @@ return [
         | of one user share the limit. Zero disables throttling.
         */
         'rate_limit' => (int) env( 'IXP_API_PROVISIONING_RATE_LIMIT', 60 ),
+
+        /*
+        | Let the API create and change superusers.
+        |
+        | Off by default: superuser privileges (3) are not granted - creating,
+        | linking or promoting a user with them is refused with 422 - and a user
+        | who holds them on any member is not changed, deleted, linked, unlinked
+        | or sent a welcome email (409). Superusers are managed in the web UI.
+        |
+        | A superuser can do everything in IXP Manager, including issuing API
+        | keys. Without this limit, whoever holds a provisioning key could create
+        | or take over a superuser account and keep it after the key is revoked.
+        */
+        'manage_superusers' => (bool) env( 'IXP_API_PROVISIONING_MANAGE_SUPERUSERS', false ),
     ],
 
     /*

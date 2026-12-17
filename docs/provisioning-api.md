@@ -26,9 +26,10 @@ endpoints in IXP Manager which let an external caller create and change business
 upgrade must not be able to expose an installation to something it did not choose.
 
 Further keys under `ixp_api.provisioning`: `require_api_key` (default true), `allowed_ips`
-(comma-separated addresses and CIDR ranges, empty means unrestricted) and `rate_limit`
+(comma-separated addresses and CIDR ranges, empty means unrestricted), `rate_limit`
 (default 60 a minute per user — the owner of the key, so several keys of one user share it —
-zero disables).
+zero disables) and `manage_superusers` (default false: superusers are left to the web UI, see
+*Superusers*).
 
 `allowed_ips` is checked against the address Laravel reports for the request. IXP Manager
 configures no trusted proxies, so behind a reverse proxy on another host every request appears
@@ -737,6 +738,8 @@ person, and those under `/member/{cust}/user` one member's users.
 password reset link — without it the account cannot be used. The password is random and never
 returned. The customer comes from the route, so a `custid` in the body is ignored. The API takes
 `enabled` (boolean, default true); the web form's inverted `disabled` field is not reproduced.
+`privs` 3 (superuser) is accepted only on an internal member, as in the web, and only where the
+API manages superusers (see *Superusers*).
 
 The answer is `201` with the member's view of the user, as `GET /member/{cust}/user/{u}` returns
 it — a superset of the fields this endpoint has always returned.
@@ -855,9 +858,10 @@ so the link of any earlier welcome email stops working.
 
 Every call mails a third party, so it is limited to **5 sends per user per hour**. The sixth is a
 `429` with `Retry-After`; `remaining` counts down to it. Only mails which actually went out count.
-A disabled user (whose link would lead to an account that cannot log in) and a user without an
-address get `409`. A mail server which refuses the mail is a `503` — nothing was sent, but the
-earlier link is gone all the same, so retry.
+A disabled user (whose link would lead to an account that cannot log in), a user without an
+address and — unless the API manages superusers — a superuser get `409`. A mail server which
+refuses the mail is a `503` — nothing was sent, but the earlier link is gone all the same, so
+retry.
 
 ### A member's users
 
@@ -880,8 +884,9 @@ creator (`created_by: {type: api, user_id}`). The user's default member stays wh
 
 Validated with the web request's rules, with one narrowing: `privs` must be 1 to 3. The web accepts
 0 (PUBLIC) here, which creates a link that grants nothing. `3` (superuser) is only accepted on an
-internal member (`type: 3`), as everywhere. A link which already exists is a `409` — use PATCH to
-change its privilege.
+internal member (`type: 3`), as everywhere, and only where the API manages superusers; a user who
+already is one is not linked either (`409`, see *Superusers*). A link which already exists is a
+`409` — use PATCH to change its privilege.
 
 ### Changing the privilege
 
@@ -890,7 +895,9 @@ change its privilege.
 linked to the member.
 
 The web changes privileges through an AJAX endpoint which answers HTTP 200 with `success: false`
-when it refuses; the API reproduces its checks and answers `422` instead.
+when it refuses; the API reproduces its checks and answers `422` instead. Unless the API manages
+superusers, a sent `"privs": 3` is a `422` as well, and any change to the links of a user who
+holds superuser privileges is a `409` (see *Superusers*).
 
 ### Removing a link
 
@@ -903,10 +910,40 @@ the link, leaving the user pointing at a member they no longer belong to. The AP
 names the alternative: to remove the person, `DELETE /user/{u}`. Through this API a user therefore
 always has at least one member.
 
+### Superusers
+
+A superuser can do everything in IXP Manager — settings, API keys, every member and user — and the
+account does not go away when an API key is revoked. So by default this API leaves superusers to
+the web UI. Only where the operator sets
+
+```dotenv
+IXP_API_PROVISIONING_MANAGE_SUPERUSERS=true
+```
+
+(`ixp_api.provisioning.manage_superusers`) does it handle them like any other user. Until then:
+
+- **Privilege 3 is not granted.** `POST /member/{cust}/user`, `POST` and `PATCH
+  /member/{cust}/user/{u}` and the `user` section of `POST /onboarding` refuse `"privs": 3` with
+  `422` on `privs` (`user.privs`) — on an internal member too, where the web rule would allow it.
+- **A user who holds privilege 3 on any member is left alone.** `PATCH` and `DELETE /user/{u}`,
+  `POST /user/{u}/welcome-email`, and `POST`, `PATCH` and `DELETE /member/{cust}/user/{u}` answer
+  `409`, whichever member the request names. Reading and finding such a user (`GET /user?privs=3`)
+  work as before.
+
+Without this, whoever holds the key — the calling system, or anybody who got hold of the key —
+could create an administrator account of their own, or take one over by changing its address
+and sending it the welcome email, and keep that access after the key is revoked. Any member
+counts, not only the default one IXP Manager reads the privilege from: the default member changes
+at login, and at the user's choice.
+
+The checks of `privs` run after the web's own rules, so a superuser asked for on a member which is
+not internal is refused once, with the web's message.
+
 ### The key owner is protected
 
-The API key authenticates as its owner, so these endpoints refuse with `409` anything which would
-lock the API out:
+The key's owner is a superuser, so while the API does not manage superusers every change to it is
+refused anyway (see *Superusers*). Where it does, these endpoints still refuse with `409` anything
+which would lock the API out:
 
 - disabling the owner (every key of a disabled user is refused with `401`);
 - changing the owner's username (every change made through this API is logged, and recorded in
@@ -1734,8 +1771,10 @@ both entry points leave behind.
 
 ### Users
 
-`POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled`. `PATCH /user/{u}`
-extends the web edit request (`User\Update`) and adds `enabled` as well. `DELETE /user/{u}`
+`POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled`; its refusal of
+superuser privileges (see *Superusers*) is an after-hook next to the web's, not a changed rule, as
+in the link requests and the onboarding order. `PATCH /user/{u}` extends the web edit request
+(`User\Update`) and adds `enabled` as well. `DELETE /user/{u}`
 extends the web delete request unchanged. The web request for linking a user
 (`User\CustomerToUser\Store`) is `final`, so the API delegates to it rather than extending it:
 its rules are evaluated against the API request, with `privs` declared as an override. The web
