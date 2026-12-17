@@ -339,8 +339,8 @@ one or removing them from one is a `user.updated` whose change is in `links`:
 
 ### contact.*
 
-From the web UI (staff and member administrators), `helpdesk:update-organisations`, and the
-provisioning API's contact endpoints. A change of roles alone is a `contact.updated`
+From the web UI (staff and member administrators) and the provisioning API's contact
+endpoints. A change of roles alone is a `contact.updated`
 (`/roles/{group id}` added or removed); a deleted contact is reported with the roles it had.
 
 ```json
