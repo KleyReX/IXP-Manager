@@ -8567,10 +8567,11 @@ components:
           maxLength: 255
           description: |
             An IPv6 address, or the literal `"auto"`. **Required when `ipv6enabled` is true**,
-            nullable otherwise. Same pool rules as `ipv4address`; an address written in a
-            different but equivalent form (`2001:7f8:33::a101:2586:1` vs
-            `2001:07f8:0033::a101:2586:0001`) is matched against both the given and the
-            canonical form.
+            nullable otherwise. Same pool rules as `ipv4address`. The address is compared with
+            the pool numerically, so a different but equivalent form (`2001:db8:2::f0f` vs
+            `2001:0db8:0002:0000::0f0f`) finds the row in whichever notation it is stored, and
+            the row keeps that notation. An address stored in several notations is taken when
+            any of its rows is assigned.
           examples: [ auto, '2001:7f8:33::a101:2586:1' ]
         ipv6hostname:
           type: [ string, 'null' ]

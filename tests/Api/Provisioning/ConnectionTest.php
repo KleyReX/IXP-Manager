@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\DB;
 
 use IXP\Models\Customer;
 use IXP\Models\IPv4Address;
+use IXP\Models\IPv6Address;
 use IXP\Models\PhysicalInterface;
 use IXP\Models\SwitchPort;
 use IXP\Models\VirtualInterface;
@@ -219,6 +220,36 @@ class ConnectionTest extends TestCase
         $vli = VirtualInterface::where( 'custid', $cust->id )->first()->vlanInterfaces()->first();
 
         $this->assertSame( $wanted->address, $vli->ipv4address->address );
+    }
+
+    /**
+     * An explicit address is found in the pool in whatever notation the pool stores it, and is
+     * assigned as stored: setIp(), which looks the row up by its text, gets the stored form and
+     * adds no second row of the address. Regression test: it was "not in the address pool".
+     */
+    public function testAnExplicitAddressStoredInAnotherNotationIsAssignedAsStored(): void
+    {
+        $cust = $this->createMember( self::PREFIX . 'nota' );
+        $vlan = $this->vlanWithFreeAddresses();
+        $sp   = $this->freeSwitchPort();
+
+        $row          = new IPv6Address;
+        $row->vlanid  = $vlan->id;
+        $row->address = '2001:0db8:0001:0000::0f0f';
+        $row->save();
+
+        $before = IPv6Address::where( 'vlanid', $vlan->id )->count();
+
+        $this->key()->post( "/admin/api/v4/provisioning/member/{$cust->id}/connection", $this->payload( $vlan, $sp, [
+            'ipv6enabled'   => true,
+            'ipv6address'   => '2001:db8:1::f0f',
+            'ipv6hostname'  => 'conntest-nota.example.com',
+        ] ) )->assertStatus( 201 );
+
+        $vli = VirtualInterface::where( 'custid', $cust->id )->first()->vlanInterfaces()->first();
+
+        $this->assertSame( $row->id, (int)$vli->ipv6addressid );
+        $this->assertSame( $before, IPv6Address::where( 'vlanid', $vlan->id )->count(), 'a second row of the address was created' );
     }
 
     /**

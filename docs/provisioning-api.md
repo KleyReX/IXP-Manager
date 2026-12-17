@@ -1300,7 +1300,10 @@ the pool has free addresses but none which `"auto"` may take, the `422` says so.
 
 An explicit address must already exist in the VLAN's pool. This is stricter than the web path,
 which creates the address record on demand — for an unattended caller that turns a typo into a
-stray address that nothing will ever clean up.
+stray address that nothing will ever clean up. It is compared with the pool numerically, so an
+IPv6 address is found in whatever notation the pool stores it, and assigned as stored. Where the
+pool holds one address in several notations - the web adds a row for the notation an operator
+types - the address is taken when any of them is assigned.
 
 `status` defaults to *connected* and `duplex` to *full*; both can be set explicitly.
 

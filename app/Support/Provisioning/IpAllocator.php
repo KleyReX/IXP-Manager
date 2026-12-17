@@ -233,6 +233,17 @@ class IpAllocator
     /**
      * Claim a specific address from the VLAN's pool.
      *
+     * The pool stores an address as it was entered, so the row may be in another notation than
+     * the one asked for - `2001:0db8::1` for `2001:db8::1` - and one address may have rows in
+     * several: the web's setIp() adds a row for the notation an operator typed when no row has
+     * that text. Rows are therefore found by their numeric value, and the address is free only
+     * if no row of it is held by another interface. Of several rows, the one in canonical
+     * notation is returned, else the oldest.
+     *
+     * The row is returned as stored. Callers hand its `address` to setIp(), which looks the row
+     * up by its text: the canonical form would not find a row stored in another notation, and
+     * setIp() would add a second one.
+     *
      * @param  Vlan                $vlan
      * @param  string              $address
      * @param  bool                $ipv6
@@ -247,6 +258,7 @@ class IpAllocator
     {
         /** @var class-string<IPv4Address|IPv6Address> $model */
         $model = $ipv6 ? IPv6Address::class : IPv4Address::class;
+        $fn    = AddressNetwork::numericFunction( $ipv6 );
 
         $normalised = AddressNetwork::canonical( $address, $ipv6 );
 
@@ -254,28 +266,29 @@ class IpAllocator
             throw new IpAllocationException( "{$address} is not a valid {$proto} address." );
         }
 
-        // Stored addresses are compared as raw strings everywhere in the existing code, so an
-        // IPv6 address written differently to the stored form (2001:db8::1 vs 2001:0db8::1)
-        // would not match. Compare against both the given and the normalised form:
-        $candidates = array_unique( [ $address, $normalised ] );
+        // The numeric comparison has no index to lock by - it would lock every row of the pool -
+        // so the rows are found first and then locked by id.
+        $ids = $model::where( 'vlanid', $vlan->id )
+            ->whereRaw( AddressNetwork::readableSql( $ipv6 ) )
+            ->whereRaw( "{$fn}(address) = {$fn}(?)", [ $normalised ] )
+            ->pluck( 'id' );
 
-        $ip = $model::where( 'vlanid', $vlan->id )
-            ->whereIn( 'address', $candidates )
-            ->lockForUpdate()
-            ->first();
+        $rows = $ids->isEmpty() ? collect() : $model::whereKey( $ids )->orderBy( 'id' )->lockForUpdate()->get();
 
-        if( !$ip ) {
+        if( $rows->isEmpty() ) {
             throw new IpAllocationException(
                 "{$proto} address {$address} is not in the address pool of VLAN {$vlan->name} (id {$vlan->id})."
             );
         }
 
-        if( ( $holder = $ip->vlanInterface ) && !( $except && (int)$holder->id === (int)$except->id ) ) {
-            throw new IpAllocationException(
-                "{$proto} address {$address} is already assigned to another VLAN interface."
-            );
+        foreach( $rows as $row ) {
+            if( ( $holder = $row->vlanInterface ) && !( $except && (int)$holder->id === (int)$except->id ) ) {
+                throw new IpAllocationException( "{$proto} address {$address} is already assigned to another VLAN interface"
+                    . ( $rows->count() > 1 ? " (stored as {$row->address})." : '.' ) );
+            }
         }
 
-        return $ip;
+        return $rows->first( fn( IPv4Address|IPv6Address $row ): bool => $row->address === $normalised )
+            ?? $rows->firstOrFail();
     }
 }

@@ -264,6 +264,59 @@ class IpAllocatorTest extends TestCase
         } );
     }
 
+    /**
+     * The converse: a pool row stored in another notation than the canonical one is found by
+     * the canonical form, and returned as stored - setIp() looks it up by its text. Regression
+     * test: it was "not in the address pool".
+     */
+    public function testExplicitClaimFindsANonCanonicalStoredRow(): void
+    {
+        $vlan = $this->poolVlan();
+        [ $id ] = $this->storeInPool( $vlan, true, '2001:0db8:0099:0000::0077' );
+
+        DB::transaction( function() use ( $vlan, $id ) {
+            $claimed = $this->allocator()->claim( $vlan, '2001:db8:99::77', true );
+
+            $this->assertSame( $id, $claimed->id );
+            $this->assertSame( '2001:0db8:0099:0000::0077', $claimed->address );
+        } );
+    }
+
+    /**
+     * An address stored twice, in two notations, is taken when either row is held: asking for
+     * it in the notation of the free row must not hand out the address a second time.
+     * Regression test: the free row was claimed.
+     */
+    public function testExplicitClaimRefusesATwinHeldBySomeoneElse(): void
+    {
+        $held     = IPv6Address::whereHas( 'vlanInterface' )->firstOrFail();
+        $vlan     = Vlan::findOrFail( $held->vlanid );
+        $expanded = implode( ':', str_split( bin2hex( inet_pton( $held->address ) ), 4 ) );
+
+        $this->storeInPool( $vlan, true, $expanded );
+
+        try {
+            DB::transaction( fn() => $this->allocator()->claim( $vlan, $expanded, true ) );
+            $this->fail( 'the free twin of an address in use was handed out' );
+        } catch( IpAllocationException $e ) {
+            $this->assertStringContainsString( 'already assigned', $e->getMessage() );
+            $this->assertStringContainsString( "stored as {$held->address}", $e->getMessage() );
+        }
+    }
+
+    /**
+     * Of two free rows of one address, the canonical one is taken.
+     */
+    public function testExplicitClaimPrefersTheCanonicalOfTwoFreeTwins(): void
+    {
+        $vlan = $this->poolVlan();
+        [ , $canonical ] = $this->storeInPool( $vlan, true, '2001:db8:99:0::5', '2001:db8:99::5' );
+
+        DB::transaction( function() use ( $vlan, $canonical ) {
+            $this->assertSame( $canonical, $this->allocator()->claim( $vlan, '2001:0db8:99::0005', true )->id );
+        } );
+    }
+
     // ------------------------------------------------------------- claiming for an existing interface
 
     /**
