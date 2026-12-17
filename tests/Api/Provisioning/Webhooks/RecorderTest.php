@@ -123,6 +123,37 @@ class RecorderTest extends TestCase
     }
 
     /**
+     * A date MySQL stored as 0000-00-00 is null in the snapshot, as in the API's member. Cleared,
+     * it is no change of the date the receiver could see, but the member is no longer one which
+     * has left.
+     */
+    public function testADateStoredAsZeroIsNull(): void
+    {
+        DB::table( 'cust' )->where( 'id', 2 )->update( [ 'datejoin' => '0000-00-00', 'dateleave' => '0000-00-00' ] );
+
+        $this->enableWebhooks();
+
+        Customer::findOrFail( 2 )->update( [ 'name' => 'HEAnet renamed' ] );
+        $this->flushWebhooks();
+
+        $event = $this->onlyEnvelope( 'member.updated' );
+
+        $this->assertSame( [ '/name' ], $this->changedPaths( $event ) );
+        $this->assertNull( $event[ 'data' ][ 'datejoin' ] );
+        $this->assertNull( $event[ 'data' ][ 'dateleave' ] );
+        $this->assertTrue( $event[ 'data' ][ 'has_left' ] );
+
+        Customer::findOrFail( 2 )->update( [ 'dateleave' => null ] );
+        $this->flushWebhooks();
+
+        $event = $this->envelopes( 'member.updated' )[ 1 ];
+
+        $this->assertNotContains( '/dateleave', $this->changedPaths( $event ) );
+        $this->assertContains( '/has_left', $this->changedPaths( $event ) );
+        $this->assertFalse( $event[ 'data' ][ 'has_left' ] );
+    }
+
+    /**
      * The envelope's fixed fields.
      */
     public function testTheEnvelope(): void

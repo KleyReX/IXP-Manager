@@ -272,7 +272,9 @@ unless asked for, is what a receiver does not need for provisioning: private not
 From the web UI (member create, edit, billing and registration details, tags, delete), the
 members' own dashboard (NOC and billing details), `POST`/`PATCH member`,
 `PATCH member/{cust}/billing-registration`, `PATCH member/{cust}/tag` and `POST onboarding`. A
-change of `status`, `type` or `dateleave` is how suspension and offboarding show.
+change of `status`, `type` or `dateleave` is how suspension and offboarding show. A join or leave
+date stored as `0000-00-00` is `null`, as in the API's member; clearing such a leave date shows as
+a change of `has_left` and `is_current` only.
 
 ```json
 {
