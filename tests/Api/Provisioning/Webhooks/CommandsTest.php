@@ -412,6 +412,47 @@ class CommandsTest extends TestCase
     }
 
     /**
+     * Which old changes belong to units of work no longer running is asked first; the changes are
+     * then deleted by id. A DELETE asking for the units' locks itself would be unsafe for
+     * statement-based replication: on a replica, where no lock is held, it would delete the
+     * changes of the running unit as well.
+     */
+    public function testPruneDeletesOrphanedChangesById(): void
+    {
+        $this->enable();
+
+        // a unit of work still running for days, and one whose process died
+        Contact::findOrFail( 3 )->update( [ 'position' => 'Still running' ] );
+
+        DB::table( Recorder::TABLE )->insert( [
+            'unit_id' => '00000000-0000-7000-8000-000000000003', 'resource_type' => 'contact', 'resource_id' => 2,
+            'before' => null, 'context' => '{}', 'created_at' => now(),
+        ] );
+
+        DB::table( Recorder::TABLE )->update( [ 'created_at' => now()->subHours( 100 ) ] );
+
+        $deletes = [];
+
+        DB::listen( function( $query ) use ( &$deletes ) {
+            if( str_starts_with( $query->sql, 'delete from `' . Recorder::TABLE . '`' ) ) {
+                $deletes[] = $query->sql;
+            }
+        } );
+
+        $this->artisan( 'webhooks:prune' )
+            ->expectsOutputToContain( 'Deleted 1 change(s) older than 72 hours' )
+            ->assertSuccessful();
+
+        $this->assertSame( [ 'contact' => 3 ], DB::table( Recorder::TABLE )->pluck( 'resource_id', 'resource_type' )->map( fn( $id ) => (int)$id )->all(),
+            'the running unit keeps its changes' );
+        $this->assertNotSame( [], $deletes );
+
+        foreach( $deletes as $sql ) {
+            $this->assertStringNotContainsString( '_LOCK(', strtoupper( $sql ), 'the delete decides by the lock functions' );
+        }
+    }
+
+    /**
      * Registered from the service provider, not app/Console/Kernel.php.
      */
     public function testTheSchedule(): void

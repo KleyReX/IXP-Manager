@@ -92,7 +92,7 @@ class Prune extends Command
 
         $hours   = max( 1, config( 'ixp_api.webhooks.max_age_hours', 72 ) );
         $expired = $this->expire( now()->subHours( $hours ) );
-        $dropped = Recorder::orphaned( DB::table( Recorder::TABLE )->where( 'created_at', '<', now()->subHours( $hours ) ) )->delete();
+        $dropped = $this->dropOrphans( now()->subHours( $hours ) );
 
         if( $expired ) {
             Log::warning( "Webhooks: gave up on {$expired} delivery(ies) older than {$hours} hours which could not be made "
@@ -127,6 +127,36 @@ class Prune extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Delete the changes recorded before a time by units of work which are no longer running.
+     *
+     * The rows are picked by a query and deleted by id. A DELETE which itself asks for the units'
+     * locks is unsafe for statement-based replication: a replica, where no lock is held, would
+     * delete the changes of units still running as well. The rows are picked on the writing
+     * connection, the one the running units hold their locks on.
+     *
+     * @param  Carbon  $before
+     *
+     * @return int  the number of changes deleted
+     */
+    private function dropOrphans( Carbon $before ): int
+    {
+        $total = 0;
+
+        do {
+            $ids = Recorder::orphaned( DB::table( Recorder::TABLE )->useWritePdo()->where( 'created_at', '<', $before ) )
+                ->orderBy( 'id' )
+                ->limit( 1000 )
+                ->pluck( 'id' );
+
+            if( $ids->isNotEmpty() ) {
+                $total += DB::table( Recorder::TABLE )->whereIn( 'id', $ids->all() )->delete();
+            }
+        } while( $ids->count() === 1000 );
+
+        return $total;
     }
 
     /**
