@@ -9525,7 +9525,12 @@ components:
         `email`, `authorisedMobile`, `enabled`, `existing_email` - are refused with `422`. A user
         who holds superuser privileges is refused with `409` (`SuperuserConflict`) unless the
         API manages superusers.
+
+        A section with a `username` key - even one sent as null - is a new user's (`UserInput`),
+        its `id` ignored; `not` keeps it from matching this schema as well.
       required: [ id, privs ]
+      not:
+        required: [ username ]
       properties:
         id:
           type: integer
