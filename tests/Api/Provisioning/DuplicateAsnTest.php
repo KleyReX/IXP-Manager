@@ -34,7 +34,6 @@ use IXP\Models\IPv4Address;
 use IXP\Models\ProvisioningReference;
 use IXP\Models\SwitchPort;
 use IXP\Models\User;
-use IXP\Models\VirtualInterface;
 use IXP\Models\Vlan;
 
 use IXP\Support\Provisioning\AsnGuard;
