@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Http\Middleware\Provisioning;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -22,6 +19,10 @@ namespace IXP\Http\Middleware\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+declare(strict_types=1);
+
+namespace IXP\Http\Middleware\Provisioning;
+
 use Closure;
 
 use Illuminate\Database\Eloquent\Model;
@@ -30,6 +31,8 @@ use Illuminate\Http\Request;
 use IXP\Services\Webhooks\Recorder;
 
 use IXP\Support\Provisioning\ApiKeyResolver;
+
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Middleware: RecordWebhookOrigin
@@ -60,10 +63,6 @@ use IXP\Support\Provisioning\ApiKeyResolver;
  * Runs after RestrictKeySourceAddress: only an authenticated, permitted request gets this far.
  *
  * @author     KleyReX
- * @category   IXP
- * @package    IXP\Http\Middleware\Provisioning
- * @copyright  Copyright (C) 2026 KleyReX
- * @license    http://www.gnu.org/licenses/gpl-2.0.html GNU GPL V2.0
  */
 class RecordWebhookOrigin
 {
@@ -82,9 +81,9 @@ class RecordWebhookOrigin
      * @param  Request  $r
      * @param  Closure  $next
      *
-     * @return mixed
+     * @return Response
      */
-    public function handle( Request $r, Closure $next )
+    public function handle( Request $r, Closure $next ): Response
     {
         $correlationId = $r->headers->get( self::HEADER );
         $correlationId = $correlationId === null || $correlationId === '' ? null : $correlationId;
