@@ -205,7 +205,8 @@ accepted on creation as well as on change. Left out, it takes the database defau
 `GET /admin/api/v4/customer/query-peeringdb/asn/{asn}` and is a useful way to pre-fill this.
 
 `duplicate_asn` (`allow`, `allow_if_left` or `refuse`) says what to do when another member holds
-the AS number already - see *An AS number in use*. It is not stored.
+the AS number already - see *An AS number in use*. It is not stored, and `PATCH /member/{cust}`
+takes it as well.
 
 A member's portal users are created with `POST /member/{cust}/user` and its connections with
 `POST /member/{cust}/connection`; both are described under *Users* and *Connections*.
@@ -240,7 +241,8 @@ and send `allow`. A setting which is none of the three values — a typo such as
 `allow-if-left` — is read as `refuse` and logged as an error every time it is used: a mistake must
 not let in the duplicates the setting was meant to keep out, and it refuses only what would be a
 duplicate. Case and surrounding spaces do not matter; empty is `allow`. Before switching the
-setting, look for the duplicates that exist already (in the database:
+setting, look for the duplicates that exist already
+(`GET /member?autsys=...`, or in the database:
 `SELECT autsys, COUNT(*) FROM cust WHERE autsys IS NOT NULL GROUP BY autsys HAVING COUNT(*) > 1`),
 and tell the callers which do not send the field.
 
@@ -260,19 +262,24 @@ A refusal is `409`, and nothing is created:
 ```
 
 `duplicate_asn` is the rule which was applied, and `members` the members it counted, in `id`
-order: under `allow_if_left` those which have not left, under `refuse` all of them. `left` is
-"has left" as defined above; `GET /member/{cust}` has everything else.
+order: under `allow_if_left` those which have not left, under `refuse` all of them - except for a
+member coming back with its AS number (see *A member who comes back*). `left` is "has left" as
+defined above, not `has_left` of the member representation, which any leave date makes true;
+`GET /member/{cust}` has everything else.
 
 Validation comes first: a `shortname` which is taken is a `422` before the AS number is looked at.
-A member returning under its old shortname therefore gets the `422`, not this list. Under
-`refuse`, the same request with a shortname of its own gets the list, which names the old record,
-and creates nothing.
+A member returning under its old shortname therefore gets the `422`, not this list — look the AS
+number up with `GET /member?autsys=` instead.
 
 The check and the creation run under a lock on the AS number (see *Concurrency*), so of two
 requests for one AS number the second sees the member the first one created. Another request
 which holds that lock for more than five seconds makes this one give up with `409` and
 `{"message": ..., "reason": "asn_locked"}`, having checked and created nothing: send it again.
 Under `allow`, and for a member without an AS number, there is no check and no lock.
+
+`PATCH /member/{cust}` applies the rule to the two changes which make a member one more holder
+of an AS number: another AS number, and coming back after it has left (see *A member who comes
+back*). The refusal reads "Nothing was changed", and nothing is.
 
 The rule is this API's. The web UI neither checks nor takes the lock, and creates duplicates as
 before. AS numbers above 2147483647 do not fit `cust.autsys`: MySQL, which IXP Manager runs
@@ -400,6 +407,53 @@ a user whose default member is suspended or has left, so a PATCH of that member 
 `status` to *Suspended*, or a leave date which has passed, would lock the caller out with its own
 request. It is refused with `409` and nothing changes. The check is the query `ApiAuthenticate`
 runs, asked inside the transaction, so it judges the change exactly as the next request would.
+
+**Another AS number, or a member coming back, is checked against `duplicate_asn`** - sent with
+the PATCH, or the installation's default - as a new member is (see *An AS number in use*): a
+refusal is `409` with `reason: asn_in_use`, and nothing is changed. A member comes back when a
+leave date which has been reached - today or earlier - is replaced by none, or by one in the
+future. Every other change is written without a check, also for a member which shares its AS
+number already: the leave date of a member which is still here, the status, any other field.
+`duplicate_asn` is never written and never in `changed`.
+
+### A member who comes back
+
+A member which has left and returns under its AS number can be brought back, or created anew.
+Where `duplicate_asn` is `refuse`, `POST /member` refuses the new record with `409` and lists the
+old one; where it is `allow_if_left`, nothing points to the old record at all. Look for it
+first: `GET /member?autsys=64500`.
+
+**Bringing the old record back** keeps its id, its history, its billing and registration details,
+its contacts and its users:
+
+1. **Review its users and contacts** (`GET /member/{cust}/user`, `GET /member/{cust}/contact`)
+   and remove what should not come back. Its users can log in again the moment the member is
+   current - the accounts of people who have long left the company among them.
+2. **`PATCH /member/{cust}`** with `{"dateleave": null, "status": 1}`, and a new `datejoin` if
+   the exchange counts the membership from the return. This is checked: another member with the
+   AS number which has not left makes it a `409` with that member listed. Members which have
+   left do not count here, under `refuse` either - they held the AS number alongside this one
+   before, and bringing it back adds no new holder. Stored values the rules refuse today do not
+   fail the PATCH unless they are sent (see *Changing a member*).
+3. **The billing and registration details**, if they have changed:
+   `PATCH /member/{cust}/billing-registration`.
+4. **The connection**: `POST /member/{cust}/connection`, which refuses a member which has left -
+   hence the PATCH first.
+
+**A new record** - under `allow_if_left`, or with `duplicate_asn: allow_if_left` or `allow` in
+the request - leaves the old one as it is, as history. It needs a shortname of its own: the old
+record keeps its shortname, which is unique (`422`). A user who logs in through PeeringDB and is
+not linked yet is linked to a member with the AS number which has not left - the one with the
+lowest id, if there are several - so new PeeringDB users come to the new record; the old
+record's users stay with the old one.
+
+The order of the two steps matters for the check, not for the result: a member brought back
+while a second one with the AS number is current is refused under either rule; a second member
+created while the first is current is refused under `allow_if_left` as well.
+
+`POST /member/{cust}/offboard` with an explicit leave date in the future moves the leave date of
+a member which has left without this check, and its users can log in again until then (see
+*Offboarding a member*).
 
 ### Billing and registration details
 
@@ -1990,7 +2044,7 @@ the replay is the quickest way to learn those ids (`GET /member/{cust}/user` and
 `GET /member/{cust}/connection` list them too). References recorded by earlier versions carry
 the member only. Without a reference, a retry creates no second member: it is refused — with `422`
 for the shortname the first call took, or with `409` while that call is still being processed —
-and does not learn what the first call created.
+and does not learn what the first call created. `GET /member?shortname=` finds the member.
 
 A reference answers only a repeat: the same order, sent with a key of the same user. The body
 without `reference` is compared with the first call's; the order of keys, a number sent as a
@@ -2254,7 +2308,8 @@ deletion of that user waits for the order or the order for it; a user deleted in
 **AS numbers.** Where `duplicate_asn` is `allow_if_left` or `refuse`, creating a member -
 `POST /member` and the member of `POST /onboarding` - checks for other members with its AS number
 and creates it under a named database lock per AS number (`GET_LOCK`,
-`ixpm_provisioning_asn_<asn>`).
+`ixpm_provisioning_asn_<asn>`); so does `PATCH /member/{cust}` for another AS number or a member
+coming back.
 The lock is taken before the transaction begins and released after it has committed, so the
 second of two requests for one AS number waits and then sees the first one's member. A row lock
 would not do: `cust.autsys` has no index, so a locking read would lock every member and wait for
@@ -2310,6 +2365,9 @@ the same moment queues rather than deadlocks.
 - **No unique AS number.** `duplicate_asn` refuses a duplicate on request; nothing in the
   schema does. Upstream allows duplicates, installations hold some, and the web UI creates them
   without asking.
+- **No endpoint to bring a member back.** It is a `PATCH` of the leave date and the status,
+  after the users and contacts have been reviewed - a decision per member which no single call
+  should take (see *A member who comes back*).
 - **Reference data is not changed here.** No endpoint changes a VLAN, a switch, a facility, a
   rack or a vendor, and an IRRDB source can be found or created but not changed or deleted;
   those remain web UI operations.
@@ -2338,7 +2396,7 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   physical interface and the VLAN interface endpoints; a duplicate VLAN interface or MAC; a
   contact group link written by the web UI at the same moment; a username or a member link taken
   in the meantime; another request for the same AS number which held its lock for too long
-  (`reason: asn_locked`, at `POST /member` and `/onboarding`).
+  (`reason: asn_locked`, at `POST /member`, `/onboarding` and `PATCH /member/{cust}`).
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
   since been deleted, or which another order or another user's key recorded; a connection of a
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
@@ -2346,6 +2404,6 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
   last member link, or a link which exists already; a superuser linked by an onboarding order
   while the API does not manage superusers; an AS number which other members hold, under
-  `duplicate_asn` (`reason: asn_in_use`, at `POST /member` and `/onboarding`); billing managed by
-  a reseller; a welcome email
+  `duplicate_asn` (`reason: asn_in_use`, at `POST /member`, `/onboarding` and
+  `PATCH /member/{cust}`); billing managed by a reseller; a welcome email
   to a disabled user or one without an address, or with an address no mail can be sent to; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; and anything which would lock the API key out.

@@ -58,6 +58,9 @@ use IXP\Support\Provisioning\Presenters\MemberPresenter;
  * particular the reseller stays as it is unless `isResold` or `reseller` is sent - where the
  * web edit form, without reseller mode, clears it on every save.
  *
+ * `duplicate_asn`, inherited with the delta, is not among FIELDS: it is never written and never
+ * reported as changed. MemberController reads it from validated() for AsnGuard::update().
+ *
  * @author     KleyReX
  * @category   IXP
  * @package    IXP\Http\Requests\Api\V4\Provisioning

@@ -138,7 +138,8 @@ info:
       and so does this API by default. `duplicate_asn` - or the installation's default,
       `ixp_api.provisioning.duplicate_asn` - refuses one with `409` (`reason: asn_in_use`) while
       another member holds the AS number and has not left (`allow_if_left`), or at all
-      (`refuse`). The check and the creation run under a named lock on the AS number.
+      (`refuse`): a new member, and a change to the AS number or a member coming back. The
+      check and the write run under a named lock on the AS number.
     - **No address reservation endpoint.** An address held by nothing but a promise leaks when
       the caller then fails. Allocation happens inside the connection transaction, where it
       either sticks or is rolled back with everything else.
@@ -755,6 +756,14 @@ paths:
         would lock the caller out with its own request. It is refused with `409`. The check is
         `ApiAuthenticate`'s own query, asked inside the transaction, so it judges the change as
         the next request would, and the rollback takes the change back.
+
+        **Another AS number, or a member coming back** - a leave date which has been reached
+        replaced by none, or by one in the future - is checked against `duplicate_asn` as a new
+        member is at `POST /member`, under the AS number's lock: a refusal is `409`, and nothing
+        is changed. A member coming back with the AS number it kept is no new holder of it:
+        members which have left do not count then, under `refuse` either; one which has not
+        left does. Every other change is written without a check, also for a member which
+        shares its AS number already.
       requestBody:
         required: true
         content:
@@ -823,19 +832,49 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            The member is the default member of the API key's own user, and the change would
-            suspend it or give it a leave date which has passed - after which IXP Manager
-            refuses the key. Nothing was changed. Make the change in the web UI, or with the key
-            of a user who belongs to another member.
+            **Nothing was changed.** The member is the default member of the API key's own user,
+            and the change would suspend it or give it a leave date which has passed - after
+            which IXP Manager refuses the key. Make the change in the web UI, or with the key of
+            a user who belongs to another member.
+
+            Or the change gives the member another AS number, or brings it back, and
+            `duplicate_asn` - sent, or the installation's default - refuses it (`AsnInUse`); or
+            another request for the AS number held its lock for more than five seconds
+            (`AsnLocked`).
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                message: >-
-                  This change would deactivate the member of the API key's own user, after which
-                  IXP Manager refuses the key. Nothing was changed. Make this change with a key
-                  whose user belongs to another member, or in the web interface.
+                anyOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/AsnInUse'
+                  - $ref: '#/components/schemas/AsnLocked'
+              examples:
+                selfLockout:
+                  summary: the member of the key's own user would be deactivated
+                  value:
+                    message: >-
+                      This change would deactivate the member of the API key's own user, after
+                      which IXP Manager refuses the key. Nothing was changed. Make this change
+                      with a key whose user belongs to another member, or in the web interface.
+                asnInUse:
+                  summary: a member coming back while another one with its AS number is current
+                  value:
+                    message: >-
+                      AS12586 is used by Example Networks GmbH (id 142) already. Nothing was
+                      changed. To make the change all the same, send duplicate_asn: allow.
+                    reason: asn_in_use
+                    autsys: 12586
+                    duplicate_asn: refuse
+                    members:
+                      - id: 142
+                        name: Example Networks GmbH
+                        shortname: examplenet2
+                        type: 1
+                        status: 1
+                        autsys: 12586
+                        datejoin: '2026-05-01'
+                        dateleave: null
+                        left: false
         '422':
           description: |
             The completed record failed validation - a value the web edit form would refuse, a
@@ -5928,7 +5967,7 @@ paths:
         **Without a reference, a retry creates no second member.** It is refused - with `422` for
         the `shortname`, which is unique and which the member the first call created has, or with
         `409` while that call is still being processed - and nothing tells the caller what that
-        call created.
+        call created: `GET /member?shortname=` finds the member.
       requestBody:
         required: true
         content:
@@ -7080,6 +7119,14 @@ components:
           $ref: '#/components/schemas/MemberInput/properties/reseller'
         peeringdb_oauth:
           $ref: '#/components/schemas/MemberInput/properties/peeringdb_oauth'
+        duplicate_asn:
+          type: [ string, 'null' ]
+          enum: [ allow, allow_if_left, refuse, null ]
+          description: |
+            Not a column, never written and never in `changed`. What to do when the change gives
+            the member an AS number another member holds, or brings it back while another one
+            holds its AS number - see `MemberInput` and the operation. Left out or `null`, the
+            setting `ixp_api.provisioning.duplicate_asn` applies. Ignored by any other change.
 
     MemberUpdateResult:
       type: object
@@ -8029,8 +8076,9 @@ components:
       type: object
       title: AsnInUse
       description: |
-        The `409` for a member refused by `duplicate_asn` - at `POST /member`, or
-        `member.duplicate_asn` in an onboarding order: other members hold its AS number.
+        The `409` for a member refused by `duplicate_asn` - at `POST /member`, at
+        `PATCH /member/{cust}`, or `member.duplicate_asn` in an onboarding order: other members
+        hold its AS number. Nothing was created or changed.
       required: [ message, reason, autsys, duplicate_asn, members ]
       properties:
         message:
@@ -8050,8 +8098,9 @@ components:
           type: array
           description: |
             The members the rule counted, in `id` order: under `allow_if_left` those which have
-            not left, under `refuse` all which hold the AS number. `GET /member/{cust}` has the
-            rest of each.
+            not left, under `refuse` all which hold the AS number - but for a member coming back
+            with the AS number it kept, under either rule only those which have not left. Never
+            the member being changed. `GET /member/{cust}` has the rest of each.
           items:
             type: object
             required: [ id, name, shortname, type, status, autsys, datejoin, dateleave, left ]
@@ -8078,14 +8127,15 @@ components:
                 type: boolean
                 description: |
                   The leave date is today or earlier - the definition IXP Manager uses for who
-                  may log in.
+                  may log in. Not `has_left` of the member representation, which a leave date
+                  in the future makes true already.
 
     AsnLocked:
       type: object
       title: AsnLocked
       description: |
         The `409` for a member whose AS number another request was working on for longer than
-        five seconds. Nothing was checked or created: send the request again.
+        five seconds. Nothing was checked, created or changed: send the request again.
       required: [ message, reason ]
       properties:
         message:

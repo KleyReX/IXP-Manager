@@ -234,6 +234,35 @@ class DuplicateAsnConcurrencyTest extends TestCase
     }
 
     /**
+     * A change to the AS number which does not get the lock in time is refused the same way,
+     * and changes nothing.
+     */
+    public function testAChangeWhichDoesNotGetTheLockIsRefused(): void
+    {
+        $id     = $this->create( 'changing', [ 'autsys' => self::ASN + 1 ] )->assertStatus( 201 )->json( 'member.id' );
+        $member = Customer::findOrFail( $id );
+        $before = $member->getAttributes();
+
+        $this->assertSame( 1, (int)$this->otherConnection()->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ self::lock() ] )->l );
+
+        $change = fn() => $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->patchJson( "/admin/api/v4/provisioning/member/{$id}", [ 'autsys' => self::ASN, 'duplicate_asn' => 'refuse' ] );
+
+        $change()->assertStatus( 409 )
+            ->assertExactJson( [
+                'message' => 'Another request for AS' . self::ASN . ' is being processed. Nothing was changed. Retry the request.',
+                'reason'  => 'asn_locked',
+            ] );
+
+        $this->assertEquals( $before, $member->fresh()->getAttributes(), 'a refused PATCH changed the member' );
+
+        $this->closeOtherConnection( self::lock() );
+
+        $change()->assertOk()->assertJsonPath( 'changed', [ 'autsys' ] );
+        $this->assertTrue( $this->lockIsFree( self::lock() ), 'the lock was not released' );
+    }
+
+    /**
      * The lock is taken before the transaction begins, held through its commit and released
      * after it - so that the next request's check sees what this one committed.
      */

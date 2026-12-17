@@ -33,7 +33,8 @@ use IXP\Support\DatabaseLock;
 use IXP\Support\DatabaseLockTimeout;
 
 /**
- * The rule for duplicate AS numbers (DuplicateAsn), applied where a member is created.
+ * The rule for duplicate AS numbers (DuplicateAsn), applied where a member is created, and where
+ * a change gives a member an AS number or brings it back while it holds one.
  *
  * The check and the write it allows run under a named database lock per AS number, taken before
  * the write's transaction begins and released after its commit (DatabaseLock). Of two requests
@@ -84,32 +85,73 @@ final class AsnGuard
             return $write();
         }
 
-        return self::guarded( $asn, $rule, $field, $write );
+        return self::guarded( $asn, $rule, $rule === DuplicateAsn::AllowIfLeft, null, $field, $write );
+    }
+
+    /**
+     * Change a member under the rule in force.
+     *
+     * Checked are the changes which make the member one more holder of an AS number: another AS
+     * number, and coming back - a leave date which has been reached replaced by none, or by one
+     * in the future. They are checked as creating the member would be, with one difference: a
+     * member coming back with the AS number it has kept since it left is no new holder of it.
+     * Members which have left held it alongside it before, and do not count under `refuse`
+     * either; only those which have not left do.
+     *
+     * Any other change - the leave date of a member which is still here, the status, a field
+     * unrelated to the AS number - is no new duplicate: it is written as before, without a
+     * check, a lock or a reading of the configuration, also where the member is one of several
+     * with its AS number already.
+     *
+     * @param  Customer             $cust          the member, as stored
+     * @param  array<string,mixed>  $attributes    the validated fields to write
+     * @param  mixed                $duplicateAsn  the request's `duplicate_asn`
+     * @param  Closure              $write         writes them, in a transaction of its own
+     *
+     * @return mixed  what the write returns
+     *
+     * @throws AsnConflict  when the rule refuses the change, or another request held the AS number too long
+     */
+    public static function update( Customer $cust, array $attributes, mixed $duplicateAsn, Closure $write ): mixed
+    {
+        $held    = self::asn( $cust->autsys );
+        $asn     = array_key_exists( 'autsys', $attributes ) ? self::asn( $attributes[ 'autsys' ] ) : $held;
+        $returns = self::hasLeft( $cust->dateleave )
+            && !self::hasLeft( array_key_exists( 'dateleave', $attributes ) ? $attributes[ 'dateleave' ] : $cust->dateleave );
+
+        if( $asn === null || ( $asn === $held && !$returns )
+            || ( $rule = DuplicateAsn::resolve( $duplicateAsn ) ) === DuplicateAsn::Allow ) {
+            return $write();
+        }
+
+        return self::guarded( $asn, $rule, $asn === $held || $rule === DuplicateAsn::AllowIfLeft, $cust, 'duplicate_asn', $write );
     }
 
     /**
      * The check and the write, under the AS number's lock.
      *
-     * @param  int           $asn
-     * @param  DuplicateAsn  $rule
-     * @param  string        $field
-     * @param  Closure       $write
+     * @param  int            $asn
+     * @param  DuplicateAsn   $rule
+     * @param  bool           $notLeft  whether only members which have not left count
+     * @param  Customer|null  $member   the member being changed, which does not count; null for a new one
+     * @param  string         $field
+     * @param  Closure        $write
      *
      * @return mixed
      *
      * @throws AsnConflict
      */
-    private static function guarded( int $asn, DuplicateAsn $rule, string $field, Closure $write ): mixed
+    private static function guarded( int $asn, DuplicateAsn $rule, bool $notLeft, ?Customer $member, string $field, Closure $write ): mixed
     {
         $locked = false;
 
         try {
-            return DatabaseLock::hold( self::LOCK . $asn, self::LOCK_SECONDS, function() use ( $asn, $rule, $field, $write, &$locked ) {
+            return DatabaseLock::hold( self::LOCK . $asn, self::LOCK_SECONDS, function() use ( $asn, $rule, $notLeft, $member, $field, $write, &$locked ) {
                 $locked  = true;
-                $holders = self::holders( $asn, $rule === DuplicateAsn::AllowIfLeft );
+                $holders = self::holders( $asn, $notLeft, $member );
 
                 if( $holders->isNotEmpty() ) {
-                    throw AsnConflict::inUse( $asn, $rule, $holders, $field );
+                    throw AsnConflict::inUse( $asn, $rule, $holders, $field, $member !== null );
                 }
 
                 return $write();
@@ -120,25 +162,28 @@ final class AsnGuard
                 throw $e;
             }
 
-            throw AsnConflict::locked( $asn );
+            throw AsnConflict::locked( $asn, $member !== null );
         }
     }
 
     /**
-     * The members with the AS number, in id order - only those which have not left, if asked.
+     * The members with the AS number, in id order - only those which have not left, if asked,
+     * and never the member being changed.
      *
      * Read from the writing connection: a member another request has just committed may not
      * have reached a read replica yet.
      *
-     * @param  int   $asn
-     * @param  bool  $notLeft
+     * @param  int            $asn
+     * @param  bool           $notLeft
+     * @param  Customer|null  $except
      *
      * @return Collection<int,Customer>
      */
-    private static function holders( int $asn, bool $notLeft ): Collection
+    private static function holders( int $asn, bool $notLeft, ?Customer $except ): Collection
     {
         return Customer::query()->useWritePdo()
             ->where( 'cust.autsys', $asn )
+            ->when( $except, fn( Builder $q, Customer $c ) => $q->whereKeyNot( $c->getKey() ) )
             ->when( $notLeft, fn( Builder $q ) => $q->notDeleted() )
             ->orderBy( 'cust.id' )
             ->get();

@@ -215,6 +215,10 @@ class MemberController extends Controller
      * `updated_at`, on every save; here that would put an unchanged member into the
      * `updated_since` list of every caller which replays a request.
      *
+     * Another AS number, or a member coming back, is refused with 409 where `duplicate_asn` - or
+     * the installation's default - says so, as at POST member; the check and the transaction
+     * run under the AS number's lock (AsnGuard::update()).
+     *
      * @param  UpdateCustomer  $r
      * @param  Customer        $cust
      *
@@ -222,9 +226,11 @@ class MemberController extends Controller
      */
     public function updateCustomer( UpdateCustomer $r, Customer $cust ): JsonResponse
     {
+        $attributes = $r->memberAttributes();
+
         try {
-            DB::transaction( function() use ( $r, $cust ) {
-                $cust->fill( $r->memberAttributes() );
+            AsnGuard::update( $cust, $attributes, $r->validated( 'duplicate_asn' ), fn() => DB::transaction( function() use ( $attributes, $cust ) {
+                $cust->fill( $attributes );
 
                 if( $cust->isDirty() ) {
                     $cust->lastupdatedby = Auth::id();
@@ -239,7 +245,9 @@ class MemberController extends Controller
                     && Auth::user()->customer()->active()->notDeleted()->doesntExist() ) {
                     throw new SelfLockout;
                 }
-            } );
+            } ) );
+        } catch( AsnConflict $e ) {
+            return response()->json( $e->toArray(), 409 );
         } catch( SelfLockout ) {
             return response()->json( [
                 'message' => "This change would deactivate the member of the API key's own user, after which IXP "

@@ -73,10 +73,11 @@ final class AsnConflict extends RuntimeException
      * @param  DuplicateAsn          $rule     the rule in force
      * @param  iterable<Customer>    $holders  the members the rule counts, in id order
      * @param  string                $field    the name of `duplicate_asn` in the request
+     * @param  bool                  $change   a member was to be changed, not created
      *
      * @return self
      */
-    public static function inUse( int $asn, DuplicateAsn $rule, iterable $holders, string $field ): self
+    public static function inUse( int $asn, DuplicateAsn $rule, iterable $holders, string $field, bool $change = false ): self
     {
         $members = [];
 
@@ -97,9 +98,13 @@ final class AsnConflict extends RuntimeException
         $names = array_map( fn( array $m ): string => "{$m['name']} (id {$m['id']}"
             . ( $m[ 'left' ] ? ", left on {$m['dateleave']}" : '' ) . ')', $members );
 
+        $advice = $change
+            ? 'Nothing was changed. To make the change all the same'
+            : 'Nothing was created. To create the member with this AS number all the same';
+
         return new self( [
-            'message'       => "AS{$asn} is used by " . self::enumerate( $names ) . ' already. Nothing was created. To create '
-                . "the member with this AS number all the same, send {$field}: " . DuplicateAsn::Allow->value . '.',
+            'message'       => "AS{$asn} is used by " . self::enumerate( $names ) . " already. {$advice}, send {$field}: "
+                . DuplicateAsn::Allow->value . '.',
             'reason'        => self::IN_USE,
             'autsys'        => $asn,
             'duplicate_asn' => $rule->value,
@@ -111,14 +116,16 @@ final class AsnConflict extends RuntimeException
      * Another request for the AS number did not finish in time. Nothing is known about the AS
      * number yet: the check is the other request's until it has finished.
      *
-     * @param  int  $asn
+     * @param  int   $asn
+     * @param  bool  $change  a member was to be changed, not created
      *
      * @return self
      */
-    public static function locked( int $asn ): self
+    public static function locked( int $asn, bool $change = false ): self
     {
         return new self( [
-            'message' => "Another request for AS{$asn} is being processed. Nothing was created. Retry the request.",
+            'message' => "Another request for AS{$asn} is being processed. Nothing was " . ( $change ? 'changed' : 'created' )
+                . '. Retry the request.',
             'reason'  => self::LOCKED,
         ] );
     }

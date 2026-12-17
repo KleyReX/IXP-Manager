@@ -43,7 +43,7 @@ use Tests\TestCase;
 
 /**
  * The rule for duplicate AS numbers - `duplicate_asn` and ixp_api.provisioning.duplicate_asn -
- * at POST member and in the member section of POST onboarding.
+ * at POST member, in the member section of POST onboarding and at PATCH member.
  *
  * The members holding an AS number are written straight into the table, with the dates and the
  * status each case needs; what the API creates is rolled back with the test.
@@ -87,6 +87,11 @@ class DuplicateAsnTest extends TestCase
     private function create( array $body ): TestResponse
     {
         return $this->key()->postJson( '/admin/api/v4/provisioning/member', $body );
+    }
+
+    private function change( Customer $member, array $body ): TestResponse
+    {
+        return $this->key()->patchJson( "/admin/api/v4/provisioning/member/{$member->id}", $body );
     }
 
     /**
@@ -573,6 +578,191 @@ class DuplicateAsnTest extends TestCase
             ->assertJsonPath( 'members.*.id', fn( array $ids ) => $ids === [ $first?->id ] );
 
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'race' )->first() );
+    }
+
+    /**
+     * PATCH member: another AS number is checked as a new member's would be. The refusal says
+     * that nothing was changed, and nothing was.
+     */
+    public function testAChangeToAnAsNumberInUseIsRefused(): void
+    {
+        config()->set( 'ixp_api.provisioning.duplicate_asn', 'refuse' );
+
+        $held   = $this->holder( 'held', [ 'dateleave' => '2024-03-31' ] );
+        $member = $this->holder( 'mine', [ 'autsys' => self::ASN + 1 ] );
+        $before = $member->fresh()->getAttributes();
+
+        $this->change( $member, [ 'autsys' => self::ASN, 'maxprefixes' => 100 ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'asn_in_use' )
+            ->assertJsonPath( 'duplicate_asn', 'refuse' )
+            ->assertJsonPath( 'members.*.id', [ $held->id ] )
+            ->assertJsonPath( 'message', 'AS' . self::ASN . " is used by Holder held (id {$held->id}, left on 2024-03-31) already. "
+                . 'Nothing was changed. To make the change all the same, send duplicate_asn: allow.' );
+
+        $this->assertEquals( $before, $member->fresh()->getAttributes(), 'a refused PATCH changed the member' );
+
+        // under allow_if_left a member which has left does not count
+        $this->change( $member, [ 'autsys' => self::ASN, 'duplicate_asn' => 'allow_if_left' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'autsys' ] );
+
+        // and a member which holds it and has not left does
+        $other = $this->holder( 'other', [ 'autsys' => self::ASN + 2 ] );
+
+        $this->change( $other, [ 'autsys' => self::ASN, 'duplicate_asn' => 'allow_if_left' ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'members.*.id', [ $member->id ] );
+
+        $this->change( $other, [ 'autsys' => self::ASN, 'duplicate_asn' => 'allow' ] )->assertOk();
+    }
+
+    /**
+     * A change which makes the member no new holder of an AS number is not checked: not even
+     * where the member shares its AS number already, and not even where the setting is invalid
+     * - nothing is locked, nothing is read, nothing is logged.
+     */
+    public function testAChangeWhichAddsNoHolderIsNotChecked(): void
+    {
+        config()->set( 'ixp_api.provisioning.duplicate_asn', 'refuze' );
+        Log::spy();
+
+        $this->holder( 'held' );
+        $member = $this->holder( 'mine', [ 'dateleave' => self::day( 30 ) ] );
+        self::lockStatements( $locks );
+
+        $this->change( $member, [ 'autsys' => (string)self::ASN, 'maxprefixes' => 100 ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'maxprefixes' ] );
+        $this->change( $member, [ 'status' => Customer::STATUS_SUSPENDED ] )->assertOk();
+        $this->change( $member, [ 'dateleave' => null ] )->assertOk()->assertJsonPath( 'changed', [ 'dateleave' ] );
+        $this->change( $member, [ 'dateleave' => self::day( 0 ) ] )->assertOk()->assertJsonPath( 'changed', [ 'dateleave' ] );
+        $this->change( $member, [ 'dateleave' => self::day( -1 ) ] )->assertOk()->assertJsonPath( 'changed', [ 'dateleave' ] );
+
+        $this->assertSame( 0, $locks, 'a change which adds no holder took the lock' );
+        Log::shouldNotHaveReceived( 'error' );
+    }
+
+    /**
+     * A member coming back - a leave date which has been reached replaced by none, or by one in
+     * the future - is checked. Keeping the AS number it had, it is no new holder of it: members
+     * which have left held it alongside it before, and count under neither rule; one which has
+     * not left does.
+     */
+    public function testAMemberComingBackIsChecked(): void
+    {
+        config()->set( 'ixp_api.provisioning.duplicate_asn', 'refuse' );
+
+        $member  = $this->holder( 'mine', [ 'dateleave' => '2024-03-31', 'status' => Customer::STATUS_NOTCONNECTED ] );
+        $current = $this->holder( 'current', [ 'datejoin' => '2024-05-01' ] );
+        $this->holder( 'earlier', [ 'datejoin' => '2010-01-01', 'dateleave' => '2015-12-31' ] );
+        $before  = $member->fresh()->getAttributes();
+
+        foreach( [ [ 'dateleave' => null, 'status' => Customer::STATUS_NORMAL ], [ 'dateleave' => self::day( 30 ) ] ] as $change ) {
+            foreach( [ 'refuse', 'allow_if_left' ] as $rule ) {
+                $this->change( $member, $change + [ 'duplicate_asn' => $rule ] )
+                    ->assertStatus( 409 )
+                    ->assertJsonPath( 'duplicate_asn', $rule )
+                    ->assertJsonPath( 'members.*.id', [ $current->id ] )
+                    ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'Nothing was changed.' ) );
+            }
+        }
+
+        $this->assertEquals( $before, $member->fresh()->getAttributes(), 'a refused PATCH changed the member' );
+
+        // once the other one has left, the member can come back - under refuse as well
+        DB::table( 'cust' )->where( 'id', $current->id )->update( [ 'dateleave' => self::day( -1 ) ] );
+
+        $this->change( $member, [ 'dateleave' => null, 'status' => Customer::STATUS_NORMAL ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'dateleave', 'status' ] );
+    }
+
+    /**
+     * A member whose leave date is today has left, and a later leave date brings it back; one
+     * whose leave date is tomorrow has not, and dropping it brings nothing back.
+     */
+    public function testComingBackIsDecidedByTheLeaveDate(): void
+    {
+        config()->set( 'ixp_api.provisioning.duplicate_asn', 'allow_if_left' );
+
+        $this->holder( 'current' );
+        $today    = $this->holder( 'today', [ 'dateleave' => self::day( 0 ) ] );
+        $tomorrow = $this->holder( 'tomorrow', [ 'dateleave' => self::day( 1 ) ] );
+
+        $this->change( $today, [ 'dateleave' => self::day( 1 ) ] )->assertStatus( 409 );
+        $this->change( $tomorrow, [ 'dateleave' => null ] )->assertOk();
+    }
+
+    /**
+     * A member coming back with another AS number is a new holder of that one: under refuse a
+     * member which has left counts again.
+     */
+    public function testComingBackWithAnotherAsNumberIsANewHolder(): void
+    {
+        config()->set( 'ixp_api.provisioning.duplicate_asn', 'refuse' );
+
+        $held   = $this->holder( 'held', [ 'dateleave' => '2024-03-31' ] );
+        $member = $this->holder( 'mine', [ 'autsys' => self::ASN + 1, 'dateleave' => '2024-03-31' ] );
+
+        $this->change( $member, [ 'autsys' => self::ASN, 'dateleave' => null ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'members.*.id', [ $held->id ] );
+
+        $this->change( $member, [ 'autsys' => self::ASN, 'dateleave' => null, 'duplicate_asn' => 'allow_if_left' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'autsys', 'dateleave' ] );
+    }
+
+    /**
+     * `duplicate_asn` is validated at PATCH as at POST, and is no field of the member: it is
+     * never written, and never reported as changed.
+     */
+    public function testDuplicateAsnIsNoFieldOfTheMember(): void
+    {
+        $member = $this->holder( 'mine' );
+
+        $this->change( $member, [ 'duplicate_asn' => 'never' ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'duplicate_asn' ] );
+
+        $this->change( $member, [ 'duplicate_asn' => 'refuse' ] )->assertOk()->assertJsonPath( 'changed', [] );
+        $this->change( $member, [ 'duplicate_asn' => 'refuse', 'maxprefixes' => 100 ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'maxprefixes' ] )
+            ->assertJsonMissingPath( 'member.duplicate_asn' );
+    }
+
+    /**
+     * The check of a change runs under the AS number's lock too - and the refusal which keeps
+     * the API key's own member active is answered as before, without a `reason`.
+     */
+    public function testAChangeIsCheckedUnderTheLock(): void
+    {
+        config()->set( 'ixp_api.provisioning.duplicate_asn', 'refuse' );
+
+        $member  = $this->holder( 'mine', [ 'autsys' => self::ASN + 1 ] );
+        $written = false;
+
+        DB::listen( function( QueryExecuted $q ) use ( &$written ) {
+            if( !$written && str_contains( $q->sql, 'GET_LOCK' ) ) {
+                $written = true;
+                $this->holder( 'raced' );
+            }
+        } );
+
+        $this->change( $member, [ 'autsys' => self::ASN ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'members.0.shortname', self::PREFIX . 'raced' );
+
+        $this->assertTrue( $written, 'no lock was taken' );
+
+        $own = Customer::findOrFail( User::where( 'username', 'travis' )->firstOrFail()->custid );
+
+        $this->change( $own, [ 'dateleave' => '2020-01-01' ] )
+            ->assertStatus( 409 )
+            ->assertJsonMissingPath( 'reason' )
+            ->assertJsonMissingPath( 'members' );
     }
 
     /**
