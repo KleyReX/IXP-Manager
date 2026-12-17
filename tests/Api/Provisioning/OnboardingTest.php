@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Event;
 
 use IXP\Events\User\UserCreated as UserCreatedEvent;
 use IXP\Http\Middleware\Provisioning\ShortCircuitKnownReference;
+use IXP\Http\Requests\Api\V4\Provisioning\StoreOnboarding;
 use IXP\Models\Customer;
 use IXP\Models\IPv4Address;
 use IXP\Models\PhysicalInterface;
@@ -801,21 +802,35 @@ class OnboardingTest extends TestCase
 
         // That retry was answered by ShortCircuitKnownReference. One which raced the first
         // request got past it - and past validation - before the first committed, and reaches
-        // the controller, which must replay it before it looks at the address. Once the first
-        // order exists, validation refuses the identical payload for its taken shortname and
-        // username, so a retry which differs in those two stands in for it here:
-        $this->withoutMiddleware( ShortCircuitKnownReference::class );
+        // the controller, which must replay it before it looks at the address. Here the other
+        // request "commits" between this one's validation and its controller: the reference is
+        // recorded for this very order, and the address has an account by then.
+        $member = Customer::where( 'shortname', self::PREFIX . 'dup2' )->value( 'id' );
+        $raced  = $this->order( 'dup3', [ 'user' => [ 'email' => $existing->email, 'existing_email' => 'refuse' ] ] );
+        unset( $raced[ 'connection' ] );
 
-        $raced = array_replace_recursive( $order, [
-            'member' => [ 'shortname' => self::PREFIX . 'dup3', 'abbreviatedName' => self::PREFIX . 'dup3' ],
-            'user'   => [ 'username' => self::PREFIX . 'dup3user' ],
-        ] );
+        $owner    = DB::table( 'api_keys' )->where( 'token_identifier', explode( '_', self::API_KEY_SUPERUSER )[ 1 ] )->value( 'user_id' );
+        $recorded = false;
+
+        $this->app->afterResolving( StoreOnboarding::class, function( StoreOnboarding $r ) use ( &$recorded, $member, $owner ) {
+            $recorded = true;
+
+            DB::table( 'provisioning_references' )->insert( [
+                'reference'    => $r->input( 'reference' ),
+                'model_type'   => Customer::class,
+                'model_id'     => $member,
+                'request_hash' => $r->orderFingerprint(),
+                'created_by'   => $owner,
+                'created_at'   => now(),
+            ] );
+        } );
 
         $this->key()->post( '/admin/api/v4/provisioning/onboarding', $raced )
             ->assertStatus( 200 )
             ->assertJsonPath( 'created', false )
             ->assertJsonPath( 'member.shortname', self::PREFIX . 'dup2' );
 
+        $this->assertTrue( $recorded, 'the order was not validated - the race was not exercised' );
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'dup3' )->first() );
     }
 
