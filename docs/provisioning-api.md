@@ -35,10 +35,24 @@ allow-lists, so callers sharing an address do not share it and requests with an 
 not use it up. A request over the limit gets `429` with `Retry-After`; every answer carries
 `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 
-`allowed_ips` is checked against the address Laravel reports for the request. IXP Manager
-configures no trusted proxies, so behind a reverse proxy on another host every request appears
-to come from the proxy: list the proxy only if it admits nobody but the calling system, or
-configure trusted proxies first.
+`allowed_ips` - the global list and the list of a key - is checked against the address Laravel
+reports for the request, which honours `TRUSTED_PROXIES` and `TRUSTED_HEADERS` (see
+`.env.example`):
+
+- Without `TRUSTED_PROXIES` it is the address which connected. Behind a reverse proxy on another
+  host every request then appears to come from the proxy: list the proxy only if it admits
+  nobody but the calling system.
+- With the proxy in `TRUSTED_PROXIES` and `for` in `TRUSTED_HEADERS` it is the client address the
+  proxy forwards, so the lists name the calling system, not the proxy. Setting `TRUSTED_PROXIES`
+  where the lists name the proxy changes the address checked: change the lists at the same
+  time, or the calling system is refused.
+- `TRUSTED_PROXIES=*` trusts whichever host connects. Use it only if IXP Manager cannot be
+  reached except through the proxy: otherwise a caller which reaches it directly sends an
+  allowed address in `X-Forwarded-For`, and the allow-lists no longer restrict anything.
+
+The host name the calling system uses must be the host of `APP_URL` or be listed in
+`TRUSTED_HOSTS`. A request for any other host name - an internal alias, an IP address - is
+refused with `400` and changes nothing (except with `APP_ENV=local`).
 
 ## Authentication
 

@@ -32,6 +32,9 @@ info:
 
     ## Middleware chain
 
+    Before any of it, IXP Manager's global middleware refuses a request for a host name which
+    is neither the host of `APP_URL` nor listed in `TRUSTED_HOSTS` with `400`.
+
     In the order it runs (`ProvisioningRouteServiceProvider::middleware()`):
 
     1. `ForceJsonResponse` — sets `Accept: application/json` on the request, so that framework
@@ -41,8 +44,10 @@ info:
        `ixp_api.provisioning.allowed_ips`; an empty list means "no restriction", not "deny".
        It runs before anything else is looked at: a caller from an address the list excludes
        gets `403` whatever its key and whatever the ids in the path. The address checked is the
-       one Laravel reports for the request; IXP Manager configures no trusted proxies, so behind
-       a reverse proxy on another host every request appears to come from the proxy.
+       one Laravel reports for the request: the address which connected, or - where
+       `TRUSTED_PROXIES` lists that as a proxy - the client address the proxy forwards
+       (`TRUSTED_HEADERS`). `TRUSTED_PROXIES=*` lets a caller which reaches IXP Manager without
+       the proxy claim any address.
     3. `RequireApiKey` — refuses a request with no `X-IXP-Manager-API-Key` header with `401`,
        even when a superuser browser session is present. On a request which has the header
        it discards all cookies and forgets any user already resolved, so the key is the only

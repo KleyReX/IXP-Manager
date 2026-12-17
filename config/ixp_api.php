@@ -251,11 +251,17 @@ return [
         | prefix introduced in v7.1.0 is meant to be enforced - it is a second lock
         | on the same door.
         |
-        | The address checked is the one Laravel reports for the request, and IXP
-        | Manager configures no trusted proxies. Behind a reverse proxy on another
-        | host every request therefore appears to come from the proxy: list the
-        | proxy here only if it admits nobody but the calling system, or configure
-        | trusted proxies first.
+        | The address checked is the one Laravel reports for the request: the
+        | address which connected - unless TRUSTED_PROXIES lists it as a proxy,
+        | then the client address the proxy forwards (TRUSTED_HEADERS, see
+        | .env.example). Without TRUSTED_PROXIES, every request through a reverse
+        | proxy on another host appears to come from the proxy: list the proxy
+        | only if it admits nobody but the calling system. With it, list the
+        | calling system, not the proxy - and when setting it later, change this
+        | list and the keys' lists at the same time. TRUSTED_PROXIES=* trusts
+        | whichever host connects: unless IXP Manager cannot be reached except
+        | through the proxy, a direct caller can then claim an allowed address in
+        | X-Forwarded-For.
         */
         'allowed_ips' => env( 'IXP_API_PROVISIONING_ALLOWED_IPS', '' ),
 
