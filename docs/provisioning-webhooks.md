@@ -454,6 +454,13 @@ patch panel port cabled to it which is allocated to a member or not available fo
 `switch_port.created` is sent for ports `switch:snmp-poll` discovers (a new switch: one per port).
 Exclude it with `IXP_WEBHOOKS_EXCLUDE_EVENTS=switch_port.created` if that is noise.
 
+The provisioning API's `POST switch/{switch}/snmp-poll` runs the same poll for one switch: a
+`switch_port.created` for each port it adds, a `switch_port.updated` of `/name` for each port the
+switch reports under another name - stamped `provisioning_api`, with the request's
+`correlation_id`. The other columns the poll updates are not part of `data`, so a poll which
+finds nothing new raises nothing, and a dry run never does. The poll is not one transaction: one
+which stopped with a `503` after it had begun to write raises the events of what it wrote.
+
 ### note.*
 
 Staff notes on a member, written on the member overview page (`admin/api/v4/customer-note`) or
