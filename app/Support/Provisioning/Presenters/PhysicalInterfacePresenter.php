@@ -66,8 +66,8 @@ final class PhysicalInterfacePresenter
     }
 
     /**
-     * The representation inside the connections of the member-scoped endpoints, unchanged
-     * since ConnectionController::connectionAsArray() built it.
+     * The representation inside the connections of the member-scoped endpoints
+     * (ConnectionPresenter::summary()).
      *
      * `switchport` and the fields resolved from it are null for an interface which has been
      * detached from its port.

@@ -156,7 +156,7 @@ class MemberUserLinkTest extends TestCase
         // the member's view of a user, not the whole person - other members stay out of it:
         $this->assertArrayNotHasKey( 'links', $response->json( 'users.0' ) );
 
-        // a superset of what POST member/{cust}/user has always answered:
+        // what POST member/{cust}/user answers with, among others:
         foreach( [ 'id', 'name', 'username', 'email', 'custid', 'privs', 'enabled' ] as $field ) {
             $this->assertArrayHasKey( $field, $response->json( 'users.0' ) );
         }

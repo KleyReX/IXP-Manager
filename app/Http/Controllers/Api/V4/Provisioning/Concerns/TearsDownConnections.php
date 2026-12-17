@@ -47,9 +47,9 @@ use IXP\Models\{
  *
  * What was removed is returned rather than reported, so that DELETE connection/{vi} keeps its
  * answer and the offboarding can account for every row it took away. Collecting it only reads:
- * the writes, and their order, are the ones DELETE connection/{vi} has always made. The fanout
- * relations in particular are inspected under the very conditions deletePi() tests, just before
- * it acts on them, so it works on the same models it would have loaded itself.
+ * it changes neither the writes nor their order. The fanout relations in particular are
+ * inspected under the very conditions deletePi() tests, just before it acts on them, so it
+ * works on the same models it would have loaded itself.
  *
  * Those relations are the other end of a reseller fanout link - rows of another member, which
  * deletePi() writes. They are locked and read under the lock before it runs (lockFanoutLink()),

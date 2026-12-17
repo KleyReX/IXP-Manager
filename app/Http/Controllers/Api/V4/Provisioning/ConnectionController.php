@@ -233,8 +233,8 @@ class ConnectionController extends Common
     /**
      * List a member's connections.
      *
-     * In ConnectionPresenter's summary shape, which this endpoint has always returned. The
-     * connection list and connection/{vi} return the fuller one.
+     * In ConnectionPresenter's summary shape. The connection list and connection/{vi} return the
+     * fuller one.
      *
      * @param  Customer  $cust
      *

@@ -28,15 +28,14 @@ use IXP\Models\Vlan;
  * Provisioning API - VLAN representation
  *
  * A connection order names a VLAN by id, so the caller has to be able to tell a public peering
- * LAN from a private or quarantine VLAN before it orders. Until this presenter existed the API
- * reported id, name and tag only, and nothing stopped a caller attaching a member to a
- * quarantine VLAN without noticing. `private` and `export_to_ixf` are what tell them apart;
- * `config_name` is the name switch automation knows the VLAN by.
+ * LAN from a private or quarantine VLAN before it orders: with id, name and tag alone nothing
+ * would stop a caller attaching a member to a quarantine VLAN without noticing. `private` and
+ * `export_to_ixf` are what tell them apart; `config_name` is the name switch automation knows
+ * the VLAN by.
  *
  * The same representation is used wherever a VLAN appears - GET vlan, GET vlan/{vlan}, the
  * VLANs nested in GET infrastructure and the header of GET vlan/{vlan}/address - so a caller
- * parses one shape. The first three fields are the ones the last two endpoints have always
- * returned, under the same names; everything after them is additive.
+ * parses one shape.
  *
  * `notes` is left out: free text for the operators, not reference data a caller acts on.
  *

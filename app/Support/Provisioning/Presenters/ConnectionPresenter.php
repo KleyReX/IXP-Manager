@@ -37,16 +37,15 @@ use IXP\Models\{
  *
  * Two shapes, and every key of the first is in the second with the same value:
  *
- *   - summary() is what POST and GET member/{cust}/connection return. It was
- *     ConnectionController::connectionAsArray() until it moved here, callers parse it, and it
- *     is kept byte for byte - ConnectionReadTest pins it against raw rows.
+ *   - summary() is what POST and GET member/{cust}/connection return. Callers parse it, and
+ *     ConnectionReadTest pins it byte for byte against raw rows.
  *   - toArray() is what the connection/{vi} endpoints return: summary() plus the fields PATCH
  *     connection/{vi} can change but summary() leaves out (description, mtu, fastlacp), and
  *     the physical interfaces in PhysicalInterfacePresenter::toArray()'s fuller shape. A
  *     caller can therefore read back everything it can write.
  *
  * The VLAN interfaces are the same in both and belong to the VLAN interface endpoints; they
- * are reproduced here only as far as the summary has always carried them.
+ * are reproduced here only as far as the summary carries them.
  *
  * @author     KleyReX
  * @category   IXP
@@ -97,8 +96,7 @@ final class ConnectionPresenter
     }
 
     /**
-     * The representation of the member-scoped endpoints, unchanged since it was built by
-     * ConnectionController::connectionAsArray().
+     * The representation of the member-scoped endpoints.
      *
      * @param  VirtualInterface  $vi
      *

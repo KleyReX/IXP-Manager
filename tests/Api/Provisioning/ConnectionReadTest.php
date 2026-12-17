@@ -50,8 +50,8 @@ class ConnectionReadTest extends TestCase
     private const int CUST_HEANET = 2;
 
     /**
-     * The representation POST and GET member/{cust}/connection have always returned, built
-     * from raw rows - key order and types included.
+     * The representation POST and GET member/{cust}/connection return, built from raw rows -
+     * key order and types included.
      */
     private function legacyConnection( int $viId ): array
     {

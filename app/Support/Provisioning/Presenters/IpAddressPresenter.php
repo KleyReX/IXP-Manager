@@ -29,12 +29,11 @@ use IXP\Models\IPv6Address;
  * Provisioning API - address pool entry representation
  *
  * One address of a VLAN's pool, IPv4 or IPv6 - the two tables have the same shape, so they share
- * a presenter. `id`, `address` and `free` are what GET vlan/{vlan}/address has always returned,
- * under the same names and in the same format.
+ * a presenter: `id`, `address`, `free` and `assigned_to`.
  *
- * `assigned_to` is additive. It names who holds an address that is not free - the member, the
- * connection (virtual interface), the VLAN interface and the hostname - which are the columns
- * the web address list shows next to each address (IpAddressController::list()). Without them an
+ * `assigned_to` names who holds an address that is not free - the member, the connection
+ * (virtual interface), the VLAN interface and the hostname - which are the columns the web
+ * address list shows next to each address (IpAddressController::list()). Without them an
  * ordering system can see that an address is taken but cannot reconcile that against its own
  * records. It is null for a free address, so `free === (assigned_to === null)` always holds.
  *

@@ -355,8 +355,7 @@ class MemberController extends Controller
         // the welcome email - and a mail which fails is reported, not a 500 for a user who exists:
         $welcome = WelcomeEmail::toNewUser( $user, $r->boolean( 'send_welcome_email', true ) );
 
-        // the same representation as GET member/{cust}/user/{u}: a superset of the fields this
-        // endpoint has always returned
+        // the same representation as GET member/{cust}/user/{u}
         return response()->json( [
             'user'          => UserPresenter::forMember( $user, $c2u ),
             'welcome_email' => $welcome,

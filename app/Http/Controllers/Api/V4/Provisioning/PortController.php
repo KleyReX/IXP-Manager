@@ -49,8 +49,7 @@ use IXP\Support\Provisioning\Presenters\SwitchPresenter;
  * and returns the candidates.
  *
  * The switch and infrastructure listings are built by SwitchPresenter and
- * InfrastructurePresenter. Fields and filters added to them since the first release are
- * additive: the defaults, names and formats existing callers rely on have not changed.
+ * InfrastructurePresenter.
  *
  * Read-only, so a GET is correct here.
  *
@@ -187,8 +186,8 @@ class PortController extends Controller
     /**
      * List the infrastructures and their VLANs, which a caller needs before requesting a port.
      *
-     * The VLANs are eager loaded - this used to be one query per infrastructure - and kept in
-     * id order, which is the order they arrived in before.
+     * The VLANs are eager loaded, rather than one query per infrastructure, and kept in id
+     * order.
      *
      * @return JsonResponse
      */

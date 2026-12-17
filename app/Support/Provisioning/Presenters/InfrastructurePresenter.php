@@ -28,16 +28,15 @@ use IXP\Models\Vlan;
 /**
  * Provisioning API - infrastructure representation
  *
- * The first five fields are what GET infrastructure has always returned, under the same names
- * and in the same format - existing callers must not notice the change. The rest is additive:
- * the identifiers under which the exchange is known to PeeringDB and the IX-F database, which
- * an ordering system needs to match its own records against IXP Manager's, and whether the
+ * The first five fields name the infrastructure and list its VLANs. The rest are the
+ * identifiers under which the exchange is known to PeeringDB and the IX-F database, which an
+ * ordering system needs to match its own records against IXP Manager's, and whether the
  * infrastructure is left out of the IX-F export.
  *
  * `notes` is left out: free text for the operators, not reference data a caller acts on.
  *
  * The nested VLANs use VlanPresenter, so they carry the private / export flags as well as the
- * id, name and tag they always had.
+ * id, name and tag.
  *
  * @author     KleyReX
  * @category   APIv4

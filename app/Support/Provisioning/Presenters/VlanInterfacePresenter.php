@@ -47,11 +47,11 @@ use IXP\Models\{
  *     row, as everywhere else in this API.
  *
  * The representation is a strict superset of the VLAN interfaces GET member/{cust}/connection
- * embeds (ConnectionController::connectionAsArray()): every field there is here, under the
- * same name and with the same type. That includes `maxbgpprefix`, the per-family object the
- * connection listing has always used; `ipv4maxbgpprefix` / `ipv6maxbgpprefix` carry the same
- * two numbers under the names PATCH takes and `changed` reports. Either representation can
- * therefore replace the other without a caller noticing.
+ * embeds (ConnectionPresenter::summary()): every field there is here, under the same name and
+ * with the same type. That includes `maxbgpprefix`, the per-family object of the connection
+ * listing; `ipv4maxbgpprefix` / `ipv6maxbgpprefix` carry the same two numbers under the names
+ * PATCH takes and `changed` reports. Either representation can therefore replace the other
+ * without a caller noticing.
  *
  * The boolean columns are tinyints without a cast on the model and many are nullable; they
  * are reported as booleans, NULL as false, which is how every consumer in IXP Manager reads

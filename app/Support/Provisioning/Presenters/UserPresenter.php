@@ -36,10 +36,8 @@ use IXP\Models\{
  *     Used where the user itself is the resource: `GET user`, `GET user/{u}`,
  *     `PATCH user/{u}`.
  *   - forMember(): the person as one member's user - the same fields, plus the privilege
- *     and the link to *that* member. Used under `member/{cust}/user`. It is a superset of
- *     what `POST member/{cust}/user` has always answered (`id`, `name`, `username`, `email`,
- *     `custid`, `privs`, `enabled`), so that endpoint can switch to it without breaking its
- *     contract.
+ *     and the link to *that* member. Used under `member/{cust}/user`, `POST member/{cust}/user`
+ *     included.
  *
  * `privs` only ever appears next to the member it applies to. A user has one privilege per
  * member, not one overall, and a bare `privs` on toArray() would invite reading it as the
@@ -83,8 +81,7 @@ class UserPresenter
     /**
      * A user as one member's user: the person, their privilege on that member, and the link.
      *
-     * `privs` duplicates `link.privs`. It stays at the top level because that is where
-     * `POST member/{cust}/user` has always put it.
+     * `privs` is the privilege on that member; it duplicates `link.privs`.
      *
      * @param  User            $u
      * @param  CustomerToUser  $c2u  the user's link to the member in question

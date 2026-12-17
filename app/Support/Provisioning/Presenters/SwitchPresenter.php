@@ -27,12 +27,11 @@ use IXP\Models\Switcher;
 /**
  * Provisioning API - switch representation
  *
- * The first four fields are what GET switch has always returned, under the same names and in
- * the same format. The rest is additive:
+ * The first four fields name the switch, its infrastructure and its hostname. Then:
  *
- *   - `active`, because GET switch can now list inactive switches too (`?active=all|0`), and a
- *     caller has to be able to tell them apart. NULL in the column counts as inactive, as it
- *     does everywhere else: only `active = 1` switches are polled and offered for orders.
+ *   - `active`, because GET switch lists inactive switches too when asked (`?active=all|0`),
+ *     and a caller has to be able to tell them apart. NULL in the column counts as inactive, as
+ *     it does everywhere else: only `active = 1` switches are polled and offered for orders.
  *   - `rack`, `facility` and `vendor`, the ids GET rack, GET facility and GET vendor resolve.
  *     A switch reaches its facility only through its rack (switch.cabinetid ->
  *     cabinet.locationid); without these an ordering system which sells ports per facility
