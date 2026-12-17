@@ -254,6 +254,9 @@ class PortTest extends TestCase
      */
     public function testFreePortsTakeAFixedNumberOfQueriesWhateverIsCabled(): void
     {
+        // a key's last_seen_at is written again whenever the second has changed since
+        $this->freezeTime();
+
         $queries = function(): int {
             DB::flushQueryLog();
             DB::enableQueryLog();

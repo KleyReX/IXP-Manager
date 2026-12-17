@@ -477,6 +477,8 @@ class PatchPanelTest extends TestCase
      */
     public function testThePortListTakesAFixedNumberOfQueries(): void
     {
+        // a key's last_seen_at is written again whenever the second has changed since
+        $this->freezeTime();
         $this->fixtures();
 
         $queries = function( string $query ): int {

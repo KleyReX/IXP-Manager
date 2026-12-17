@@ -122,6 +122,9 @@ class MemberListTest extends TestCase
      */
     public function testThePageCostsNoQueryPerMember(): void
     {
+        // a key's last_seen_at is written again whenever the second has changed since
+        $this->freezeTime();
+
         DB::table( 'cust_to_cust_tag' )->insert( [ 'customer_tag_id' => 1, 'customer_id' => 2 ] );
 
         $queries = function( int $limit ): int {
