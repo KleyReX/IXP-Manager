@@ -25,6 +25,10 @@ Without it the routes are never registered and every path answers `404`. They ar
 endpoints in IXP Manager which let an external caller create and change business objects, so an
 upgrade must not be able to expose an installation to something it did not choose.
 
+`POST /onboarding` keeps the references of its orders in the table `provisioning_references`,
+which IXP Manager's migrations create and extend: run `php artisan migrate` with the update, as
+after any upgrade. Without the table an order with a reference fails.
+
 Further keys under `ixp_api.provisioning`: `require_api_key` (default true), `allowed_ips`
 (comma-separated addresses and CIDR ranges, empty means unrestricted; an entry which is neither,
 such as `192.0.2.0/` or `10.0.0.0/x`, matches nothing and is logged as an error), `rate_limit`
