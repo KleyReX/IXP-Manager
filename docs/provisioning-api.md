@@ -959,9 +959,10 @@ so the link of any earlier welcome email stops working.
 Every call mails a third party, so it is limited to **5 sends per user per hour**. The sixth is a
 `429` with `Retry-After`; `remaining` counts down to it. Only mails which actually went out count.
 A disabled user (whose link would lead to an account that cannot log in), a user without an
-address and — unless the API manages superusers — a superuser get `409`. A mail server which
-refuses the mail is a `503` — nothing was sent, but the earlier link is gone all the same, so
-retry.
+address and — unless the API manages superusers — a superuser get `409`. A mail which cannot be
+sent — the mail server refuses it, or the mailer refuses the address — is a `503`: nothing was
+sent, but the earlier link may be gone all the same, so retry once the cause, which the IXP
+Manager log names, is fixed.
 
 ### A member's users
 

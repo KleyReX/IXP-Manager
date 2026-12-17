@@ -26,7 +26,7 @@ use Log, Throwable;
 
 /**
  * The side effects of a change which has been committed - an event fired, a mail sent - run so
- * that their failure cannot turn the answer into an error.
+ * that their failure cannot turn the answer into a 500.
  *
  * The events IXP Manager fires after a change have synchronous listeners which send mail (the
  * welcome email, the billing notification), so a mail server which is down, an address it
@@ -41,6 +41,9 @@ use Log, Throwable;
  * error or the insert of a password reset token fail just as surely, with other exceptions.
  * The price is that a programming error in a listener is reported as a failed side effect, not
  * as a 500 - with its exception in the log all the same.
+ *
+ * A request whose very purpose is the mail - sending the welcome email again - runs it here as
+ * well, and answers a failure with an error status of its own.
  *
  * Call it only once the transaction has committed: inside one, a failure here would leave the
  * change to be committed while the side effect is reported as failed, and a later rollback would
@@ -68,8 +71,8 @@ final class SideEffect
         try {
             $effect();
         } catch( Throwable $e ) {
-            Log::error( "Provisioning API: {$what} failed after the change had been committed: "
-                . get_class( $e ) . ': ' . $e->getMessage(), [ 'exception' => $e ] );
+            Log::error( "Provisioning API: {$what} failed: " . get_class( $e ) . ': ' . $e->getMessage(),
+                [ 'exception' => $e ] );
 
             return false;
         }

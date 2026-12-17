@@ -1955,9 +1955,11 @@ paths:
                   already. Try again in 2841 seconds.
         '503':
           description: |
-            The mail server refused the mail. Nothing was sent - but the token had been issued
-            already, so the link of any earlier welcome email no longer works. Retry later; the
-            failure does not count against the limit.
+            The mail could not be sent: the mail server refused it, or the mailer refused the
+            address before asking the mail server. Nothing was sent - but the token is issued as
+            the mail is built, before most such failures, so the link of an earlier welcome email
+            may no longer work. The IXP Manager log says what failed. Retry once that is fixed;
+            the failure does not count against the limit.
           content:
             application/json:
               schema:

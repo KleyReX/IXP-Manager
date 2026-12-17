@@ -31,8 +31,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 
-use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-
 use IXP\Http\Controllers\Api\V4\Controller;
 
 use IXP\Http\Requests\Api\V4\Provisioning\{
@@ -54,6 +52,7 @@ use IXP\Models\{
 
 use IXP\Support\Provisioning\Presenters\UserPresenter;
 use IXP\Support\Provisioning\{
+    SideEffect,
     Superusers,
     UsersByEmail,
     WelcomeEmail
@@ -409,6 +408,10 @@ class PortalUserController extends Controller
      * lead to an account that cannot log in, for a user without an address, and for a
      * superuser unless this API manages superusers: the link sets the account's password.
      *
+     * A mail which cannot be sent is a 503 - a mail server which is down, and any other failure
+     * of the mail, such as an address the mailer refuses: the mail is what this request is for.
+     * Sent through SideEffect, which logs the failure with its exception.
+     *
      * @param  User  $u
      *
      * @return JsonResponse
@@ -439,16 +442,15 @@ class PortalUserController extends Controller
             ], 429 )->header( 'Retry-After', (string)$retryAfter );
         }
 
-        try {
-            Mail::to( $u->email )->send( new UserCreatedMailable( $u, true ) );
-        } catch( TransportExceptionInterface $e ) {
-            Log::error( "Provisioning API: the welcome email to user {$u->username} (id {$u->id}) could not be sent: "
-                . $e->getMessage() );
+        $sent = SideEffect::run( "sending the welcome email to user {$u->username} (id {$u->id}) again",
+            fn() => Mail::to( $u->email )->send( new UserCreatedMailable( $u, true ) ) );
 
-            // the token was issued before the transport failed, so the previous link is gone:
+        if( !$sent ) {
+            // building the mail issues the token, which comes before most failures - the
+            // transport's among them - so the previous link may be gone:
             return response()->json( [
-                'message' => 'The mail server did not accept the welcome email, so nothing was sent - but the '
-                    . 'link of any earlier welcome email no longer works. Try again later.',
+                'message' => 'The welcome email could not be sent, so nothing was sent - but the link of an earlier '
+                    . 'welcome email may no longer work. The IXP Manager log says why. Try again later.',
             ], 503 );
         }
 

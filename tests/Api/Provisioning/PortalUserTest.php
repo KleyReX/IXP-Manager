@@ -24,12 +24,9 @@ namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
-
-use Symfony\Component\Mailer\Exception\TransportException;
-use Symfony\Component\Mailer\SentMessage;
-use Symfony\Component\Mailer\Transport\AbstractTransport;
 
 use IXP\Http\Controllers\Api\V4\Provisioning\PortalUserController;
 use IXP\Mail\User\UserCreated as UserCreatedMailable;
@@ -37,6 +34,7 @@ use IXP\Models\Customer;
 use IXP\Models\CustomerToUser;
 use IXP\Models\User;
 
+use Tests\Api\Provisioning\Concerns\BreaksTheMailServer;
 use Tests\TestCase;
 
 /**
@@ -54,6 +52,8 @@ use Tests\TestCase;
  */
 class PortalUserTest extends TestCase
 {
+    use BreaksTheMailServer;
+
     private const string BASE = '/admin/api/v4/provisioning';
 
     /**
@@ -1061,22 +1061,7 @@ class PortalUserTest extends TestCase
         $user    = $this->getCustUser();
         $default = config( 'mail.default' );
 
-        Mail::extend( 'provtest-failing', fn() => new class extends AbstractTransport {
-            protected function doSend( SentMessage $message ): void
-            {
-                throw new TransportException( 'Connection refused' );
-            }
-
-            public function __toString(): string
-            {
-                return 'provtest-failing';
-            }
-        } );
-
-        config( [
-            'mail.mailers.provtest-failing' => [ 'transport' => 'provtest-failing' ],
-            'mail.default'                  => 'provtest-failing',
-        ] );
+        $this->breakTheMailServer();
 
         $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email" )
             ->assertStatus( 503 )
@@ -1088,6 +1073,29 @@ class PortalUserTest extends TestCase
         $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email" )
             ->assertOk()
             ->assertJsonPath( 'remaining', PortalUserController::WELCOME_EMAIL_LIMIT - 1 );
+    }
+
+    /**
+     * Any failure of the mail is a 503 and is logged, not only the transport's: a legacy
+     * address the mailer refuses fails before the mail server is asked.
+     *
+     * Regression test: only the transport's exceptions were caught, and such an address was a 500.
+     */
+    public function testAnyFailureOfTheMailIs503(): void
+    {
+        $user = $this->getCustUser();
+
+        DB::table( 'user' )->where( 'id', $user->id )->update( [ 'email' => 'not an address' ] );
+
+        Log::spy();
+
+        $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email" )
+            ->assertStatus( 503 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'could not be sent' ) );
+
+        Log::shouldHaveReceived( 'error' )->once()->withArgs( fn( string $message, array $context = [] ) =>
+            str_contains( $message, "sending the welcome email to user {$user->username} (id {$user->id}) again failed" )
+            && ( $context[ 'exception' ] ?? null ) instanceof \Throwable );
     }
 
     // ------------------------------------------------------------- errors common to all
