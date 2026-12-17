@@ -31,6 +31,7 @@ use Illuminate\Testing\TestResponse;
 
 use IXP\Models\{
     Customer,
+    PatchPanelPort,
     PhysicalInterface,
     SwitchPort,
     User,
@@ -167,6 +168,46 @@ class OffboardingWebhookTest extends TestCase
 
         $this->offboard( $cust->id )->assertOk()->assertJsonPath( 'changed', [] );
         $this->assertNoWebhooks();
+    }
+
+    /**
+     * A released port cabled to a cross-connect the member still holds is not `free`: the
+     * receiver learns that the port was released, not that it can be sold.
+     */
+    public function testAPortCabledToTheMembersCrossConnectIsReleasedButNotFree(): void
+    {
+        $this->enableWebhooks();
+
+        [ $cust, $first, $other ] = $this->memberWithConnections( 'whoffbppp' );
+
+        $cabled = (int)$this->onlyPhysicalInterface( $first )->switchportid;
+        $plain  = (int)$this->onlyPhysicalInterface( $other )->switchportid;
+
+        $panel = DB::table( 'patch_panel' )->insertGetId( [
+            'name' => 'PP-WHOFFB-1', 'colo_reference' => 'COLO-WHOFFB-1', 'cable_type' => 2, 'connector_type' => 3,
+            'port_prefix' => 'F', 'active' => 1, 'colo_pp_type' => 1, 'chargeable' => 0, 'location_notes' => '',
+            'created_at' => now(), 'updated_at' => now(),
+        ] );
+
+        DB::table( 'patch_panel_port' )->insert( [
+            'patch_panel_id' => $panel, 'number' => 1, 'state' => PatchPanelPort::STATE_CONNECTED,
+            'customer_id' => $cust->id, 'switch_port_id' => $cabled, 'chargeable' => 2, 'internal_use' => 0,
+            'owned_by' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ] );
+
+        $this->offboard( $cust->id )->assertOk();
+
+        $free = [];
+
+        foreach( $this->envelopes( 'switch_port.updated' ) as $event ) {
+            $free[ $event[ 'resource' ][ 'id' ] ] = $event[ 'data' ][ 'free' ];
+        }
+
+        ksort( $free );
+        $expected = [ $cabled => false, $plain => true ];
+        ksort( $expected );
+
+        $this->assertSame( $expected, $free );
     }
 
     /**

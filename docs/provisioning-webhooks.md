@@ -430,7 +430,8 @@ freed. Connections of core bundles and reseller fanout connections are connectio
 When a port's `type`, `active` or `name` changes, or a physical interface is attached to it,
 detached from it or moved. `free` is the predicate of `GET port/free`: no physical interface,
 an orderable type - unset (`0`) or peering (`1`), or only peering where
-`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` says so - the port and its switch active.
+`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` says so - the port and its switch active, and no
+patch panel port cabled to it which is allocated to a member or not available for use.
 
 ```json
 {
@@ -586,7 +587,9 @@ What is **not** reported, or not completely:
 - **Copies of other resources' fields** are refreshed only when their own resource changes: a
   member renamed does not re-send its connections (whose MACs carry `member_name`), a switch
   renamed or deactivated does not re-send its ports (`switch_name`, `free`), a member tag
-  renamed or made internal does not re-send the members which carry it (`tags`).
+  renamed or made internal does not re-send the members which carry it (`tags`), and a patch
+  panel port allocated, released or set to another state does not send the switch port cabled to
+  it (`free`).
 - **Values computed from the date** - `is_current`, `has_left` - change at midnight without a
   write and so without an event.
 - **Deliveries to an endpoint removed from the configuration** stay pending until they are older

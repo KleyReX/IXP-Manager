@@ -35,15 +35,17 @@ use IXP\Support\Provisioning\OrderablePorts;
  * with the port's own id as `id`, as every other representation of this API has it.
  *
  * `free` is the predicate of GET port/free, evaluated for this one port (OrderablePorts): no
- * physical interface, an orderable type, the port and its switch active. A port which is free
- * here is offered there.
+ * physical interface, an orderable type, the port and its switch active, and no patch panel
+ * port cabled to it which is allocated to a member or not available for use. A port which is
+ * free here is offered there.
  *
  * Deliberately absent: everything the SNMP poll maintains - operational and administrative
  * status, speed, MTU, MAU details, ifIndex, the last poll. They change every five minutes on
  * their own and say nothing about whether the port can be sold; the webhooks, which use this
  * representation, would otherwise announce every poll.
  *
- * Relations read: switcher, physicalInterface.virtualInterface. Eager load them for lists.
+ * Relations read: switcher, physicalInterface.virtualInterface, patchPanelPort. Eager load them
+ * for lists.
  *
  * @author     KleyReX
  * @category   IXP
@@ -61,6 +63,7 @@ final class SwitchPortPresenter
     public const array RELATIONS = [
         'switcher',
         'physicalInterface.virtualInterface',
+        'patchPanelPort',
     ];
 
     /**

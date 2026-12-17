@@ -486,13 +486,18 @@ class OrderablePortsTest extends TestCase
     // ---- one predicate -----------------------------------------------------------------------------
 
     /**
-     * Every port of the CI data, in every state the predicate looks at: GET port/free offers a
-     * port exactly when its representation says `free`, and an order is refused for the rest.
+     * Every port of the CI data, in every state the predicate looks at - a cross-connect cabled
+     * to it included: GET port/free offers a port exactly when its representation says `free`,
+     * and an order is refused for the rest.
      */
     public function testPortFreeAndTheRepresentationAgreeOnEveryPort(): void
     {
         DB::table( 'switchport' )->where( 'id', $this->freePort( 1 )->id )->update( [ 'active' => false ] );
         DB::table( 'switchport' )->where( 'id', $this->freePort( 2 )->id )->update( [ 'type' => null ] );
+
+        $this->cable( $this->freePort( 1, 1 ), PatchPanelPort::STATE_CONNECTED, self::OTHER );
+        $this->cable( $this->freePort( 1, 2 ), PatchPanelPort::STATE_BROKEN, null );
+        $this->cable( $this->freePort( 2, 1 ), PatchPanelPort::STATE_PREWIRED, null );
 
         foreach( [ '0,1', '1' ] as $types ) {
             config( [ 'ixp_api.provisioning.orderable_port_types' => $types ] );
