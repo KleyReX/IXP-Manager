@@ -127,6 +127,21 @@ class IrrdbRefreshTest extends TestCase
         return true;
     }
 
+    /**
+     * Whether the member's refresh lock - the API's own - is free.
+     */
+    private function refreshLockFree( Customer $c ): bool
+    {
+        $lock = IrrdbRefreshRuns::lock( $c->id );
+
+        if( !$lock->get() ) {
+            return false;
+        }
+
+        $lock->release();
+        return true;
+    }
+
     private function limitKey( Customer $c ): string
     {
         return 'provisioning-api:irrdb-refresh-limit:' . $c->id;
@@ -184,6 +199,7 @@ class IrrdbRefreshTest extends TestCase
 
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
         $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
 
         // and GET reports the same refresh:
         $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )
@@ -312,6 +328,7 @@ class IrrdbRefreshTest extends TestCase
         // the lock is held from the request until the job has run - the scheduler leaves the member alone:
         $this->assertFalse( $this->lockFree( $c, 'prefix' ) );
         $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+        $this->assertFalse( $this->refreshLockFree( $c ) );
 
         $this->mockQuerier()->expects( 'getPrefixList' )->with( 'as64511', 4 )->andReturn( [ '192.0.2.0/24' ] );
 
@@ -325,6 +342,7 @@ class IrrdbRefreshTest extends TestCase
             ->assertJsonPath( 'irrdb.prefix.ipv4.count', 1 );
 
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
     }
 
     public function test_second_post_while_queued_is_409_naming_the_run(): void
@@ -347,6 +365,104 @@ class IrrdbRefreshTest extends TestCase
         $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )->assertJsonPath( 'irrdb.refresh.id', $id );
     }
 
+    public function test_a_refresh_of_the_other_type_while_one_is_queued_is_409(): void
+    {
+        Queue::fake();
+
+        $c = $this->irrdbMember( [ 'ipv6enabled' => false ] );
+
+        $id     = $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertStatus( 202 )->json( 'irrdb.refresh.id' );
+        $job    = $this->pushedJob();
+        $record = IrrdbRefreshRuns::latest( $c->id );
+
+        // the update locks are per type, but the record is per member - so the refreshes of a
+        // member through the API take turns:
+        $response = $this->refresh( $c, [ 'type' => 'asn', 'protocol' => 4 ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'refresh_running' );
+
+        $this->assertStringContainsString( $id, $response->json( 'message' ) );
+
+        Queue::assertPushed( RefreshMemberIrrdb::class, 1 );
+        $this->assertSame( $record, IrrdbRefreshRuns::latest( $c->id ) );
+        $this->assertSame( 1, RateLimiter::attempts( $this->limitKey( $c ) ) );
+        $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+
+        // the first one's result is not lost:
+        $this->mockQuerier()->expects( 'getPrefixList' )->with( 'as64511', 4 )->andThrow( new ProcessException( 'Error executing command' ) );
+        $job->handle();
+
+        $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )
+            ->assertJsonPath( 'irrdb.refresh.id', $id )
+            ->assertJsonPath( 'irrdb.refresh.state', 'failed' )
+            ->assertJsonPath( 'irrdb.refresh.error.kind', 'irr_query' );
+
+        // and once it has ended, the other type can be refreshed:
+        $this->refresh( $c, [ 'type' => 'asn', 'protocol' => 4 ] )->assertStatus( 202 );
+    }
+
+    public function test_a_refresh_during_a_refresh_in_the_request_is_409_and_the_first_answers_with_its_own_result(): void
+    {
+        $c = $this->irrdbMember( [ 'ipv6enabled' => false ] );
+
+        $during = null;
+
+        $this->mockQuerier()->expects( 'getPrefixList' )->with( 'as64511', 4 )->andReturnUsing( function() use ( $c, &$during ) {
+            // a refresh of the ASNs is requested while the prefixes are being refreshed:
+            $during = $this->refresh( $c, [ 'type' => 'asn', 'protocol' => 4 ] );
+
+            return [ '192.0.2.0/24' ];
+        } );
+
+        $response = $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )
+            ->assertOk()
+            ->assertJsonPath( 'irrdb.refresh.state', 'completed' )
+            ->assertJsonPath( 'irrdb.refresh.types', [ 'prefix' ] )
+            ->assertHeaderMissing( 'Location' );
+
+        $during->assertStatus( 409 )->assertJsonPath( 'reason', 'refresh_running' );
+        $this->assertStringContainsString( $response->json( 'irrdb.refresh.id' ), $during->json( 'message' ) );
+
+        $this->assertSame( 1, RateLimiter::attempts( $this->limitKey( $c ) ) );
+        $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
+        $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+    }
+
+    public function test_the_refresh_lock_decides_refresh_running_not_the_record(): void
+    {
+        Queue::fake();
+
+        $c = $this->irrdbMember();
+
+        // the refresh which holds the lock has no record (any more) - the cache dropped it:
+        $held = IrrdbRefreshRuns::lock( $c->id, 'another-refresh' );
+        $this->assertTrue( $held->get() );
+
+        $this->refresh( $c )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'refresh_running' )
+            ->assertJsonPath( 'message', "Another IRRDB refresh of this member is queued or running. GET member/{$c->id}/irrdb "
+                . 'tells when it has ended. Nothing was started.' );
+
+        $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
+        $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+        $held->release();
+
+        // a record which says queued without the lock held is no refresh in the way - the
+        // scheduled update is, which holds the update lock:
+        IrrdbRefreshRuns::queued( $c, 'without-its-lock', [ 'prefix', 'asn' ], [ 4, 6 ], 'someone' );
+        $scheduler = UpdateDb::lockFor( $c, 'prefix' );
+        $this->assertTrue( $scheduler->get() );
+
+        $this->refresh( $c )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'update_in_progress' );
+
+        $scheduler->release();
+        $this->assertSame( 'without-its-lock', IrrdbRefreshRuns::latest( $c->id )[ 'id' ] );
+        Queue::assertNothingPushed();
+    }
+
     public function test_lock_held_by_the_scheduler_is_409(): void
     {
         Queue::fake();
@@ -363,8 +479,9 @@ class IrrdbRefreshTest extends TestCase
             ->assertJsonFragment( [ 'message' => "Another process - the scheduled irrdb:update-asn-db, the web UI or a manual run - is "
                 . "updating this member's IRRDB asn data right now. Nothing was started; try again in a few minutes." ] );
 
-        // the prefix lock it took first was given back, and nothing was started or counted:
+        // the locks it took first were given back, and nothing was started or counted:
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
         Queue::assertNothingPushed();
         $this->assertSame( 0, RateLimiter::attempts( $this->limitKey( $c ) ) );
         $this->assertNull( IrrdbRefreshRuns::latest( $c->id ) );
@@ -597,6 +714,7 @@ class IrrdbRefreshTest extends TestCase
         $this->assertSame( [ '192.0.2.0/24' ], $this->prefixesOf( $c, 4 ) );
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
         $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
     }
 
     public function test_a_failure_after_the_prefixes_keeps_their_result(): void
@@ -666,6 +784,7 @@ class IrrdbRefreshTest extends TestCase
 
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
         $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
 
         $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )
             ->assertJsonPath( 'irrdb.refresh.state', 'failed' )
@@ -709,6 +828,7 @@ class IrrdbRefreshTest extends TestCase
         $this->assertSame( 'running', IrrdbRefreshRuns::latest( $c->id )[ 'state' ] );
         $this->assertFalse( $this->lockFree( $c, 'prefix' ) );
         $this->assertFalse( $this->lockFree( $c, 'asn' ) );
+        $this->assertFalse( $this->refreshLockFree( $c ) );
 
         // ... or after it has ended:
         IrrdbRefreshRuns::completed( $c->id, $job->runId, [ 'prefix' => null, 'asn' => null ] );
@@ -730,6 +850,7 @@ class IrrdbRefreshTest extends TestCase
         $this->assertSame( 'failed', IrrdbRefreshRuns::latest( $c->id )[ 'state' ] );
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
         $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
     }
 
     public function test_failed_with_timeout_marks_failed_and_releases_locks(): void
@@ -751,6 +872,7 @@ class IrrdbRefreshTest extends TestCase
 
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
         $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
     }
 
     public function test_the_end_of_the_process_during_a_refresh_is_recorded(): void
@@ -768,6 +890,7 @@ class IrrdbRefreshTest extends TestCase
 
         $this->assertSame( 'failed', IrrdbRefreshRuns::latest( $c->id )[ 'state' ] );
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
 
         // and does nothing once handle() has finished:
         $this->refresh( $c, [ 'type' => 'prefix' ] )->assertStatus( 202 );

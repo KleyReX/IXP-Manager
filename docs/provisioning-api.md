@@ -1987,8 +1987,9 @@ Refused before anything is started, in this order:
   hour. Each one queries the IRRDB, which is somebody else's service. Refused requests do not
   count.
 - `409` with `reason` `refresh_running`: a refresh of this member through this endpoint is
-  queued or running; the message names it. Or `update_in_progress`: the scheduled update, the
-  web UI or a manual run is updating the member's data of that type right now.
+  queued or running - of either type: a member's refreshes take turns, as it has one record;
+  the message names it. Or `update_in_progress`: the scheduled update, the web UI or a manual
+  run is updating the member's data of that type right now.
 
 Run in the request, a refresh which fails is `503` with `reason` `irr_query_failed` (or
 `querier_unavailable`, should bgpq3 / bgpq4 have become unusable in between), or `500` for an
@@ -2784,12 +2785,14 @@ UI's update button and `POST /member/{cust}/irrdb/refresh` share one lock per me
 data (prefixes, ASNs), so that two updates of the same data do not run at once and trip over
 each other's inserts. The scheduled update skips a member whose data is being updated, with a
 warning, and catches up at its next run. A refresh through this API takes the locks before it
-is queued and holds them until it has ended, so a second refresh, or a refresh while the
-scheduled update is at the member, is a `409`. The locks are cache locks - they have to hold
-across the web server, the scheduler and a queue worker - and expire after an hour should the
-process holding them die. That needs a cache which can lock across processes: a `file` cache
-works on one server (the web server and the scheduler both need to write to its directory),
-`redis` or `memcached` across several; without one the refresh is a `503`.
+is queued and holds them until it has ended, so a refresh while the scheduled update is at the
+member is a `409`. It also takes a lock of its own per member, whatever type it refreshes, so a
+second refresh through this API - of the same type or the other one - is a `409` as well, and
+the member's record of its latest refresh has one writer at a time. The locks are cache locks -
+they have to hold across the web server, the scheduler and a queue worker - and expire after an
+hour should the process holding them die. That needs a cache which can lock across processes: a
+`file` cache works on one server (the web server and the scheduler both need to write to its
+directory), `redis` or `memcached` across several; without one the refresh is a `503`.
 
 **Offboarding.** An offboarding locks the member's row first, then its connections in id order. A second
 offboarding of the same member waits, and then finds nothing left to do. A connection ordered for
@@ -2890,7 +2893,8 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   same moment; a username or a member link taken in the meantime; another request for the same AS
   number which held its lock for too long (`reason: asn_locked`, at `POST /member`, `/onboarding`
   and `PATCH /member/{cust}`); an address added to a pool by the web UI at the same moment
-  (`reason: concurrent_insert`); an IRRDB refresh of a member whose data is being updated already.
+  (`reason: concurrent_insert`); an IRRDB refresh of a member whose data is being updated already,
+  or which has a refresh through this API queued.
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
   since been deleted, or which another order or another user's key recorded; a connection of a
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG

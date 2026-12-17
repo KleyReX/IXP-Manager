@@ -72,10 +72,11 @@ use IXP\Tasks\Irrdb\{
  * kind of data only and keeps its result, with every new and removed entry, for the web UI's
  * pages; this job does both kinds and records counts only (IrrdbRefreshRuns).
  *
- * The request takes the member's update locks (UpdateDb::lockFor()) with the refresh's id as
- * their owner before it queues the job, and this job releases them once the refresh has
- * ended, however it ended - so that from the request to the end of the refresh the scheduled
- * update, the web UI and another refresh leave the member alone.
+ * The request takes the member's refresh lock (IrrdbRefreshRuns::lock()) and its update locks
+ * (UpdateDb::lockFor()) with the refresh's id as their owner before it queues the job, and this
+ * job releases them once the refresh has ended, however it ended - so that from the request to
+ * the end of the refresh the scheduled update, the web UI and another refresh leave the member
+ * alone.
  *
  * It runs where the installation runs its jobs: in the request with QUEUE_CONNECTION=sync (the
  * default), in a queue worker otherwise. For a worker:
@@ -277,8 +278,9 @@ final class RefreshMemberIrrdb extends Job implements ShouldQueue
     }
 
     /**
-     * Release the refresh's locks, held under its id. Releasing a lock which is not held, or
-     * no longer held under this id, does nothing.
+     * Release the refresh's locks, held under its id - the member's refresh lock last, so that a
+     * refresh which finds it free finds the update locks free as well. Releasing a lock which is
+     * not held, or no longer held under this id, does nothing.
      *
      * @return void
      */
@@ -287,6 +289,8 @@ final class RefreshMemberIrrdb extends Job implements ShouldQueue
         foreach( $this->types as $type ) {
             UpdateDb::lockFor( $this->customerId, $type, $this->runId )?->release();
         }
+
+        IrrdbRefreshRuns::lock( $this->customerId, $this->runId )?->release();
     }
 
     /**

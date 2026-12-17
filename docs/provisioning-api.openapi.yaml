@@ -5274,7 +5274,8 @@ paths:
             - `not_rs_filtered`: the member is not a route server client over the protocol (over
               either, without `protocol`) with IRRDB filtering - the web UI's rule and message;
             - `refresh_running`: a refresh of this member through this endpoint is queued or
-              running; the message names it;
+              running - of either type, as a member's refreshes take turns; the message names
+              it;
             - `update_in_progress`: the scheduled update, the web UI or a manual run is updating
               this member's data of a type asked for right now. Try again in a few minutes.
           content:

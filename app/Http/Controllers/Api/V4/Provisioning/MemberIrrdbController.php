@@ -92,9 +92,11 @@ class MemberIrrdbController extends Controller
      * Refresh a member's IRRDB data, as the scheduled irrdb:update-* commands do.
      *
      * Checked in this order, and refused before anything is started: the member's IRRDB source
-     * and the web UI's rule (409), the installation (503), the limit per member (429), and the
-     * member's update locks (409) - which are then held for the refresh, from here until it
-     * ends (RefreshMemberIrrdb). Only a refresh which was started counts against the limit.
+     * and the web UI's rule (409), the installation (503), the limit per member (429), the
+     * member's refresh lock - another refresh through this API, of whatever type - and its
+     * update locks - the scheduled update, the web UI (409). The locks are then held for the
+     * refresh, from here until it ends (RefreshMemberIrrdb). Only a refresh which was started
+     * counts against the limit.
      *
      * Then the refresh is handed to the queue - deliberately not inside a transaction: with
      * QUEUE_CONNECTION=sync it runs right there, and its transactions would become savepoints of
@@ -131,10 +133,16 @@ class MemberIrrdbController extends Controller
             ], 429 )->header( 'Retry-After', (string)$retryAfter );
         }
 
+        // none of the locks is null: unavailable() has made sure that the cache can lock
+        $member = IrrdbRefreshRuns::lock( $cust->id, $runId );
+
+        if( $member !== null && !$member->get() ) {
+            return $this->refreshRunning( $cust );
+        }
+
         $locks = [];
 
         foreach( $r->types() as $type ) {
-            // not null: unavailable() has made sure that the cache can lock
             $lock = UpdateDb::lockFor( $cust, $type, $runId );
 
             if( $lock !== null && !$lock->get() ) {
@@ -142,7 +150,9 @@ class MemberIrrdbController extends Controller
                     $l?->release();
                 }
 
-                return $this->busy( $cust, $type );
+                $member?->release();
+
+                return $this->updateInProgress( $type );
             }
 
             $locks[] = $lock;
@@ -186,26 +196,37 @@ class MemberIrrdbController extends Controller
     }
 
     /**
-     * The 409 for a member whose IRRDB data of the given type is being updated already.
+     * The 409 for a member with a refresh through this API queued or running - the holder of the
+     * member's refresh lock, whose record names it.
      *
      * @param  Customer  $cust
-     * @param  string    $type
      *
      * @return JsonResponse
      */
-    private function busy( Customer $cust, string $type ): JsonResponse
+    private function refreshRunning( Customer $cust ): JsonResponse
     {
         $run = IrrdbPresenter::refresh( IrrdbRefreshRuns::latest( $cust->id ) );
 
-        if( $run !== null && in_array( $run[ 'state' ], [ 'queued', 'running' ], true ) ) {
-            return response()->json( [
-                'message' => "IRRDB refresh {$run['id']} of this member is {$run['state']} since "
-                    . ( $run[ 'started_at' ] ?? $run[ 'queued_at' ] ) . ". GET member/{$cust->id}/irrdb tells when it has ended. "
-                    . 'Nothing was started.',
-                'reason'  => 'refresh_running',
-            ], 409 );
-        }
+        $which = $run !== null && in_array( $run[ 'state' ], [ 'queued', 'running' ], true )
+            ? "IRRDB refresh {$run['id']} of this member is {$run['state']} since " . ( $run[ 'started_at' ] ?? $run[ 'queued_at' ] ) . '.'
+            : 'Another IRRDB refresh of this member is queued or running.';
 
+        return response()->json( [
+            'message' => $which . " GET member/{$cust->id}/irrdb tells when it has ended. Nothing was started.",
+            'reason'  => 'refresh_running',
+        ], 409 );
+    }
+
+    /**
+     * The 409 for a member whose IRRDB data of the given type is being updated by another process
+     * than this API - the holder of its update lock.
+     *
+     * @param  string  $type
+     *
+     * @return JsonResponse
+     */
+    private function updateInProgress( string $type ): JsonResponse
+    {
         return response()->json( [
             'message' => "Another process - the scheduled irrdb:update-{$type}-db, the web UI or a manual run - is "
                 . "updating this member's IRRDB {$type} data right now. Nothing was started; try again in a few minutes.",

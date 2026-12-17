@@ -22,6 +22,10 @@ namespace IXP\Support\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Contracts\Cache\{
+    Lock,
+    LockProvider
+};
 use Illuminate\Support\Facades\Cache;
 
 use IXP\Models\Customer;
@@ -37,10 +41,13 @@ use IXP\Tasks\Irrdb\UpdateDb;
  * tells the caller which queued it how it went. It holds counts and outcomes, never the
  * prefixes and ASNs themselves, which would not fit into a cache entry for a large member.
  *
- * Only the holder of the member's IRRDB update locks for the refresh (UpdateDb::lockFor() with
- * the refresh's id as owner) writes the record: the request records `queued` once it holds
- * them, the job the rest before it releases them. A state is written only into the record of
- * the same refresh, so a late write cannot overwrite a newer refresh's record.
+ * Only the holder of the member's refresh lock (lock()) and of its IRRDB update locks for the
+ * refresh (UpdateDb::lockFor()), both with the refresh's id as owner, writes the record: the
+ * request records `queued` once it holds them, the job the rest before it releases them. The
+ * update locks are per kind of data, as the scheduled update takes them, and the record is per
+ * member; the refresh lock makes a member's refreshes take turns whatever they refresh. A state
+ * is written only into the record of the same refresh, so a late write cannot overwrite a newer
+ * refresh's record.
  *
  * @author     KleyReX
  * @category   IXP
@@ -165,6 +172,29 @@ final class IrrdbRefreshRuns
     public static function firstDelivery( int $custId, string $id ): bool
     {
         return Cache::add( self::key( $custId ) . ":{$id}:started", true, UpdateDb::LOCK_SECONDS );
+    }
+
+    /**
+     * The lock a refresh of the member holds from the request to its end, beside its update locks
+     * - or null if the cache store cannot provide locks.
+     *
+     * Taken with the refresh's id as owner, and released by whoever gets it again with that id,
+     * as the update locks (UpdateDb::lockFor()); it lasts as long as they do.
+     *
+     * @param  int          $custId
+     * @param  string|null  $owner   The refresh's id; null for a random owner
+     *
+     * @return Lock|null
+     */
+    public static function lock( int $custId, ?string $owner = null ): ?Lock
+    {
+        $store = Cache::getStore();
+
+        if( !$store instanceof LockProvider || !UpdateDb::locksSupported() ) {
+            return null;
+        }
+
+        return $store->lock( self::key( $custId ) . ':lock', UpdateDb::LOCK_SECONDS, $owner );
     }
 
     /**
