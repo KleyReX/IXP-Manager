@@ -255,6 +255,31 @@ class OnboardingTest extends TestCase
     }
 
     /**
+     * References are compared exactly: two which differ only in case or in accents are two
+     * orders.
+     *
+     * Regression test: the column had the connection's case- and accent-insensitive collation,
+     * so the second of these orders was answered with the member of the first, and nothing was
+     * created for it.
+     */
+    public function testReferencesDifferingInCaseOrAccentsAreDifferentOrders(): void
+    {
+        $ids = [];
+
+        foreach( [ 'lower' => 'onbtest-case-a', 'upper' => 'onbtest-CASE-A', 'accent' => 'onbtest-cäse-a' ] as $suffix => $reference ) {
+            $order = $this->order( $suffix, [ 'reference' => $reference ] );
+            unset( $order[ 'user' ], $order[ 'connection' ] );
+
+            $ids[] = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+                ->assertStatus( 201 )
+                ->assertJsonPath( 'reference', $reference )
+                ->json( 'member.id' );
+        }
+
+        $this->assertCount( 3, array_unique( $ids ) );
+    }
+
+    /**
      * A replay reports the user and the connection the first call created, not only the member.
      *
      * The case references exist for is a caller which timed out and never saw the first

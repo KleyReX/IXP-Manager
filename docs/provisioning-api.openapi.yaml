@@ -8537,6 +8537,9 @@ components:
             The caller's own order identifier. Supplying it makes the request idempotent: a
             repeat returns `200` with the original member instead of creating a second one.
             Omitting it means a retry after a timeout creates a duplicate member.
+
+            Apart from surrounding whitespace, which is trimmed, references are compared
+            exactly: two which differ only in case or in accents are two references.
           examples: [ ORD-2026-04711 ]
         member:
           $ref: '#/components/schemas/MemberInput'

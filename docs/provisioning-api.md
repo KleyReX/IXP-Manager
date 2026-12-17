@@ -1595,8 +1595,10 @@ Sections are nested because `name` means something different for a member, a use
 interface. `user` and `connection` are optional. Each section is validated with the rules of its
 own endpoint, and, as there, a `cust` or `id` key in a section is ignored.
 
-**`reference` makes retries safe.** It is the caller's own order identifier. A caller which
-times out and retries with the same reference gets the original result back:
+**`reference` makes retries safe.** It is the caller's own order identifier, any non-empty
+string of up to 191 characters. Apart from surrounding whitespace, which is trimmed, references
+are compared exactly: two which differ only in case or in accents are two references. A caller
+which times out and retries with the same reference gets the original result back:
 
 ```json
 { "created": false, "reference": "ORD-2026-04711",
