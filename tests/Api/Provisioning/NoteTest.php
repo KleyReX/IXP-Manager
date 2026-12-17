@@ -416,28 +416,75 @@ class NoteTest extends TestCase
     }
 
     /**
-     * The answer is read back from the database: it shows what was stored, whatever the table's
-     * character set made of what was sent. A table converted to utf8mb4, as the CI schema is,
-     * stores characters outside the Basic Multilingual Plane unchanged.
+     * Whether a column of cust_notes stores characters outside the Basic Multilingual Plane, such
+     * as emoji: whether its character set is utf8mb4.
+     *
+     * The v5 schema creates the table in `utf8`, and no migration converts it. MySQL - the CI's
+     * MySQL 8 as much as an installation which dates from that schema - reads `utf8` as the
+     * three-byte utf8mb3; MariaDB without UTF8_IS_UTF8MB3 in its old_mode reads it as utf8mb4.
+     */
+    private function storesCharactersOutsideTheBmp( string $column ): bool
+    {
+        return DB::table( 'information_schema.COLUMNS' )
+            ->whereRaw( 'TABLE_SCHEMA = database()' )
+            ->where( 'TABLE_NAME', 'cust_notes' )
+            ->where( 'COLUMN_NAME', $column )
+            ->value( 'CHARACTER_SET_NAME' ) === 'utf8mb4';
+    }
+
+    /**
+     * Assert that the note of an answer has the title and text of its row - and, where the
+     * column stores them, those which were sent.
+     */
+    private function assertTheAnswerIsWhatWasStored( array $answer, array $sent ): void
+    {
+        $row = (array)DB::table( 'cust_notes' )->where( 'id', $answer[ 'id' ] )->first();
+
+        foreach( [ 'title', 'note' ] as $column ) {
+            $this->assertSame( $row[ $column ], $answer[ $column ], "{$column}: the answer is what was stored" );
+
+            if( $this->storesCharactersOutsideTheBmp( $column ) ) {
+                $this->assertSame( $sent[ $column ], $answer[ $column ], "{$column}: utf8mb4 stores an emoji as sent" );
+            } else {
+                $this->assertNotSame( $sent[ $column ], $answer[ $column ], "{$column}: utf8mb3 cannot store an emoji" );
+            }
+        }
+    }
+
+    /**
+     * The answers of POST and PATCH are read back from the database: they show what was stored,
+     * whatever the column's character set made of what was sent. Where cust_notes has the
+     * three-byte `utf8` (utf8mb3), a character outside the Basic Multilingual Plane is not stored
+     * as sent, and the answer must not pretend it was; utf8mb4 stores it unchanged.
      */
     public function testTheAnswerIsWhatWasStored(): void
     {
         Mail::fake();
 
-        $id = $this->postNote( 2, [ 'title' => 'Emoji 🚀', 'note' => "  Indented\n\n🚀 launched  " ] )
+        $sent    = [ 'title' => 'Emoji 🚀', 'note' => "Launched\n\n🚀 at noon" ];
+        $created = $this->postNote( 2, $sent )->assertCreated()->json( 'note' );
+
+        $this->assertTheAnswerIsWhatWasStored( $created, $sent );
+
+        $sent    = [ 'title' => 'Emoji 🛰 again', 'note' => "Landed\n\n🛰 at night" ];
+        $changed = $this->patchNote( $created[ 'id' ], $sent )->assertOk()->json( 'note' );
+
+        $this->assertTheAnswerIsWhatWasStored( $changed, $sent );
+        $this->assertSame( $changed, $this->api()->getJson( self::BASE . "/note/{$created[ 'id' ]}" )->json( 'note' ) );
+    }
+
+    /**
+     * TrimStrings trims title and text as a whole - JSON bodies as much as forms, as in the web
+     * UI: the white space at either end goes, the white space between the lines stays.
+     */
+    public function testTitleAndTextAreTrimmedAsAWhole(): void
+    {
+        Mail::fake();
+
+        $this->postNote( 2, [ 'title' => "  Spaced\t", 'note' => "  Indented\n\näöü launched  " ] )
             ->assertCreated()
-            ->json( 'note.id' );
-
-        $stored = (array)DB::table( 'cust_notes' )->where( 'id', $id )->first();
-        $answer = $this->api()->getJson( self::BASE . "/note/{$id}" )->json( 'note' );
-
-        $this->assertSame( $stored[ 'title' ], $answer[ 'title' ] );
-        $this->assertSame( $stored[ 'note' ], $answer[ 'note' ] );
-
-        $this->assertSame( 'Emoji 🚀', $answer[ 'title' ] );
-
-        // TrimStrings trims the text as a whole - JSON bodies as much as forms, as in the web UI
-        $this->assertSame( "Indented\n\n🚀 launched", $answer[ 'note' ] );
+            ->assertJsonPath( 'note.title', 'Spaced' )
+            ->assertJsonPath( 'note.note', "Indented\n\näöü launched" );
     }
 
     /**
