@@ -2585,9 +2585,9 @@ paths:
       description: |
         Sends the mail user creation sends (`UserCreated`), in its "resent" wording, with a fresh
         link to set a password - as the web UI's resend button does
-        (`UserController::resendWelcomeEmail()`). Welcome links expire after 7 days. Building
-        the mail issues a new password reset token, so the link of any earlier welcome email
-        stops working.
+        (`UserController::resendWelcomeEmail()`). Welcome links expire after
+        `auth.passwords.users.expire` minutes, 12 hours by default. Building the mail issues a
+        new password reset token, so the link of any earlier welcome email stops working.
 
         With `resend: false` it is the mail in the wording of user creation rather than that of
         a reminder - for a user whose first welcome email this is: created with

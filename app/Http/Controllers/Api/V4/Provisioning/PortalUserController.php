@@ -411,7 +411,8 @@ class PortalUserController extends Controller
      * The same mail as user creation sends (UserCreated), in its "resent" wording, as the web's
      * resend button sends it (UserController::resendWelcomeEmail()). Building it issues a new
      * password reset token and invalidates the previous one, which is what makes this the
-     * remedy for an expired welcome link (links are valid for 7 days).
+     * remedy for an expired welcome link (links are valid for auth.passwords.users.expire
+     * minutes, 12 hours by default).
      *
      * With `resend: false` it is the mail in the wording of user creation instead - for a user
      * created without the welcome email, or created disabled and enabled since, whose first

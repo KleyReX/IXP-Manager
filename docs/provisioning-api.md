@@ -1168,8 +1168,8 @@ it, and `welcome_email`, what became of the welcome email:
 - `skipped` — `send_welcome_email` was `false`.
 - `skipped_disabled` — the user was created disabled (`enabled: false`). Its link would lead to
   an account which cannot log in, and would usually have expired by the time the user is enabled
-  (links are valid for 7 days), so it is not sent, whatever `send_welcome_email` says. The web
-  sends the mail all the same.
+  (links are valid for `auth.passwords.users.expire` minutes, 12 hours by default), so it is not
+  sent, whatever `send_welcome_email` says. The web sends the mail all the same.
 
 To invite a user later: create the user with `enabled: false`; when the time has come, enable
 it - `PATCH /user/{u}` with `{"enabled": true}` - and send the welcome email with
@@ -1324,9 +1324,10 @@ same moment: the second waits for the first one's lock on the user and then find
 ### Resending the welcome email
 
 `POST /user/{u}/welcome-email` sends the welcome email again — the mail user creation sends, in
-its "resent" wording, carrying a fresh link to set a password. Welcome links expire after 7 days,
-which makes this the everyday remedy for "I never set my password". Building the mail issues a
-new token, so the link of any earlier welcome email stops working.
+its "resent" wording, carrying a fresh link to set a password. Welcome links expire after
+`auth.passwords.users.expire` minutes (12 hours by default, as the mail says), which makes this
+the everyday remedy for "I never set my password". Building the mail issues a new token, so the
+link of any earlier welcome email stops working.
 
 ```json
 { "sent": true, "email": "noc@example.net", "remaining": 4 }
