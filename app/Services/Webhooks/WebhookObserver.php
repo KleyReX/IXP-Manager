@@ -30,8 +30,8 @@ use Illuminate\Database\Eloquent\Model;
  * An observer rather than events fired by controllers, because it does not depend on the entry
  * point: the web UI - staff and members' own users alike -, the provisioning API, artisan
  * commands, PeeringDB OAuth logins and jobs all write through Eloquent, and a controller added
- * upstream next year is covered without anyone remembering to fire anything. It is registered by
- * WebhookServiceProvider; no upstream file changes.
+ * later is covered without anyone remembering to fire anything. It is registered by
+ * WebhookServiceProvider; no other file needs to change.
  *
  * The "before" events are the ones that matter: `creating`, `saving` and `deleting` fire while the
  * database still holds the old state, which is what the recorder snapshots. `created` is needed

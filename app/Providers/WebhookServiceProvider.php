@@ -47,8 +47,8 @@ use IXP\Services\Webhooks\{
 /**
  * WebhookServiceProvider
  *
- * Wires up the outgoing webhooks, without touching a file of upstream's beyond its registration
- * in config/app.php:
+ * Wires up the outgoing webhooks, so that no other file needs to change for them beyond the
+ * registration of this provider in config/app.php:
  *
  *   - WebhookObserver on every model in ResourceMap, and MassDeleteWatcher on the default
  *     database connection, to record changes - whatever makes them;
