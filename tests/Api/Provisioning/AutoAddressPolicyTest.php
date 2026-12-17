@@ -35,6 +35,7 @@ use IXP\Models\{
 };
 
 use IXP\Support\Provisioning\{
+    AutoAddressConfigurationException,
     IpAllocationException,
     IpAllocator
 };
@@ -237,6 +238,125 @@ class AutoAddressPolicyTest extends TestCase
         $this->auto( $vlan, true );
     }
 
+    // ------------------------------------------------------------- the installation's exclusion list
+
+    private function exclude( string $list ): void
+    {
+        config( [ 'ixp_api.provisioning.auto_ip.exclude' => $list ] );
+    }
+
+    /**
+     * The case the list is for: the low addresses of a pool are set aside for infrastructure
+     * which no VLAN interface holds - here everything below .20, as two networks.
+     */
+    public function testExcludedAddressesAndNetworksAreNeverHandedOut(): void
+    {
+        $vlan = $this->poolVlan( '198.51.100.0/24', '2001:db8:99::/64' );
+        $this->addInTheWebUi( $vlan, '198.51.100.0/27' );
+        $this->addInTheWebUi( $vlan, '2001:db8:99::/124' );
+
+        $this->exclude( '198.51.100.0/28, 198.51.100.16/30,2001:db8:99::/125,2001:db8:99::9' );
+
+        $this->assertSame( '198.51.100.20', $this->auto( $vlan ) );
+        $this->assertSame( '2001:db8:99::8', $this->auto( $vlan, true ) );
+        $this->assertNotContains( '2001:db8:99::9', $this->eligible( $vlan, true ) );
+        $this->assertCount( 12, $this->eligible( $vlan ) );
+    }
+
+    /**
+     * Each entry applies to the pools of its family; a list of IPv4 entries leaves IPv6 alone.
+     */
+    public function testAnEntryAppliesToItsFamilyOnly(): void
+    {
+        $vlan = $this->poolVlan();
+        $this->storeInPool( $vlan, false, '198.51.100.1', '198.51.100.2' );
+        $this->storeInPool( $vlan, true, '2001:db8:99::1', '2001:db8:99::2' );
+
+        $this->exclude( '198.51.100.1' );
+
+        $this->assertSame( [ '198.51.100.2' ], $this->eligible( $vlan ) );
+        $this->assertSame( [ '2001:db8:99::1', '2001:db8:99::2' ], $this->eligible( $vlan, true ) );
+    }
+
+    /**
+     * A broken entry is never skipped: "auto" is unavailable - in either family - until it is
+     * corrected, with a 503 and a reason, and the entry is logged. Explicit addresses still
+     * work.
+     */
+    public function testABrokenEntryMakesAutoUnavailable(): void
+    {
+        $vlan = $this->poolVlan();
+        $this->storeInPool( $vlan, false, '198.51.100.1', '198.51.100.2' );
+        $this->storeInPool( $vlan, true, '2001:db8:99::1' );
+
+        Log::spy();
+
+        foreach( [ '10.0.0.5/24', '10.0.0.9-10.0.0.1', 'foo', '10.0.0.*', '0x0a000001', '167772161', '10.0.0.0/33',
+                     '10.0.0.0/x', '10.0.0.0/', '0', '2001:db8::/129', 'fe80::1%eth0' ] as $entry ) {
+            $this->exclude( "198.51.100.2,{$entry}" );
+
+            foreach( [ false, true ] as $ipv6 ) {
+                try {
+                    $this->auto( $vlan, $ipv6 );
+                    $this->fail( "'{$entry}' did not make \"auto\" unavailable" );
+                } catch( AutoAddressConfigurationException $e ) {
+                    $this->assertSame( 503, $e->status() );
+                    $this->assertSame( 'auto_ip_exclude_invalid', $e->body()[ 'reason' ] );
+                    $this->assertStringContainsString( "'{$entry}'", $e->body()[ 'message' ] );
+                }
+            }
+
+            Log::shouldHaveReceived( 'error' )->withArgs( fn( $message ) => str_contains( $message, "'{$entry}'" ) )->twice();
+
+            DB::transaction( function() use ( $vlan ) {
+                $this->assertSame( '198.51.100.2', ( new IpAllocator() )->claim( $vlan, '198.51.100.2' )->address );
+            } );
+        }
+    }
+
+    /**
+     * Separators alone leave nothing to exclude: such a list is empty, not broken.
+     */
+    public function testBlankEntriesAreIgnored(): void
+    {
+        $vlan = $this->poolVlan();
+        $this->storeInPool( $vlan, false, '198.51.100.1' );
+
+        $this->exclude( ',, ,' );
+
+        $this->assertSame( '198.51.100.1', $this->auto( $vlan ) );
+    }
+
+    /**
+     * When the list leaves "auto" nothing to take, the answer names it.
+     */
+    public function testAPoolTheListExcludesEntirelyIsReportedAsSuch(): void
+    {
+        $vlan = $this->poolVlan();
+        $this->storeInPool( $vlan, false, '198.51.100.1', '198.51.100.2' );
+
+        $this->exclude( '198.51.100.0/30' );
+
+        $this->expectException( IpAllocationException::class );
+        $this->expectExceptionMessageMatches( '/each of the 2 free addresses .* IXP_API_PROVISIONING_AUTO_IP_EXCLUDE/' );
+
+        $this->auto( $vlan );
+    }
+
+    /**
+     * The default is an empty list.
+     */
+    public function testTheListIsEmptyByDefault(): void
+    {
+        $previous = getenv( 'IXP_API_PROVISIONING_AUTO_IP_EXCLUDE' );
+
+        $this->assertFalse( $previous, 'the test environment sets IXP_API_PROVISIONING_AUTO_IP_EXCLUDE' );
+
+        $config = require base_path( 'config/ixp_api.php' );
+
+        $this->assertSame( '', $config[ 'provisioning' ][ 'auto_ip' ][ 'exclude' ] );
+    }
+
     /**
      * The policy restricts "auto" only. The web lets an operator assign any address of a pool,
      * and an explicit address here is not refused for being the network's own either.
@@ -245,6 +365,8 @@ class AutoAddressPolicyTest extends TestCase
     {
         $vlan = $this->poolVlan( '198.51.100.0/24' );
         $this->storeInPool( $vlan, false, '198.51.100.0', '198.51.100.255' );
+
+        $this->exclude( '198.51.100.255' );
 
         DB::transaction( function() use ( $vlan ) {
             $this->assertSame( '198.51.100.0', ( new IpAllocator() )->claim( $vlan, '198.51.100.0' )->address );

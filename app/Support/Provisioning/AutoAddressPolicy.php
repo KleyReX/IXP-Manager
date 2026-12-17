@@ -57,6 +57,15 @@ use IXP\Models\Vlan;
  * types an address in another notation than the stored one, and assigns that row: the other
  * one looks free, and handing it out would give the address to a second member.
  *
+ * On top of that, the installation can set addresses and networks aside in every VLAN:
+ * `ixp_api.provisioning.auto_ip.exclude` (IXP_API_PROVISIONING_AUTO_IP_EXCLUDE), for the
+ * addresses of route servers, collectors, monitoring or future infrastructure which no VLAN
+ * interface holds. It is read strictly, as AddressNetwork::parse() reads a network: an entry
+ * which is not an address or a network starting at its first address makes `"auto"`
+ * unavailable altogether (AutoAddressConfigurationException, a 503) and is logged as an error,
+ * rather than being skipped - a list which silently excludes less than it says hands out the
+ * addresses it was written to protect.
+ *
  * Explicit addresses are not subject to any of this: the web lets an operator assign any
  * address, and the API follows it there.
  *
@@ -82,19 +91,72 @@ final class AutoAddressPolicy
     ) {}
 
     /**
+     * The name of the setting, as an operator sets it.
+     */
+    public const string EXCLUDE_ENV = 'IXP_API_PROVISIONING_AUTO_IP_EXCLUDE';
+
+    /**
      * The policy for one address family of a VLAN.
      *
      * @param  Vlan  $vlan
      * @param  bool  $ipv6
      *
      * @return self
+     *
+     * @throws AutoAddressConfigurationException  an entry of the exclusion list is not an address or a network
      */
     public static function for( Vlan $vlan, bool $ipv6 ): self
     {
         return new self( $ipv6, array_merge(
+            self::configured( $ipv6 ),
             self::networkAddresses( $vlan, $ipv6 ),
             self::storedMoreThanOnce( $vlan, $ipv6 ),
         ) );
+    }
+
+    /**
+     * The addresses and networks of the family the installation excludes.
+     *
+     * Every entry is read, of either family, so that a broken entry stops `"auto"` for both
+     * rather than for the family it was meant for only. Only blank entries are skipped - not by
+     * truthiness, which would skip `0` as well.
+     *
+     * @param  bool  $ipv6
+     *
+     * @return list<array{first:string,last:string,reason:string}>
+     *
+     * @throws AutoAddressConfigurationException
+     */
+    private static function configured( bool $ipv6 ): array
+    {
+        $exclude = [];
+
+        foreach( explode( ',', config( 'ixp_api.provisioning.auto_ip.exclude', '' ) ) as $entry ) {
+            if( ( $entry = trim( $entry ) ) === '' ) {
+                continue;
+            }
+
+            $network = AddressNetwork::parse( $entry );
+
+            if( is_string( $network ) ) {
+                Log::error( 'Provisioning API: ' . self::EXCLUDE_ENV . " entry '{$entry}' is not an address or a network "
+                    . "starting at its first address: \"auto\" is unavailable until it is corrected ({$network})" );
+
+                throw new AutoAddressConfigurationException( self::EXCLUDE_ENV . ": '{$entry}' is not an address or a "
+                    . 'network starting at its first address. "auto" is unavailable until the configuration is '
+                    . 'corrected; explicit addresses still work.' );
+            }
+
+            if( ( $network[ 'protocol' ] === 6 ) === $ipv6 ) {
+                $exclude[] = [
+                    'first'  => $network[ 'first' ],
+                    'last'   => $network[ 'last' ],
+                    'reason' => 'excluded by ' . self::EXCLUDE_ENV . " ({$entry})",
+                ];
+            }
+        }
+
+        return $exclude;
     }
 
     /**

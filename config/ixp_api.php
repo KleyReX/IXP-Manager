@@ -322,6 +322,33 @@ return [
         | before.
         */
         'duplicate_asn' => env( 'IXP_API_PROVISIONING_DUPLICATE_ASN', 'allow' ),
+        /*
+        | What "auto" - the next free address of a VLAN's pool - takes.
+        */
+        'auto_ip' => [
+
+            /*
+            | Addresses "auto" never hands out, in any VLAN: the addresses of a
+            | pool which are set aside - for route servers, collectors,
+            | monitoring, infrastructure to come - but held by no VLAN
+            | interface. "auto" takes the lowest free address, and would hand
+            | those out first.
+            |
+            | Comma-separated addresses and networks (address/length, starting at
+            | the network's first address), IPv4 and IPv6 mixed; each applies to
+            | the pools of its family:
+            |   IXP_API_PROVISIONING_AUTO_IP_EXCLUDE="192.0.2.0/28,192.0.2.16/30,2001:db8::/124"
+            |
+            | Explicit addresses are not restricted by it. Empty (the default)
+            | excludes nothing beyond what "auto" never takes anyway - see
+            | docs/provisioning-api.md.
+            |
+            | An entry which is neither - "192.0.2.5/24", "10.0.0.0/x", a range -
+            | makes "auto" unavailable in every VLAN (503) and is logged as an
+            | error until it is corrected; explicit addresses still work.
+            */
+            'exclude' => (string) env( 'IXP_API_PROVISIONING_AUTO_IP_EXCLUDE', '' ),
+        ],
     ],
 
     /*

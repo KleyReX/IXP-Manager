@@ -206,7 +206,7 @@ class VlanInterfaceController extends Common
                 return $vli;
             }, attempts: 3 );
         } catch( IpAllocationException $e ) {
-            return response()->json( [ 'message' => $e->getMessage() ], 422 );
+            return response()->json( $e->body(), $e->status() );
         } catch( ConflictHttpException $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 409 );
         } catch( UniqueConstraintViolationException $e ) {
@@ -304,7 +304,7 @@ class VlanInterfaceController extends Common
                 return $locked;
             }, attempts: 3 );
         } catch( IpAllocationException $e ) {
-            return response()->json( [ 'message' => $e->getMessage() ], 422 );
+            return response()->json( $e->body(), $e->status() );
         } catch( ConflictHttpException $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 409 );
         } catch( UniqueConstraintViolationException $e ) {

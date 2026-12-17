@@ -393,6 +393,22 @@ class IpAllocatorTest extends TestCase
     }
 
     /**
+     * An address the installation excludes after an interface was given it stays the
+     * interface's: "auto" for that family returns it rather than renumbering.
+     */
+    public function testAutoKeepsTheHeldAddressEvenIfNowExcluded(): void
+    {
+        $vli = $this->dualStackInterface();
+
+        config( [ 'ixp_api.provisioning.auto_ip.exclude' => $vli->ipv4address->address . ',' . $vli->ipv6address->address ] );
+
+        DB::transaction( function() use ( $vli ) {
+            $this->assertSame( (int)$vli->ipv4addressid, $this->allocator()->claim( $vli->vlan, 'auto', false, $vli )->id );
+            $this->assertSame( (int)$vli->ipv6addressid, $this->allocator()->claim( $vli->vlan, 'auto', true, $vli )->id );
+        } );
+    }
+
+    /**
      * An address held in another VLAN is no help to an interface moving to this one: "auto"
      * allocates a free address of this VLAN, and the old address is not accepted here.
      */

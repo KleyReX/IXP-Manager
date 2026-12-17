@@ -202,7 +202,7 @@ class ConnectionController extends Common
                 return $vi;
             } , attempts: 3 );
         } catch( IpAllocationException $e ) {
-            return response()->json( [ 'message' => $e->getMessage() ], 422 );
+            return response()->json( $e->body(), $e->status() );
         } catch( ConnectionConflict $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 409 );
         } catch( UniqueConstraintViolationException $e ) {

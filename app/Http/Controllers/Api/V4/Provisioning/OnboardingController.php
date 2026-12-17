@@ -193,7 +193,7 @@ class OnboardingController extends Common
 
             return response()->json( $e->toArray(), 409 );
         } catch( IpAllocationException $e ) {
-            return response()->json( [ 'message' => $e->getMessage() ], 422 );
+            return response()->json( $e->body(), $e->status() );
         } catch( ConnectionConflict $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 409 );
         } catch( ValidationException $e ) {

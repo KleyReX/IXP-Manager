@@ -126,8 +126,13 @@ info:
       `"auto"` never hands out a row which does not hold a readable address, nor the network
       and broadcast address of an IPv4 network of /30 or shorter, nor the subnet-router anycast
       address of an IPv6 network of /126 or shorter - the networks being the VLAN's network
-      information - nor an address the pool holds more than once, in different notations. An
-      explicit address is not restricted by this.
+      information - nor an address the pool holds more than once, in different notations, nor
+      what the installation sets aside in `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`. An explicit
+      address is not restricted by this. While an entry of that list is broken, `"auto"` is a
+      `503` with `reason: auto_ip_exclude_invalid` (`AutoAddressUnavailable`). `"auto"` knows
+      only the pool: the peering addresses of the routers configured in IXP Manager and an
+      address an interface holds in another VLAN with the same subnet are set aside in that
+      list or not at all - see *What is deliberately absent* in the prose documentation.
     - **Explicit addresses must already be in the pool.** `IpAllocator::claim()` is consulted
       before `setIp()`, which would otherwise create the address record on the fly — for an
       unattended caller that turns a typo into a stray address record nothing will clean up.
@@ -3212,6 +3217,8 @@ paths:
                     message: An address became unavailable while the connection was being created. Please retry.
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/AutoAddressUnavailable'
 
   /connection:
     parameters:
@@ -4314,6 +4321,8 @@ paths:
                     message: No free IPv4 address left in VLAN Quarantine LAN 1 (id 3).
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/AutoAddressUnavailable'
 
   /vlan-interface/{vli}:
     parameters:
@@ -4517,6 +4526,8 @@ paths:
                       on the same infrastructure.
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/AutoAddressUnavailable'
     delete:
       tags: [ VLAN interfaces and MAC addresses ]
       operationId: deleteVlanInterface
@@ -6309,6 +6320,8 @@ paths:
                     message: No free IPv4 address left in VLAN Peering LAN (id 1).
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/AutoAddressUnavailable'
 
 components:
 
@@ -6634,6 +6647,24 @@ components:
           example:
             message: Too Many Attempts.
 
+    AutoAddressUnavailable:
+      description: |
+        `"auto"` was asked for while the installation's exclusion list for it,
+        `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, holds an entry which is not an address or a
+        network starting at its first address. Not a problem of the request: nothing was
+        written, the entry is logged as an error, and `"auto"` stays unavailable in every VLAN
+        until the configuration is corrected. Explicit addresses still work.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AutoAddressUnavailableError'
+          example:
+            message: >-
+              IXP_API_PROVISIONING_AUTO_IP_EXCLUDE: '192.0.2.5/24' is not an address or a network
+              starting at its first address. "auto" is unavailable until the configuration is
+              corrected; explicit addresses still work.
+            reason: auto_ip_exclude_invalid
+
     InvalidCorrelationId:
       description: |
         The `X-Correlation-Id` header is not 1 to 100 characters from `A-Z a-z 0-9 . _ : -`.
@@ -6664,6 +6695,19 @@ components:
           description: A human-readable explanation. Not a stable identifier — do not match on it.
       examples:
         - message: This connection belongs to a core bundle. Delete the core bundle first.
+
+    AutoAddressUnavailableError:
+      type: object
+      title: AutoAddressUnavailableError
+      description: The `503` of an endpoint which allocates `"auto"` while its configuration is broken.
+      required: [ message, reason ]
+      properties:
+        message:
+          type: string
+          description: Names the broken entry. Not a stable identifier - match on `reason`.
+        reason:
+          type: string
+          enum: [ auto_ip_exclude_invalid ]
 
     ValidationError:
       type: object

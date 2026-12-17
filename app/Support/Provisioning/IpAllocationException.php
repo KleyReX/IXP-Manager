@@ -29,7 +29,9 @@ use Exception;
  * this VLAN's pool, or it is already assigned.
  *
  * Every case is the caller's problem to fix, so controllers translate this into a 422 rather
- * than letting it become a 500.
+ * than letting it become a 500 - with status() and body(), which a subclass for a problem of
+ * the installation rather than of the request answers differently
+ * (AutoAddressConfigurationException).
  *
  * @author     KleyReX
  * @category   IXP
@@ -39,4 +41,23 @@ use Exception;
  */
 class IpAllocationException extends Exception
 {
+    /**
+     * The HTTP status a controller answers this with.
+     *
+     * @return int
+     */
+    public function status(): int
+    {
+        return 422;
+    }
+
+    /**
+     * The body of that answer.
+     *
+     * @return array<string,mixed>
+     */
+    public function body(): array
+    {
+        return [ 'message' => $this->getMessage() ];
+    }
 }

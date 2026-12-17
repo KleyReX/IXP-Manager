@@ -32,14 +32,16 @@ such as `192.0.2.0/` or `10.0.0.0/x`, matches nothing and is logged as an error)
 zero disables), `manage_superusers` (default false: superusers are left to the web UI, see
 *Superusers*), `orderable_port_types` (`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`, default
 `0,1`: the switch port types which can be ordered - see *Switches, infrastructures and free
-ports*) and `duplicate_asn` (`IXP_API_PROVISIONING_DUPLICATE_ASN`, default `allow`: whether a
-new member may have an AS number another member holds - see *An AS number in use*). The rate
-limit counts only requests which passed everything in front of it — the allow-lists, the key and
-its privilege, the ids in the path and `X-Correlation-Id` — so callers sharing an address do not
-share it and requests with an invalid key do not use it up. A request over the limit gets `429`
-with `Retry-After`. Every answer to a request which counted carries `X-RateLimit-Limit` and
-`X-RateLimit-Remaining`, an error of the endpoint included; a request refused before the limit
-gets neither, and with a zero limit no answer does.
+ports*), `duplicate_asn` (`IXP_API_PROVISIONING_DUPLICATE_ASN`, default `allow`: whether a
+new member may have an AS number another member holds - see *An AS number in use*) and
+`auto_ip.exclude` (`IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, default empty: addresses and networks
+`"auto"` never hands out - see *Creating a connection*). The rate limit counts only requests
+which passed everything in front of it — the allow-lists, the key and its privilege, the ids in
+the path and `X-Correlation-Id` — so callers sharing an address do not share it and requests
+with an invalid key do not use it up. A request over the limit gets `429` with `Retry-After`.
+Every answer to a request which counted carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`,
+an error of the endpoint included; a request refused before the limit gets neither, and with a
+zero limit no answer does.
 
 `allowed_ips` - the global list and the list of a key - is checked against the address Laravel
 reports for the request, which honours `TRUSTED_PROXIES` and `TRUSTED_HEADERS` (see
@@ -1300,6 +1302,17 @@ does `"auto"` hand out an address the pool holds more than once, in different no
 adds a row for the notation an operator types, assigns that one, and the other looks free. When
 the pool has free addresses but none which `"auto"` may take, the `422` says so.
 
+**Setting addresses aside.** `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE` lists addresses and networks
+which `"auto"` never hands out, in any VLAN: the addresses of route servers, collectors,
+monitoring or infrastructure to come which no VLAN interface holds - `"auto"`, taking the lowest
+free address, would hand them out first. Comma-separated, IPv4 and IPv6 mixed, each entry an
+address or a network starting at its first address; each applies to the pools of its family.
+`192.0.2.0/28,192.0.2.16/30` sets aside everything below 192.0.2.20. An explicit address is not
+restricted by it. An entry which is neither - `192.0.2.5/24`, a range, a typo - is not skipped:
+`"auto"` is then unavailable in every VLAN, a `503` with `reason: auto_ip_exclude_invalid` and
+nothing written, and the entry is logged as an error until it is corrected. Explicit addresses
+still work.
+
 An explicit address must already exist in the VLAN's pool. This is stricter than the web path,
 which creates the address record on demand — for an unattended caller that turns a typo into a
 stray address that nothing will ever clean up. It is compared with the pool numerically, so an
@@ -2360,6 +2373,12 @@ the same moment queues rather than deadlocks.
 - **No endpoint reserves an address on its own.** An address held by nothing but a promise
   leaks if the caller then fails. Allocation happens inside the connection transaction, where
   it either sticks or is rolled back with everything else.
+- **`"auto"` knows the pool, not what surrounds it.** It does not skip the peering addresses of
+  the routers configured in IXP Manager - route servers, collectors, AS112 - nor an address an
+  interface holds in another VLAN with the same subnet, a quarantine VLAN say, which the web UI
+  warns about; it follows no address scheme, and it cannot be limited to a range per request.
+  Set such addresses aside with `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, or name addresses
+  explicitly. An explicit address is not checked against other VLANs either.
 - **No deletion of members, and no suspension with an exact restore.**
   `POST /member/{cust}/offboard` closes a member and releases its ports, addresses and MACs; it
   deletes neither the member nor its users. Hard deletion (`CustomerAggregator::deleteObject()`)
