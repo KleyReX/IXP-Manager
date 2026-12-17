@@ -5336,6 +5336,9 @@ paths:
         - superuser privileges (`user.privs: 3`) require `member.type: 3` (internal);
         - `member.isResold` requires an existing `member.reseller`.
 
+        Beyond those, `user.privs: 3` is refused altogether unless the API manages superusers
+        (`ixp_api.provisioning.manage_superusers`), as at `POST /member/{cust}/user`.
+
         ## Idempotency
 
         `reference` is the caller's own order identifier and makes retries safe:
