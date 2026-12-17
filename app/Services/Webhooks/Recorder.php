@@ -245,7 +245,8 @@ final class Recorder
      * The origin as the envelope reports it.
      *
      * For a request to another API endpoint the key is looked up on first use: when the route
-     * is matched, ApiAuthenticate has not yet run.
+     * is matched, ApiAuthenticate has not yet run. A request which carries a key header but
+     * authenticated otherwise - a browser session - is a web request.
      *
      * @return array<string,mixed>
      */
@@ -253,6 +254,10 @@ final class Recorder
     {
         if( $this->channel() === self::CHANNEL_API && !array_key_exists( 'api_key_id', $this->origin ) ) {
             $this->origin[ 'api_key_id' ] = ApiKeyResolver::fromRequest( request() )?->id;
+
+            if( $this->origin[ 'api_key_id' ] === null ) {
+                $this->origin[ 'channel' ] = self::CHANNEL_WEB;
+            }
         }
 
         return [

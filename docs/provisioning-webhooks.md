@@ -180,11 +180,11 @@ Every event has the same top-level fields, in this order.
 
 | Field | |
 | --- | --- |
-| `channel` | `web` (a browser - staff or a member's users -, including the web UI's own calls to `admin/api/v4`), `api` (another API endpoint, called with an API key), `provisioning_api`, `artisan` (a command, including those the scheduler runs) or `queue` (a job on a queue worker). |
+| `channel` | `web` (a browser - staff or a member's users -, including the web UI's own calls to `admin/api/v4`), `api` (another API endpoint, authenticated with an API key - a browser session which merely sends a key header is `web`), `provisioning_api`, `artisan` (a command, including those the scheduler runs) or `queue` (a job on a queue worker). |
 | `route` | The route name for `web`, `api` and `provisioning_api`, e.g. `customer@update`, `api-v4-provisioning@connection-store`. |
 | `command` | The artisan command, e.g. `switch:snmp-poll`. |
 | `job` | The queued job's class. |
-| `api_key_id` | `api_keys.id` of the key an `api` or `provisioning_api` request authenticated with. |
+| `api_key_id` | `api_keys.id` of the key an `api` or `provisioning_api` request authenticated with: a key presented in full, belonging to the user the request runs as. `null` for a `provisioning_api` request a session authenticated (`IXP_API_PROVISIONING_REQUIRE_KEY=false`). |
 | `correlation_id` | The `X-Correlation-Id` header of the provisioning request, unchanged. |
 | `unit_id` | The unit of work: events with the same `unit_id` came from the same request, command or job. |
 

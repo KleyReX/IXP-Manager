@@ -187,6 +187,62 @@ class WebUiTest extends TestCase
     }
 
     /**
+     * A browser session cannot pass its changes off as another key's by naming that key in the
+     * header: only a key the request could have authenticated with - in full, and belonging to
+     * the session's user - is the origin. Otherwise it is a web change, and a key skipped for
+     * the endpoint does not withhold it.
+     *
+     * Regression test. The key used to be found by its token identifier alone, which is no
+     * secret: a session plus `ixpm_<identifier>` recorded that key as the origin, and the change
+     * was withheld from an endpoint which skips the key.
+     */
+    public function testASessionCannotNameAKeyAsTheOrigin(): void
+    {
+        $this->enableWebhooks( [ 'skip_api_keys' => (string)$this->apiKeyId() ] );
+
+        $this->actingAs( $this->getSuperUser() );
+
+        $named = [
+            'the identifier of a key'              => 'ixpm_' . explode( '_', self::API_KEY_SUPERUSER )[ 1 ] . '_x',
+            'the valid key of another user'        => self::API_KEY_CUSTUSER,
+        ];
+
+        foreach( array_values( $named ) as $i => $header ) {
+            $this->withHeader( 'X-IXP-Manager-API-Key', $header )
+                ->postJson( '/admin/api/v4/customer-note/create/customer/2', [ 'title' => "Named {$i}", 'note' => 'Hi', 'public' => 1 ] )
+                ->assertOk();
+        }
+
+        foreach( array_keys( $named ) as $i => $case ) {
+            $event = $this->envelopes( 'note.created' )[ $i ];
+
+            $this->assertSame( 'web', $event[ 'origin' ][ 'channel' ], $case );
+            $this->assertNull( $event[ 'origin' ][ 'api_key_id' ], $case );
+            $this->assertNotSame( WebhookDelivery::STATUS_SKIPPED,
+                WebhookDelivery::where( 'webhook_event_id', $event[ 'sequence' ] )->firstOrFail()->status, $case );
+        }
+    }
+
+    /**
+     * A key in the deprecated `apikey` parameter, where that is still allowed, is found where
+     * ApiAuthenticate finds it.
+     */
+    public function testAKeyInTheDeprecatedParameterIsTheOrigin(): void
+    {
+        config( [ 'ixp_api.allow_apikeys_get_parameter' => true ] );
+
+        $this->enableWebhooks();
+
+        $this->postJson( '/admin/api/v4/customer-note/create/customer/2?apikey=' . self::API_KEY_SUPERUSER, [ 'title' => 'By parameter', 'note' => 'Hi', 'public' => 1 ] )
+            ->assertOk();
+
+        $event = $this->onlyEnvelope( 'note.created' );
+
+        $this->assertSame( 'api', $event[ 'origin' ][ 'channel' ] );
+        $this->assertSame( $this->apiKeyId(), $event[ 'origin' ][ 'api_key_id' ] );
+    }
+
+    /**
      * A browser request which happens to carry an API key header is still a web change: the
      * route takes no keys.
      */

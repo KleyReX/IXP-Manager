@@ -274,6 +274,30 @@ class OriginTest extends TestCase
     }
 
     /**
+     * With the key requirement switched off a browser session authenticates, and the header is
+     * not checked. A key it only names - by its identifier, which is no secret - is not the
+     * origin of its changes, and a key skipped for the endpoint does not withhold them.
+     */
+    public function testASessionCannotNameAKeyAsTheOrigin(): void
+    {
+        config( [ 'ixp_api.provisioning.require_api_key' => false ] );
+
+        $this->enableWebhooks( [ 'skip_api_keys' => (string)$this->apiKeyId() ] );
+
+        $this->actingAs( $this->getSuperUser() );
+
+        $this->provisioningWith( 'PATCH', 'contact/2', [ 'position' => 'Named a key' ], [], 'ixpm_' . explode( '_', self::API_KEY_SUPERUSER )[ 1 ] . '_x' )
+            ->assertOk();
+
+        $event = $this->onlyEnvelope( 'contact.updated' );
+
+        $this->assertSame( 'provisioning_api', $event[ 'origin' ][ 'channel' ] );
+        $this->assertNull( $event[ 'origin' ][ 'api_key_id' ] );
+        $this->assertNotSame( WebhookDelivery::STATUS_SKIPPED,
+            WebhookDelivery::where( 'webhook_event_id', $event[ 'sequence' ] )->firstOrFail()->status );
+    }
+
+    /**
      * Changes outside any request are the console's; a command names itself.
      */
     public function testACommandNamesItself(): void

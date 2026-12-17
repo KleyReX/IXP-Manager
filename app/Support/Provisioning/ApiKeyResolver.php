@@ -25,6 +25,7 @@ namespace IXP\Support\Provisioning;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
+use IXP\Models\Aggregators\ApiKeyAggregator;
 use IXP\Models\ApiKey;
 
 /**
@@ -33,11 +34,17 @@ use IXP\Models\ApiKey;
  * ApiAuthenticate resolves the key but keeps it to itself: it logs the key's user in with
  * Auth::onceUsingId() and the key object is gone. Two provisioning middlewares need it again -
  * RestrictKeySourceAddress for the key's own allow-list, RecordWebhookOrigin to tell the ordering system which key
- * made a change - and they must agree on which key that is, so the lookup exists once.
+ * made a change - and so does the webhook recorder for other API requests. They must agree on
+ * which key that is, so the lookup exists once.
  *
- * The key is looked up the same two ways ApiAuthenticate accepts one: a modern key by its token
- * identifier (the secret part is stored hashed), a legacy key by its stored value. The result is
- * remembered on the request, so the middlewares share one query.
+ * The key must be one the request could have authenticated with, not merely one it names. It is
+ * read from where ApiAuthenticate reads it - the header, else the deprecated `apikey` parameter
+ * where that is allowed - and checked as ApiAuthenticate checks it: a modern key in full by
+ * ApiKeyAggregator::authenticate(), secret and checksum included, a legacy key by its stored
+ * value. And it must belong to the user the request is authenticated as. A request which
+ * authenticated with a session therefore cannot name another user's key - by its identifier, say,
+ * which is no secret - and have that key's allow-list applied or its id recorded as the origin
+ * of its changes. The result is remembered on the request, so the middlewares share one lookup.
  *
  * @author     KleyReX
  * @category   IXP
@@ -61,7 +68,7 @@ final class ApiKeyResolver
      */
     public static function fromRequest( Request $r ): ?ApiKey
     {
-        if( !Auth::check() || !( $token = $r->header( 'X-IXP-Manager-API-Key' ) ) ) {
+        if( !Auth::check() || ( $token = self::token( $r ) ) === null ) {
             return null;
         }
 
@@ -71,13 +78,37 @@ final class ApiKeyResolver
 
         $key = self::lookup( $token );
 
+        if( $key !== null && (int)$key->user_id !== (int)Auth::id() ) {
+            $key = null;
+        }
+
         $r->attributes->set( self::ATTRIBUTE, $key ?? false );
 
         return $key;
     }
 
     /**
-     * Find a key by the token a caller presented.
+     * The key a request presents, read where ApiAuthenticate reads it.
+     *
+     * @param  Request  $r
+     *
+     * @return string|null
+     */
+    private static function token( Request $r ): ?string
+    {
+        if( $header = $r->header( 'X-IXP-Manager-API-Key' ) ) {
+            return $header;
+        }
+
+        if( config( 'ixp_api.allow_apikeys_get_parameter' ) && is_string( $parameter = $r->input( 'apikey' ) ) && $parameter !== '' ) {
+            return $parameter;
+        }
+
+        return null;
+    }
+
+    /**
+     * Find the key a token authenticates as - in full, as ApiAuthenticate checks it.
      *
      * @param  string  $token
      *
@@ -85,13 +116,10 @@ final class ApiKeyResolver
      */
     private static function lookup( string $token ): ?ApiKey
     {
-        // Modern keys: match on the identifier rather than the secret, which is stored hashed.
         if( str_starts_with( $token, ApiKey::PREFIX ) ) {
-            $parts = explode( '_', $token );
+            $key = ApiKeyAggregator::authenticate( $token );
 
-            return isset( $parts[ 1 ] )
-                ? ApiKey::where( 'token_identifier', $parts[ 1 ] )->first()
-                : null;
+            return $key instanceof ApiKey ? $key : null;
         }
 
         // Legacy keys: ApiAuthenticate matches these on the stored value itself.

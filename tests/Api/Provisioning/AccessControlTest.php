@@ -308,6 +308,29 @@ class AccessControlTest extends TestCase
     }
 
     /**
+     * A request which authenticated otherwise does not take on the allow-list of a key it only
+     * names. With the key requirement switched off a browser session authenticates, and the
+     * header is not checked; naming a key there - by its identifier, which is no secret - must
+     * not make it the key of the request.
+     */
+    public function test_a_session_does_not_take_on_a_key_it_only_names(): void
+    {
+        config( [ 'ixp_api.provisioning.require_api_key' => false ] );
+
+        DB::table( 'api_keys' )->where( 'token_identifier', $this->superuserKeyIdentifier() )
+            ->update( [ 'allowed_ips' => '192.0.2.1' ] );
+
+        $this->actingAs( $this->getSuperUser() );
+
+        $this->getJson( self::URL, [ 'X-IXP-Manager-API-Key' => 'ixpm_' . $this->superuserKeyIdentifier() . '_x' ] )
+            ->assertOk();
+
+        // the key itself, in full, is the key of the request - and its allow-list applies
+        $this->getJson( self::URL, [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )
+            ->assertForbidden();
+    }
+
+    /**
      * The guards run in the order the provider gives them. None of them may be moved by the
      * kernel's middleware priority: the global allow-list ahead of the key and the route model
      * binding, the key's own allow-list behind the authentication.
