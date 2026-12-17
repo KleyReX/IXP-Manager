@@ -407,6 +407,12 @@ is not sent is ignored, and the field keeps its value; a field which is empty to
 is not filled in at all. The reseller checks across fields still see the completed request, so
 `{"isReseller": false}` is refused while the member has resold members.
 
+A join or leave date stored as `0000-00-00`, which `GET` shows as `null` (see *The member
+representation*), is such a value too: it stays as it is unless the date is sent. Sent as `null`,
+the join date is refused — it is required — and the leave date is cleared, which makes a member
+that IXP Manager counted as left current again. A member read with `GET` and sent back as a
+whole clears it as well; `changed` names `dateleave` then.
+
 A value that is sent is validated in full, also when it is the stored value sent back. The one
 exception is the web form's own: the shortname's format is checked only when the shortname is
 changed — `required`, the maximum length of 30 and uniqueness always.

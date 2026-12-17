@@ -274,6 +274,41 @@ class MemberUpdateTest extends TestCase
     }
 
     /**
+     * Dates MySQL stored as 0000-00-00 read as null, and do not block a change to another
+     * field. A join date sent as null is refused - the field is required - and `null` for the
+     * leave date clears it.
+     */
+    public function testDatesStoredAsZeroDoNotBlockAChange(): void
+    {
+        $cust = $this->createMember( 'provupdzero' );
+
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [ 'datejoin' => '0000-00-00', 'dateleave' => '0000-00-00' ] );
+
+        $this->patchMember( $cust->id, [ 'name' => 'Zero Dates Renamed' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'name' ] )
+            ->assertJsonPath( 'member.datejoin', null )
+            ->assertJsonPath( 'member.dateleave', null )
+            ->assertJsonPath( 'member.has_left', true );
+
+        $this->patchMember( $cust->id, [ 'datejoin' => null ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'datejoin' ] );
+
+        $row = DB::table( 'cust' )->where( 'id', $cust->id )->first();
+
+        $this->assertSame( [ '0000-00-00', '0000-00-00' ], [ $row->datejoin, $row->dateleave ] );
+
+        $this->patchMember( $cust->id, [ 'datejoin' => '2020-01-01', 'dateleave' => null ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'datejoin', 'dateleave' ] )
+            ->assertJsonPath( 'member.datejoin', '2020-01-01' )
+            ->assertJsonPath( 'member.dateleave', null )
+            ->assertJsonPath( 'member.has_left', false )
+            ->assertJsonPath( 'member.is_current', true );
+    }
+
+    /**
      * Stored values which the rules refuse today - written before upstream tightened them, or
      * outside the web form - must not block a change to another field. The shortname format
      * (^[a-z0-9]+$ since #1205), IsPhone and max:25 for the NOC phones, a required field left
