@@ -22,7 +22,9 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -124,6 +126,59 @@ class AccessControlTest extends TestCase
         $this->withHeader( 'X-IXP-Manager-API-Key', 'ixpm_not_a_real_key' )
             ->get( self::URL )
             ->assertStatus( 401 );
+    }
+
+    /**
+     * A browser's cookies must not vouch for a bogus key either.
+     *
+     * actingAs() above puts a user on the guard without any cookie, so it shows that the user
+     * already resolved is forgotten - not that the cookies are discarded. A real browser sends
+     * its remember-me cookie, from which the guard would log it in again once the session has
+     * started; ApiAuthenticate would then skip the key, and its allow-list with it.
+     */
+    public function test_a_remember_me_cookie_does_not_vouch_for_a_bogus_key(): void
+    {
+        $response = $this->post( '/login', [ 'username' => 'travis', 'password' => 'travisci', 'remember' => 'on' ] );
+        $this->assertAuthenticated();
+        $cookie = $response->getCookie( Auth::getRecallerName() )->getValue();
+
+        // the cookie on its own logs a browser in: with the key requirement off, that is enough
+        // (get(), not getJson(): the test client sends no cookies with a JSON request)
+        $this->startNewBrowserSession();
+        config( [ 'ixp_api.provisioning.require_api_key' => false ] );
+
+        $this->withCookie( Auth::getRecallerName(), $cookie )->get( self::URL )->assertOk();
+        $this->assertTrue( Auth::viaRemember(), 'the cookie did not log the browser in - this test proves nothing' );
+
+        // with the key requirement on, the cookie is discarded and the key alone decides
+        $this->startNewBrowserSession();
+        config( [ 'ixp_api.provisioning.require_api_key' => true ] );
+
+        $this->withCookie( Auth::getRecallerName(), $cookie )
+            ->get( self::URL, [ 'X-IXP-Manager-API-Key' => 'ixpm_not_a_real_key' ] )
+            ->assertUnauthorized();
+    }
+
+    /**
+     * RequireApiKey leaves no cookie on a request which carries a key.
+     */
+    public function test_require_api_key_discards_every_cookie(): void
+    {
+        $r = Request::create( self::URL, 'GET', [], [ 'laravel_session' => 'a', Auth::getRecallerName() => 'b', 'other' => 'c' ], [], [ 'HTTP_X_IXP_MANAGER_API_KEY' => 'ixpm_x' ] );
+
+        ( new RequireApiKey() )->handle( $r, fn() => response( '' ) );
+
+        $this->assertSame( 0, $r->cookies->count() );
+    }
+
+    /**
+     * Drop the session and the guard's user, as if the browser came back later with only its
+     * cookies.
+     */
+    private function startNewBrowserSession(): void
+    {
+        $this->flushSession();
+        $this->app[ 'auth' ]->forgetGuards();
     }
 
     /**
