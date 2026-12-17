@@ -2159,7 +2159,10 @@ one this API adds, which is what a `409` from the contact endpoints means.
 **Users.** Removing a link counts the user's links under a lock on them, so two requests cannot
 each remove one of the last two. A username taken by another request between validation and write
 is a `409` from `PATCH /user/{u}`, and a link made by another request in the meantime is a `409`
-from `POST /member/{cust}/user/{u}`.
+from `POST /member/{cust}/user/{u}`. An onboarding order which links an existing user locks the
+user's row before it writes the link - after the switch and the VLAN of its connection - so that a
+deletion of that user waits for the order or the order for it; a user deleted in the meantime is a
+`422`, and nothing of the order is created.
 
 **IRRDB sources.** `POST /irrdb-source` looks the source up with a locking read in the same
 transaction as the insert, so under MySQL's default isolation level (REPEATABLE READ) the second
