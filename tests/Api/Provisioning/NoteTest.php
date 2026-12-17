@@ -671,6 +671,33 @@ class NoteTest extends TestCase
         $this->patchNote( $id, [ 'title' => 'Gone' ] )->assertNotFound();
     }
 
+    /**
+     * A delete reads the note again under a row lock, before anything else - so that of two
+     * deletes, the one which finds the note gone is a 404 rather than a delete of nothing, and
+     * the event and its email are only those of the delete which did delete it.
+     */
+    public function testADeleteLocksTheNoteAndFindsItDeleted(): void
+    {
+        $this->notifyOneAddress();
+        Mail::fake();
+        $first  = $this->addNote( 2, 'Locked' );
+        $second = $this->addNote( 2, 'Deleted meanwhile' );
+
+        $transactions = $this->transactionQueries( fn() => $this->api()->deleteJson( self::BASE . "/note/{$first}" )->assertOk() );
+        $this->assertMatchesRegularExpression( '/^select \* from `cust_notes` where `cust_notes`.`id` = \? limit 1 for update$/',
+            $transactions[ 0 ][ 0 ] );
+
+        $this->interveneBeforeTransaction( '/from `cust_notes` where `id` = \?/', 1,
+            fn() => DB::table( 'cust_notes' )->where( 'id', $second )->delete(), $ran );
+
+        $this->api()->deleteJson( self::BASE . "/note/{$second}" )->assertNotFound();
+
+        $this->assertTrue( $ran, 'the note was deleted between the route binding and the lock' );
+        $this->assertSame( [], $this->allNotes() );
+        Mail::assertSent( NoteChangedMail::class, 1 );     // the first delete's
+        Mail::assertSent( NoteChangedMail::class, fn( NoteChangedMail $m ) => $m->event->note()->id === $first );
+    }
+
     // ------------------------------------------------------------------- emails and events
 
     /**
