@@ -71,6 +71,9 @@ trait Observable
     /**
      * saves the changes into the log table
      *
+     * Attributes the model hides from serialisation (`$hidden`, such as a password hash) are
+     * recorded as Log::HIDDEN rather than by value: the log shows that they changed, not what to.
+     *
      * @param Model     $model
      * @param string    $action
      *
@@ -86,12 +89,31 @@ trait Observable
                 'action'    => $action,
                 'message'   => static::logSubject( $model ),
                 'models'    => [
-                    'new'       => $action !== Log::ACTION_DELETED ? $model->getAttributes()  : null,
-                    'old'       => $action !== Log::ACTION_CREATED ? $model->getOriginal()    : null,
-                    'changed'   => $action === Log::ACTION_UPDATED ? $model->getChanges()     : null,
+                    'new'       => $action !== Log::ACTION_DELETED ? static::logHideAttributes( $model, $model->getAttributes() ) : null,
+                    'old'       => $action !== Log::ACTION_CREATED ? static::logHideAttributes( $model, $model->getOriginal() )   : null,
+                    'changed'   => $action === Log::ACTION_UPDATED ? static::logHideAttributes( $model, $model->getChanges() )    : null,
                 ]
             ]
         );
+    }
+
+    /**
+     * replaces the values of the attributes the model hides from serialisation
+     *
+     * @param Model $model
+     * @param array $attributes
+     *
+     * @return array
+     */
+    public static function logHideAttributes( Model $model, array $attributes ): array
+    {
+        foreach( $model->getHidden() as $hidden ) {
+            if( array_key_exists( $hidden, $attributes ) ) {
+                $attributes[ $hidden ] = Log::HIDDEN;
+            }
+        }
+
+        return $attributes;
     }
 
     /**

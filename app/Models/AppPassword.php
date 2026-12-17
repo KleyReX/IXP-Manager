@@ -64,6 +64,16 @@ class AppPassword extends Model
     use Observable;
 
     /**
+     * The attributes hidden from array and JSON representations - and from the change log.
+     *
+     * @var array
+     */
+    protected $hidden = [
+        'password',
+        'salt',
+    ];
+
+    /**
      * Get the user
      *
      * @return BelongsTo<User, AppPassword>

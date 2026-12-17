@@ -61,6 +61,12 @@ class Log extends Model
     public const string ACTION_UPDATED  = 'UPDATED';
     public const string ACTION_DELETED  = 'DELETED';
 
+    /**
+     * What the log records in place of the value of an attribute the model hides from
+     * serialisation, such as a password hash.
+     */
+    public const string HIDDEN          = '(hidden)';
+
     public static array $ACTIONS = [
         self::ACTION_CREATED => self::ACTION_CREATED,
         self::ACTION_UPDATED => self::ACTION_UPDATED,
