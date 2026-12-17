@@ -156,3 +156,8 @@ Route::post( 'vlan/{vlan}/address', 'IpController@store' )->name( 'api-v4-provis
 Route::get(   'member-tag',        'MemberTagController@index'  )->name( 'api-v4-provisioning@member-tag-index'  );
 Route::get(   'member/{cust}/tag', 'MemberTagController@show'   )->name( 'api-v4-provisioning@member-tag-show'   );
 Route::patch( 'member/{cust}/tag', 'MemberTagController@update' )->name( 'api-v4-provisioning@member-tag-update' );
+
+// ---- patch panels -------------------------------------------------------
+Route::get( 'patch-panel',      'PatchPanelController@index'     )->name( 'api-v4-provisioning@patch-panels'      );
+Route::get( 'patch-panel/{pp}', 'PatchPanelController@show'      )->name( 'api-v4-provisioning@patch-panel-show'  );
+Route::get( 'patch-panel-port', 'PatchPanelPortController@index' )->name( 'api-v4-provisioning@patch-panel-ports' );

@@ -119,6 +119,7 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
         'irrdbconfig' => '[0-9]+',
         'location'    => '[0-9]+',
         'cabinet'     => '[0-9]+',
+        'pp'          => '[0-9]+',
     ];
 
     /**

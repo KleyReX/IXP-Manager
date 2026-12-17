@@ -218,8 +218,8 @@ tags:
     description: |
       What an ordering system looks up to place an order and to keep its own records in step:
       switches, free ports, infrastructures, VLANs and their address pools, IRRDB sources,
-      facilities, racks and vendors - and `ping`, which checks the key. Everything reads,
-      except the IRRDB source find-or-create.
+      facilities, racks, vendors and patch panels - and `ping`, which checks the key.
+      Everything reads, except the IRRDB source find-or-create.
   - name: Onboarding
     description: A member, an optional user and an optional connection in one transaction.
 
@@ -6254,6 +6254,241 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /patch-panel:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+    get:
+      tags: [ Reference data ]
+      operationId: listPatchPanels
+      summary: List the patch panels
+      description: |
+        The patch panels, by name as the web list orders them - the active ones unless `active`
+        says otherwise. Filters are optional and combine. Each panel names its rack and the
+        rack's facility, and counts its ports in the unit of `GET /patch-panel-port`: a duplex
+        pair once.
+
+        A parameter this endpoint does not know is a `422`, as is a filter naming something
+        which does not exist.
+      parameters:
+        - $ref: '#/components/parameters/PatchPanelFacility'
+        - $ref: '#/components/parameters/PatchPanelRack'
+        - $ref: '#/components/parameters/PatchPanelCableType'
+        - $ref: '#/components/parameters/PatchPanelConnectorType'
+        - $ref: '#/components/parameters/PatchPanelActive'
+      responses:
+        '200':
+          description: The patch panels.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ patch_panels ]
+                properties:
+                  patch_panels:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PatchPanel'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: |
+            A filter is malformed, outside its set or names something which does not exist, or
+            the request carries a parameter this endpoint does not know.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: "Unknown parameter 'cabletype'. This endpoint accepts: facility, rack, cable_type, connector_type, active."
+                errors:
+                  cabletype:
+                    - "Unknown parameter 'cabletype'. This endpoint accepts: facility, rack, cable_type, connector_type, active."
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /patch-panel/{pp}:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/PatchPanelId'
+    get:
+      tags: [ Reference data ]
+      operationId: showPatchPanel
+      summary: Read a patch panel
+      description: The patch panel as `GET /patch-panel` lists it - an inactive one too.
+      responses:
+        '200':
+          description: The patch panel.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ patch_panel ]
+                properties:
+                  patch_panel:
+                    $ref: '#/components/schemas/PatchPanel'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /patch-panel-port:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+    get:
+      tags: [ Reference data ]
+      operationId: listPatchPanelPorts
+      summary: List patch panel ports across panels
+      description: |
+        Patch panel ports a page at a time, in id order. Filters are optional and combine; the
+        filters of `GET /patch-panel` apply to the port's panel - so without `active` only the
+        ports of active panels are listed, and `patch_panel` naming an inactive panel lists
+        nothing.
+
+        Only master and simplex ports are listed, as in the web UI's list. The state of the
+        second port of a duplex pair is not maintained - the web UI changes only the
+        master's - so it would be listed as available while the pair is in use. A master names
+        its slaves in `duplex_slaves`.
+
+        Notes, private notes, the LoA code and the port's files are never returned.
+
+        A parameter this endpoint does not know is a `422`, as is a filter naming something
+        which does not exist. Relations are eager loaded, so a page is a fixed number of
+        queries.
+      parameters:
+        - name: patch_panel
+          in: query
+          required: false
+          description: Only the ports of this patch panel (`patch_panel.id`).
+          schema:
+            type: integer
+            minimum: 1
+          example: 4
+        - $ref: '#/components/parameters/PatchPanelFacility'
+        - $ref: '#/components/parameters/PatchPanelRack'
+        - $ref: '#/components/parameters/PatchPanelCableType'
+        - $ref: '#/components/parameters/PatchPanelConnectorType'
+        - $ref: '#/components/parameters/PatchPanelActive'
+        - name: state
+          in: query
+          required: false
+          description: |
+            Only ports in this state: `1` Available, `2` Awaiting Xconnect, `3` Connected,
+            `4` Awaiting Cease, `5` Ceased, `6` Broken, `7` Reserved, `8` Prewired, `999`
+            Other.
+          schema:
+            type: integer
+            enum: [ 1, 2, 3, 4, 5, 6, 7, 8, 999 ]
+          example: 8
+        - name: available
+          in: query
+          required: false
+          description: |
+            `1`: only the ports available for use in the web UI's sense - available, prewired,
+            awaiting cease or ceased. `0`: only the others. Awaiting cease is included because
+            it will be free soon; such a port usually still names the member (`custid`).
+          schema:
+            type: integer
+            enum: [ 0, 1 ]
+          example: 1
+        - name: switchport
+          in: query
+          required: false
+          description: Only the port cabled to this switch port (`switchport.id`).
+          schema:
+            type: integer
+            minimum: 1
+          example: 412
+        - name: switch
+          in: query
+          required: false
+          description: Only ports cabled to a port of this switch (`switch.id`).
+          schema:
+            type: integer
+            minimum: 1
+          example: 13
+        - name: member
+          in: query
+          required: false
+          description: Only ports allocated to this member (`cust.id`).
+          schema:
+            type: integer
+            minimum: 1
+          example: 97
+        - name: limit
+          in: query
+          required: false
+          description: Page size.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: offset
+          in: query
+          required: false
+          description: Ports to skip, in id order.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: One page of patch panel ports.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ patch_panel_ports, count, total, limit, offset ]
+                properties:
+                  patch_panel_ports:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PatchPanelPort'
+                  count:
+                    type: integer
+                    description: Ports on this page.
+                  total:
+                    type: integer
+                    description: Ports matching the filters, on all pages.
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: |
+            A filter is malformed, outside its set or names something which does not exist, a
+            `limit` outside 1..1000, or the request carries a parameter this endpoint does not
+            know.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The selected state is invalid.
+                errors:
+                  state:
+                    - The selected state is invalid.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /onboarding:
     parameters:
       - $ref: '#/components/parameters/CorrelationId'
@@ -6862,6 +7097,69 @@ components:
         type: integer
         minimum: 1
       example: 3
+
+    PatchPanelId:
+      name: pp
+      in: path
+      required: true
+      description: |
+        The patch panel's `patch_panel.id`. Digits only; resolved by route model binding, so an
+        unknown id is `404`.
+      schema:
+        type: integer
+        minimum: 1
+      example: 4
+
+    PatchPanelFacility:
+      name: facility
+      in: query
+      required: false
+      description: Only patch panels in a rack of this facility (`location.id`).
+      schema:
+        type: integer
+        minimum: 1
+      example: 2
+
+    PatchPanelRack:
+      name: rack
+      in: query
+      required: false
+      description: Only patch panels in this rack (`cabinet.id`).
+      schema:
+        type: integer
+        minimum: 1
+      example: 3
+
+    PatchPanelCableType:
+      name: cable_type
+      in: query
+      required: false
+      description: 'Only patch panels of this cable type: `1` UTP, `2` SMF, `3` MMF, `999` other.'
+      schema:
+        type: integer
+        enum: [ 1, 2, 3, 999 ]
+      example: 2
+
+    PatchPanelConnectorType:
+      name: connector_type
+      in: query
+      required: false
+      description: 'Only patch panels of this connector type: `1` RJ45, `2` SC, `3` LC, `4` MU, `999` other.'
+      schema:
+        type: integer
+        enum: [ 1, 2, 3, 4, 999 ]
+      example: 3
+
+    PatchPanelActive:
+      name: active
+      in: query
+      required: false
+      description: |
+        `1` (the default) the patch panels in use, `0` those taken out of service, `all` both.
+      schema:
+        type: string
+        enum: [ '1', '0', all ]
+        default: '1'
 
     CorrelationId:
       name: X-Correlation-Id
@@ -10344,6 +10642,301 @@ components:
         updated_at:
           type: [ string, 'null' ]
           format: date-time
+
+    PatchPanel:
+      type: object
+      title: PatchPanel
+      description: |
+        A patch panel, with the fields of the web view. Built by `PatchPanelPresenter`.
+        `location_notes` is never included.
+      required:
+        - id
+        - name
+        - active
+        - rack
+        - facility
+        - colo_reference
+        - cable_type
+        - connector_type
+        - colo_pp_type
+        - port_prefix
+        - chargeable
+        - installation_date
+        - u_position
+        - mounted_at
+        - ports
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          description: '`patch_panel.id`.'
+        name:
+          type: string
+        active:
+          type: boolean
+          description: Whether the panel is in use. An inactive panel's ports are listed only with `active=0` or `all`.
+        rack:
+          type: [ integer, 'null' ]
+          description: '`cabinet.id` of the rack the panel is mounted in - see `GET /rack/{cabinet}`.'
+        facility:
+          type: [ integer, 'null' ]
+          description: '`location.id` of that rack''s facility - see `GET /facility/{location}`.'
+        colo_reference:
+          type: string
+          description: The colocation provider's reference for the panel.
+        cable_type:
+          type: integer
+          enum: [ 1, 2, 3, 999 ]
+          description: '`1` UTP, `2` SMF, `3` MMF, `999` other.'
+        connector_type:
+          type: integer
+          enum: [ 1, 2, 3, 4, 999 ]
+          description: '`1` RJ45, `2` SC, `3` LC, `4` MU, `999` other.'
+        colo_pp_type:
+          type: integer
+          enum: [ 0, 1 ]
+          description: |
+            How the colocation provider numbers the ports: `0` simplex ("port 1"), `1` duplex
+            ("fibre 1 / fibre 2").
+        port_prefix:
+          type: string
+          description: Prefix of the port names, for example `F` for `F1`.
+        chargeable:
+          type: integer
+          description: |
+            The default for new ports: `1` yes, `2` no, `3` half, `4` other; `0` where it was
+            never set.
+        installation_date:
+          type: [ string, 'null' ]
+          format: date
+        u_position:
+          type: [ integer, 'null' ]
+          description: The rack unit the panel is mounted at.
+        mounted_at:
+          type: [ integer, 'null' ]
+          enum: [ 1, 2, null ]
+          description: '`1` front, `2` rear of the rack.'
+        ports:
+          type: object
+          required: [ total, available_for_use ]
+          description: |
+            The panel's ports, a duplex pair counted once - what `GET /patch-panel-port` with
+            `patch_panel` and `active=all` reports as `total`, and with `available=1` as well.
+            The web list counts every fibre, so its figures can differ.
+          properties:
+            total:
+              type: integer
+            available_for_use:
+              type: integer
+        created_at:
+          type: [ string, 'null' ]
+          format: date-time
+        updated_at:
+          type: [ string, 'null' ]
+          format: date-time
+      examples:
+        - id: 4
+          name: FR5-MMR-01
+          active: true
+          rack: 3
+          facility: 2
+          colo_reference: 'FR5:MMR:0101'
+          cable_type: 2
+          connector_type: 3
+          colo_pp_type: 1
+          port_prefix: F
+          chargeable: 2
+          installation_date: '2025-03-01'
+          u_position: 40
+          mounted_at: 2
+          ports: { total: 24, available_for_use: 9 }
+          created_at: '2025-03-01T09:00:00+00:00'
+          updated_at: '2026-11-02T14:12:00+00:00'
+
+    PatchPanelPortSummary:
+      type: object
+      title: PatchPanelPortSummary
+      description: A patch panel port in short. Built by `PatchPanelPortPresenter::summary()`.
+      required: [ id, circuit_reference, name, number, patch_panel, patch_panel_name, state, custid ]
+      properties:
+        id:
+          type: integer
+          description: '`patch_panel_port.id`.'
+        circuit_reference:
+          type: string
+          description: The port's circuit reference, as on the LoA and in the web UI.
+          examples: [ PPP-00012 ]
+        name:
+          type: string
+          description: |
+            The port's name as the LoA gives it - for a duplex pair both fibres, for example
+            `F1/F2 (Fibre, duplex port: 1)`.
+        number:
+          type: integer
+        patch_panel:
+          type: [ integer, 'null' ]
+          description: '`patch_panel.id`.'
+        patch_panel_name:
+          type: [ string, 'null' ]
+        state:
+          type: integer
+          enum: [ 1, 2, 3, 4, 5, 6, 7, 8, 999 ]
+          description: |
+            `1` Available, `2` Awaiting Xconnect, `3` Connected, `4` Awaiting Cease, `5` Ceased,
+            `6` Broken, `7` Reserved, `8` Prewired (cabled to a switch port, allocated to
+            nobody), `999` Other.
+        custid:
+          type: [ integer, 'null' ]
+          description: |
+            The member the port is allocated to. Often still set while the port is awaiting
+            cease - and then it is available for use, but not free.
+
+    PatchPanelPort:
+      title: PatchPanelPort
+      description: |
+        A patch panel port as `GET /patch-panel-port` lists it, built by
+        `PatchPanelPortPresenter::toArray()`: the fields of `PatchPanelPortSummary`, with the
+        same values, and what an ordering system matches a cross-connect by. `notes`,
+        `private_notes`, `loa_code` and the port's files are never included.
+      allOf:
+        - $ref: '#/components/schemas/PatchPanelPortSummary'
+        - type: object
+          required:
+            - available_for_use
+            - patch_panel_active
+            - rack
+            - facility
+            - cable_type
+            - connector_type
+            - switchport
+            - switchport_name
+            - switch
+            - switch_name
+            - duplex_slaves
+            - internal_use
+            - chargeable
+            - owned_by
+            - description
+            - colo_circuit_ref
+            - colo_billing_ref
+            - ticket_ref
+            - assigned_at
+            - connected_at
+            - cease_requested_at
+            - ceased_at
+            - last_state_change
+            - created_at
+            - updated_at
+          properties:
+            available_for_use:
+              type: boolean
+              description: The state is available, prewired, awaiting cease or ceased.
+            patch_panel_active:
+              type: [ boolean, 'null' ]
+            rack:
+              type: [ integer, 'null' ]
+              description: '`cabinet.id` of the panel''s rack.'
+            facility:
+              type: [ integer, 'null' ]
+              description: '`location.id` of that rack''s facility.'
+            cable_type:
+              type: [ integer, 'null' ]
+              description: The panel's, as in `PatchPanel`.
+            connector_type:
+              type: [ integer, 'null' ]
+              description: The panel's, as in `PatchPanel`.
+            switchport:
+              type: [ integer, 'null' ]
+              description: '`switchport.id` of the switch port the port is cabled to.'
+            switchport_name:
+              type: [ string, 'null' ]
+            switch:
+              type: [ integer, 'null' ]
+              description: '`switch.id` of that switch port.'
+            switch_name:
+              type: [ string, 'null' ]
+            duplex_slaves:
+              type: array
+              items:
+                type: integer
+              description: The ids of the other ports of a duplex pair; empty for a simplex port.
+            internal_use:
+              type: boolean
+            chargeable:
+              type: integer
+              enum: [ 1, 2, 3, 4 ]
+              description: '`1` yes, `2` no, `3` half, `4` other. A value the web UI does not know reads as `2`.'
+            owned_by:
+              type: integer
+              enum: [ 0, 1, 2, 3, 4, 5 ]
+              description: |
+                Who owns the cross-connect: `1` the member, `2` the IXP, `3` a service provider,
+                `4` the data centre, `5` other; `0` where it was never set.
+            description:
+              type: [ string, 'null' ]
+            colo_circuit_ref:
+              type: [ string, 'null' ]
+              description: The colocation provider's reference for the cross-connect.
+            colo_billing_ref:
+              type: [ string, 'null' ]
+            ticket_ref:
+              type: [ string, 'null' ]
+            assigned_at:
+              type: [ string, 'null' ]
+              format: date
+            connected_at:
+              type: [ string, 'null' ]
+              format: date
+            cease_requested_at:
+              type: [ string, 'null' ]
+              format: date
+            ceased_at:
+              type: [ string, 'null' ]
+              format: date
+            last_state_change:
+              type: [ string, 'null' ]
+              format: date
+            created_at:
+              type: [ string, 'null' ]
+              format: date-time
+            updated_at:
+              type: [ string, 'null' ]
+              format: date-time
+      examples:
+        - id: 12
+          circuit_reference: PPP-00012
+          name: 'F1/F2 (Fibre, duplex port: 1)'
+          number: 1
+          patch_panel: 4
+          patch_panel_name: FR5-MMR-01
+          state: 3
+          custid: 97
+          available_for_use: false
+          patch_panel_active: true
+          rack: 3
+          facility: 2
+          cable_type: 2
+          connector_type: 3
+          switchport: 412
+          switchport_name: xe-0/0/9
+          switch: 13
+          switch_name: vc513
+          duplex_slaves: [ 13 ]
+          internal_use: false
+          chargeable: 1
+          owned_by: 2
+          description: null
+          colo_circuit_ref: XC-4711
+          colo_billing_ref: null
+          ticket_ref: ORD-2026-04711
+          assigned_at: '2026-11-10'
+          connected_at: '2026-11-12'
+          cease_requested_at: null
+          ceased_at: null
+          last_state_change: '2026-11-12'
+          created_at: '2025-03-01T09:00:00+00:00'
+          updated_at: '2026-11-12T08:30:00+00:00'
 
     OnboardingInput:
       type: object

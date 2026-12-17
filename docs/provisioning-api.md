@@ -155,8 +155,8 @@ Four operational points:
   request writes nothing. A `409` which a caller has to tell apart from the others carries a
   `reason` as well (`asn_in_use`, `asn_locked`).
 - Booleans in a query string are `1` or `0`: Laravel's `boolean` rule refuses the words `true`
-  and `false` there. `current` on `GET /member` takes both forms; `active` on `GET /switch` also
-  takes `all`.
+  and `false` there. `current` on `GET /member` takes both forms; `active` on `GET /switch`,
+  `GET /patch-panel` and `GET /patch-panel-port` also takes `all`.
 - Lists say when they are incomplete: `truncated` where a `limit` cut one short, `total` where
   one is paged with `limit` and `offset`.
 
@@ -1878,6 +1878,9 @@ GET  /admin/api/v4/provisioning/facility/{location}
 GET  /admin/api/v4/provisioning/rack
 GET  /admin/api/v4/provisioning/rack/{cabinet}
 GET  /admin/api/v4/provisioning/vendor
+GET  /admin/api/v4/provisioning/patch-panel
+GET  /admin/api/v4/provisioning/patch-panel/{pp}
+GET  /admin/api/v4/provisioning/patch-panel-port
 ```
 
 What an ordering system needs to place an order and to keep its own records in step with
@@ -2171,6 +2174,79 @@ type and which way its units count (`u_counts_from`: `1` from the top, `2` from 
 `GET /vendor` has no show endpoint - the list carries every field.
 
 An unknown `?facility=` is a `422`, as an unknown `?infrastructure=` is everywhere else.
+
+### Patch panels
+
+```http
+GET /patch-panel
+GET /patch-panel/{pp}
+GET /patch-panel-port
+```
+
+Where cross-connects can be made, and what they are cabled to: the patch panels, and their
+ports across panels. An ordering system which picks the port for an order can see which
+cross-connects are free, which are prewired to a switch port and which belong to whom - and
+match its own records by the colocation provider's and its ticket references. Choosing is left to
+the caller; nothing here allocates a port or changes its state.
+
+`GET /patch-panel` lists the panels by name, `GET /patch-panel/{pp}` reads one - an inactive one
+too. A panel names its `rack` and the rack's `facility`, and counts its `ports`: `total` and
+`available_for_use`, a duplex pair counted once.
+
+`GET /patch-panel-port` lists ports a page at a time, by id, like `GET /connection`: `limit`
+(default 100, at most 1000), `offset`, and `count` and `total` in the answer. Its filters, all
+optional and combined:
+
+- the panel's: `patch_panel`, `facility`, `rack`, `cable_type` (`1` UTP, `2` SMF, `3` MMF,
+  `999` other), `connector_type` (`1` RJ45, `2` SC, `3` LC, `4` MU, `999` other) and `active`;
+- the port's: `state`, `available`, `switchport`, `switch` (of the switch port it is cabled
+  to) and `member` (it is allocated to).
+
+`GET /patch-panel` takes the panel's filters but `patch_panel`. A parameter an endpoint does not
+know is a `422`, as on `GET /member`, and so is a filter naming something which does not exist.
+
+```json
+{ "id": 12, "circuit_reference": "PPP-00012", "name": "F1/F2 (Fibre, duplex port: 1)", "number": 1,
+  "patch_panel": 4, "patch_panel_name": "FR5-MMR-01", "state": 3, "custid": 97,
+  "available_for_use": false, "patch_panel_active": true, "rack": 3, "facility": 2,
+  "cable_type": 2, "connector_type": 3, "switchport": 412, "switchport_name": "xe-0/0/9",
+  "switch": 13, "switch_name": "vc513", "duplex_slaves": [ 13 ], "internal_use": false,
+  "chargeable": 1, "owned_by": 2, "description": null, "colo_circuit_ref": "XC-4711",
+  "colo_billing_ref": null, "ticket_ref": "ORD-2026-04711", "assigned_at": "2026-11-10",
+  "connected_at": "2026-11-12", "cease_requested_at": null, "ceased_at": null,
+  "last_state_change": "2026-11-12", "created_at": "...", "updated_at": "..." }
+```
+
+- **States** are numbers, as everywhere in this API: `1` Available, `2` Awaiting Xconnect, `3`
+  Connected, `4` Awaiting Cease, `5` Ceased, `6` Broken, `7` Reserved, `8` Prewired - cabled to
+  a switch port and allocated to nobody - and `999` Other. `available=1` is the web UI's
+  "available for use": available, prewired, awaiting cease and ceased; `available=0` the rest.
+  A port awaiting cease is available for use, since it will be free soon - but it usually still
+  names the member in `custid`, and then `GET /port/free` does not offer its switch port.
+- **Only master and simplex ports are listed**, as in the web UI's list. A duplex pair is
+  represented by its master: the web UI changes only the master's state, so the second port of a
+  pair in use usually still says "available". `duplex_slaves` names the others of the pair, and
+  `name` both fibres, as the LoA does.
+- **Only active panels by default**, for both lists: an ordering system would otherwise see the
+  ports of a panel taken out of service as available. `active=0` lists the others, `active=all`
+  both. A caller which reconciles by `member` or `switchport` asks with `active=all`: the web UI
+  lets a panel be deactivated while ports awaiting cease or prewired still name a member or a
+  switch port. `patch_panel` naming an inactive panel lists nothing without it.
+- The references the web UI's reset leaves empty are `null`.
+- **Never returned**: notes and private notes, the LoA code - what the public LoA verification
+  link checks - the port's files, and the panel's location notes. Not even whether they exist.
+
+Finding a cross-connect for an order in facility 2 - a prewired one, if there is any:
+
+```http
+GET /patch-panel-port?facility=2&connector_type=3&state=8
+GET /patch-panel-port?facility=2&connector_type=3&state=1
+```
+
+A prewired port's `switchport` is the port to order, on `switch` - when `GET /port/free` offers
+it, which it does unless the switch port is taken or out of service. For an available one the
+cross-connect to a switch port is still to be made: the switch ports to choose from are those
+`GET /port/free?switch=<id>` offers on the switches `GET /switch` places in facility 2.
 
 ## Onboarding
 
@@ -2588,12 +2664,16 @@ the same moment queues rather than deadlocks.
   after the users and contacts have been reviewed - a decision per member which no single call
   should take (see *A member who comes back*).
 - **Reference data is not changed here.** No endpoint changes a VLAN, a switch, a facility, a
-  rack, a vendor or a member tag, and an IRRDB source can be found or created but not changed or
-  deleted; those remain web UI operations. Tags are set on members, never created on the way. A
-  VLAN's address pool can be extended (`POST /vlan/{vlan}/address`); removing addresses from it
-  stays in the web UI.
+  rack, a vendor, a member tag or a patch panel, and an IRRDB source can be found or created but
+  not changed or deleted; those remain web UI operations. Tags are set on members, never created
+  on the way. A VLAN's address pool can be extended (`POST /vlan/{vlan}/address`); removing
+  addresses from it stays in the web UI.
 - **No tags in `POST /member` or `POST /onboarding`.** A new member's tags are set afterwards
   with `PATCH /member/{cust}/tag`, which can be repeated without harm.
+- **No cross-connect is allocated, changed or ceased, and no LoA is issued.** The patch panel
+  endpoints only read; allocating a port to a member, its state changes and the LoA stay in the
+  web UI, which also sends the emails that go with them. Which port suits an order is the
+  caller's choice: the API lists what is there and applies no rule of preference.
 
 ## Webhooks
 
@@ -2605,7 +2685,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 40 paths with 63 operations, 93 schemas, every field derived from the controllers,
+build step. 43 paths with 66 operations, 96 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
