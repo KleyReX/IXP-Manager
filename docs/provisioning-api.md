@@ -1057,6 +1057,9 @@ a second delete is `404`.
   as read for whoever saved it. The API does not: the owner of the key has not seen them.
 - **A deleted note is not gone.** The `log` table keeps the text of every version of a note —
   this API's changes and the web UI's alike — after the note itself has been deleted.
+- **Notes outlive an offboarding.** `POST /member/{cust}/offboard` leaves them, readable and
+  writable, with the member. Deleting the member in the web UI deletes its notes with it, and the
+  webhooks report each note they send as `note.deleted`.
 - **Webhooks** report every change as `note.created`, `note.updated` or `note.deleted`, private
   notes only when `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` is set — see
   [provisioning-webhooks.md](provisioning-webhooks.md). A change of `private` alone is reported
