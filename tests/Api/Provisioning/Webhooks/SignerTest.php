@@ -109,6 +109,39 @@ class SignerTest extends TestCase
         $this->assertTrue( Signer::verify( self::OTHER_SECRET, self::ID, (string)self::TIMESTAMP, $header, self::BODY, self::TIMESTAMP ) );
     }
 
+    /**
+     * The receiver's verification the documentation shows, run as written: the reference vector
+     * verifies, and an empty or malformed secret verifies nothing - with it, HMAC would use an
+     * empty key, which anyone can compute. Signer::verify() agrees.
+     */
+    public function testTheDocumentedReceiverExample(): void
+    {
+        $doc = (string)file_get_contents( dirname( __DIR__, 4 ) . '/docs/provisioning-webhooks.md' );
+
+        $this->assertSame( 1, preg_match( '/^```php\n(function verifyIxpManagerWebhook\(.*?^\})$/ms', $doc, $m ),
+            'the example is in the documentation' );
+
+        $verify = 'verifyIxpManagerWebhookAsDocumented';
+
+        if( !function_exists( $verify ) ) {
+            eval( str_replace( 'function verifyIxpManagerWebhook(', "function {$verify}(", $m[ 1 ] ) );
+        }
+
+        $ts = (string)self::TIMESTAMP;
+
+        $this->assertTrue( $verify( self::SECRET, self::ID, $ts, self::SIGNATURE, self::BODY, PHP_INT_MAX ) );
+        $this->assertTrue( $verify( self::SECRET, self::ID, $ts, 'v1,' . str_repeat( 'A', 44 ) . '  ' . self::SIGNATURE, self::BODY, PHP_INT_MAX ),
+            'any of several signatures' );
+        $this->assertFalse( $verify( self::SECRET, self::ID, $ts, self::SIGNATURE, self::BODY ), 'too old for the clock' );
+
+        $forged = 'v1,' . base64_encode( hash_hmac( 'sha256', self::ID . '.' . $ts . '.' . self::BODY, '', true ) );
+
+        foreach( [ '', 'whsec_', ' ', 'whsec_not base64!', 'whsec_dG9vLXNob3J0' ] as $secret ) {
+            $this->assertFalse( $verify( $secret, self::ID, $ts, $forged, self::BODY, PHP_INT_MAX ), "the example, secret '{$secret}'" );
+            $this->assertFalse( Signer::verify( $secret, self::ID, $ts, $forged, self::BODY, self::TIMESTAMP ), "Signer::verify(), secret '{$secret}'" );
+        }
+    }
+
     public function testSecretParsing(): void
     {
         $this->assertSame( base64_decode( 'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw' ), Signer::key( self::SECRET ) );

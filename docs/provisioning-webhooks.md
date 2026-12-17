@@ -104,14 +104,20 @@ base64-decoded part of the secret after `whsec_`. A receiver must:
 function verifyIxpManagerWebhook( string $secret, string $id, string $timestamp, string $signatures,
                                   string $body, int $tolerance = 300 ): bool
 {
+    // an empty or malformed secret must fail every request: HMAC with an empty key is no secret
+    $key = base64_decode( (string)preg_replace( '/^whsec_/', '', trim( $secret ) ), true );
+
+    if( $key === false || strlen( $key ) < 24 ) {
+        return false;
+    }
+
     if( !ctype_digit( $timestamp ) || abs( time() - (int)$timestamp ) > $tolerance ) {
         return false;
     }
 
-    $key      = base64_decode( preg_replace( '/^whsec_/', '', $secret ), true );
     $expected = 'v1,' . base64_encode( hash_hmac( 'sha256', "{$id}.{$timestamp}.{$body}", $key, true ) );
 
-    foreach( explode( ' ', $signatures ) as $candidate ) {
+    foreach( preg_split( '/\s+/', trim( $signatures ) ) as $candidate ) {
         if( hash_equals( $expected, $candidate ) ) {
             return true;
         }
@@ -120,11 +126,17 @@ function verifyIxpManagerWebhook( string $secret, string $id, string $timestamp,
     return false;
 }
 
-// Laravel:
-$ok = verifyIxpManagerWebhook( config( 'services.ixpm.webhook_secret' ),
-    $request->header( 'webhook-id' ), $request->header( 'webhook-timestamp' ),
-    $request->header( 'webhook-signature' ), $request->getContent() );
+// Laravel - a missing header or setting is an empty string, which fails:
+$ok = verifyIxpManagerWebhook( (string)config( 'services.ixpm.webhook_secret' ),
+    (string)$request->header( 'webhook-id' ), (string)$request->header( 'webhook-timestamp' ),
+    (string)$request->header( 'webhook-signature' ), $request->getContent() );
+
+abort_unless( $ok, 401 );
 ```
+
+The secret check is not optional: a receiver whose secret is empty or malformed - a placeholder
+left in its configuration, say - must reject every request rather than verify against an empty
+key, which anyone can compute.
 
 Any Standard Webhooks library does the same. To test an implementation, the specification's
 example must verify (with the clock at `1614265330`):
