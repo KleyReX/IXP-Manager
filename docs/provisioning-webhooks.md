@@ -40,7 +40,7 @@ All keys are read by `config/ixp_api.php` (`ixp_api.webhooks`).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `IXP_WEBHOOKS_ENABLED` | `false` | Master switch. While false no change is recorded and nothing is sent; changes made meanwhile are never sent later. Events still waiting when it is switched off are sent once it is switched on again - unless they are older than `IXP_WEBHOOKS_MAX_AGE_HOURS` by then: `webhooks:prune` gives those up. |
+| `IXP_WEBHOOKS_ENABLED` | `false` | Master switch. While false no change is recorded and nothing is sent; changes made meanwhile are never sent later. Events still waiting when it is switched off are sent once it is switched on again - unless the daily `webhooks:prune` has given them up, which it does once they are older than `IXP_WEBHOOKS_MAX_AGE_HOURS`. Run `php artisan webhooks:prune` before switching webhooks on again, so that nothing older is sent. |
 | `IXP_WEBHOOKS_URL` | *(empty)* | Where events are `POST`ed. Empty means there is no endpoint. Must be `https://` unless `IXP_WEBHOOKS_ALLOW_HTTP` is true. |
 | `IXP_WEBHOOKS_SECRET` | *(empty)* | Signing secret, `whsec_` followed by the base64 of at least 24 random bytes (32 recommended). Without a usable secret nothing is sent - events queue up until it is fixed. |
 | `IXP_WEBHOOKS_SECRET_PREVIOUS` | *(empty)* | The secret being rotated out. While set, every request carries two signatures, one per secret. |
@@ -54,7 +54,7 @@ All keys are read by `config/ixp_api.php` (`ixp_api.webhooks`).
 | `IXP_WEBHOOKS_RETENTION_DAYS` | `30` | Days an event is kept once all its deliveries are finished. |
 | `IXP_WEBHOOKS_DELIVER_AFTER_RESPONSE` | `auto` | Whether the request or command that made a change also makes the first delivery attempt, after its response has been sent. `auto`: for commands, and for requests under PHP-FPM or LiteSpeed, which release the client before. Not under Apache's mod_php - the setup of IXP Manager's installer - where the browser would wait for the attempt; the scheduler delivers there, within a minute. `true` / `false` force either way. |
 | `IXP_WEBHOOKS_INCLUDE_CONSOLE` | `true` | Also record changes made by artisan commands, the scheduler and queue workers (ports discovered by `switch:snmp-poll`, `user:create`, ...). |
-| `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` | `false` | Also send notes marked private, which IXP Manager shows to superusers only. While false a private note does not exist for the receiver: one made private is reported as `note.deleted`, one made public as `note.created`. |
+| `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` | `false` | Also send notes marked private, which IXP Manager shows to superusers only. While false a private note does not exist for the receiver: one made private is reported as `note.deleted`, one made public as `note.created`. Changing the setting sends nothing for the notes there are: switched off, the private notes already sent stay with the receiver and their later changes, deletion included, are not reported; switched on, an existing private note is first reported with its next change, as `note.updated` or `note.deleted`. |
 | `IXP_WEBHOOKS_INCLUDE_LOGIN_IP` | `false` | Also send the address of a user's last login (`last_login_from` of each member link in `user.*` events). |
 | `IXP_WEBHOOKS_ALLOW_HTTP` | `false` | Allow a plain `http://` URL. For a development receiver only: payloads carry personal data. |
 
@@ -446,8 +446,9 @@ Exclude it with `IXP_WEBHOOKS_EXCLUDE_EVENTS=switch_port.created` if that is noi
 Staff notes on a member (`admin/api/v4/customer-note`, used by the member overview page).
 `private` notes are shown to superusers only, and are not sent unless
 `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES=true`: until then a note made private is reported as
-`note.deleted` and one made public as `note.created`. If no notes at all are to leave IXP
-Manager: `IXP_WEBHOOKS_EXCLUDE_EVENTS=note.*`.
+`note.deleted` and one made public as `note.created`. Switching the setting reports nothing by
+itself: a receiver which needs a clean state compares its private notes when it is switched. If
+no notes at all are to leave IXP Manager: `IXP_WEBHOOKS_EXCLUDE_EVENTS=note.*`.
 
 ```json
 {
