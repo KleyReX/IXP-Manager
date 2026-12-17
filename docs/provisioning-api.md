@@ -1420,7 +1420,8 @@ connection at all. A member whose joining date lies ahead is not refused.
 
 The switch port is checked before anything is written: it must exist, belong to `switch` and be
 one `GET /port/free` offers - no physical interface, the port and its switch active, an orderable
-type - and its switch must belong to the VLAN's infrastructure, otherwise `422`. An
+type, no cross-connect in the way - or one cabled to a patch panel port allocated to this member,
+and its switch must belong to the VLAN's infrastructure, otherwise `422`. An
 infrastructure is one switching fabric with its own VLANs, and the peering LANs of two of them
 often share a tag: ids mixed up by a caller would give a connection which the switch puts into
 its own VLAN of that tag, with an address and route server sessions of the other fabric. The web
@@ -1913,8 +1914,9 @@ columns.
 known to PeeringDB and the IX-F database. The nested VLANs carry the full VLAN representation.
 
 `GET /port/free` walks every active switch and returns the ports which can be ordered: no
-physical interface attached, the port itself active, and of an orderable type. Every write which
-takes a switch port applies the same rule, so a port offered here is accepted there.
+physical interface attached, the port itself active, of an orderable type, and no cross-connect
+in the way. Every write which takes a switch port applies the same rule, so a port offered here
+is accepted there.
 
 - Only ports of type *unset* or *peering* are ever returned: core, management, monitor, fanout
   and reseller ports are infrastructure, and offering them would let a caller reassign the
@@ -1928,6 +1930,13 @@ takes a switch port applies the same rule, so a port offered here is accepted th
   `peering`, say - is read as `1`, so that a typo restricts ordering rather than widening it.
 - An inactive port - taken out of service in the web UI, typically because it no longer exists
   on the switch: the poll leaves such a port in the database - is never offered nor accepted.
+- A port cabled to a patch panel port - the switch port the web UI's patch panel port form
+  names - is offered only while that patch panel port is allocated to no member and available
+  for use: *available*, *prewired*, *awaiting cease* or *ceased*, the web UI's "available for
+  use". A port whose cross-connect is allocated to a member - typically a former member's after
+  an offboarding, until somebody ceases it - is not offered, and an order for any other member is
+  refused with `422`; an order for the member it is allocated to is accepted, whatever its state.
+  A port without a patch panel port is not affected.
 - The port's operational and administrative state as the poll last saw it is not considered: a
   free port is commonly shut down until it is handed out.
 

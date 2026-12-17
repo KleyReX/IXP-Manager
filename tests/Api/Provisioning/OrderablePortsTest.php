@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 
 use IXP\Models\{
+    PatchPanel,
+    PatchPanelPort,
     PhysicalInterface,
     SwitchPort
 };
@@ -42,7 +44,8 @@ use Tests\TestCase;
  *
  * An inactive port - taken out of service, or gone from the switch while the SNMP poll left
  * it in the database - was offered and accepted; and an installation which classifies its
- * member ports as peering had no way to keep the unset ports the poll adds from being sold.
+ * member ports as peering had no way to keep the unset ports the poll adds from being sold. A
+ * port cabled to another member's cross-connect was offered and accepted as well.
  *
  * @author     KleyReX
  * @category   IXP
@@ -59,6 +62,12 @@ class OrderablePortsTest extends TestCase
      */
     private const int PLAIN    = 3;
     private const int PLAIN_PI = 4;
+
+    /**
+     * CI data: the member order() orders for, and another one.
+     */
+    private const int ORDERING = 5;
+    private const int OTHER    = 2;
 
     /**
      * The switch port ids GET port/free offers.
@@ -87,6 +96,63 @@ class OrderablePortsTest extends TestCase
             'ipv4enabled'   => true,
             'ipv4address'   => 'auto',
             'ipv4hostname'  => 'orderable-test.example.com',
+        ] );
+    }
+
+    /**
+     * POST onboarding with a connection on a port, the response.
+     *
+     * @param  SwitchPort  $sp
+     *
+     * @return TestResponse
+     */
+    private function onboard( SwitchPort $sp ): TestResponse
+    {
+        return $this->provisioning( 'POST', 'onboarding', [
+            'member'     => [
+                'name'              => 'Orderable Test',
+                'shortname'         => 'orderabletest',
+                'abbreviatedName'   => 'orderabletest',
+                'type'              => 1,
+                'status'            => 1,
+                'datejoin'          => '2026-01-01',
+                'autsys'            => 65555,
+            ],
+            'connection' => [
+                'vlanid'        => 1,
+                'switch'        => $sp->switchid,
+                'switchportid'  => $sp->id,
+                'speed'         => 10000,
+                'ipv4enabled'   => true,
+                'ipv4address'   => 'auto',
+                'ipv4hostname'  => 'orderable-test.example.com',
+            ],
+        ] );
+    }
+
+    /**
+     * Cable a switch port to a patch panel port of a new patch panel, as the web UI's patch
+     * panel port form does.
+     *
+     * @param  SwitchPort  $sp
+     * @param  int         $state
+     * @param  int|null    $custId  the member the patch panel port is allocated to
+     *
+     * @return int  the patch panel port's id
+     */
+    private function cable( SwitchPort $sp, int $state, ?int $custId ): int
+    {
+        $panel = DB::table( 'patch_panel' )->insertGetId( [
+            'name' => "PP-ORDERABLE-{$sp->id}", 'colo_reference' => "COLO-{$sp->id}",
+            'cable_type' => PatchPanel::CABLE_TYPE_SMF, 'connector_type' => PatchPanel::CONNECTOR_TYPE_LC,
+            'port_prefix' => 'F', 'active' => 1, 'colo_pp_type' => 1, 'chargeable' => 0, 'location_notes' => '',
+            'created_at' => now(), 'updated_at' => now(),
+        ] );
+
+        return DB::table( 'patch_panel_port' )->insertGetId( [
+            'patch_panel_id' => $panel, 'number' => 1, 'state' => $state, 'customer_id' => $custId,
+            'switch_port_id' => $sp->id, 'chargeable' => 2, 'internal_use' => 0, 'owned_by' => 0,
+            'created_at' => now(), 'updated_at' => now(),
         ] );
     }
 
@@ -276,6 +342,113 @@ class OrderablePortsTest extends TestCase
         $this->order( $unset )
             ->assertStatus( 422 )
             ->assertJsonPath( 'message', "Switch port {$unset->name} has type 0, which this installation does not offer for ordering (orderable types: 1)." );
+    }
+
+    // ---- patch panel ports -------------------------------------------------------------------
+
+    /**
+     * Regression test. An offboarding releases a member's ports and leaves its cross-connects
+     * allocated until somebody ceases them. The port was offered at once and accepted for the
+     * next member, whose connection would have been configured on a port whose cable still
+     * leads to the old member's router.
+     */
+    public function testAPortCabledToAnotherMembersCrossConnectIsNeitherOfferedNorAccepted(): void
+    {
+        $sp  = $this->freePort( 1 );
+        $ppp = $this->cable( $sp, PatchPanelPort::STATE_CONNECTED, self::OTHER );
+
+        $this->assertNotContains( $sp->id, $this->offered() );
+
+        $this->order( $sp )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', sprintf( 'Switch port %s is cabled to patch panel port PPP-%05d, which is '
+                . 'allocated to another member (state Connected).', $sp->name, $ppp ) );
+
+        $this->onboard( $sp )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'which is allocated to another member' ) );
+
+        $this->assertNull( PhysicalInterface::where( 'switchportid', $sp->id )->first() );
+        $this->assertDatabaseMissing( 'cust', [ 'shortname' => 'orderabletest' ] );
+    }
+
+    /**
+     * The member a cross-connect is allocated to can order the port it is cabled to - in
+     * whatever state the cross-connect is: an operator who prepared it in the web UI before the
+     * order arrives has usually left it awaiting the cross-connect.
+     */
+    public function testAPortCabledToTheOrderingMembersCrossConnectIsAccepted(): void
+    {
+        $sp = $this->freePort( 1 );
+        $this->cable( $sp, PatchPanelPort::STATE_AWAITING_XCONNECT, self::ORDERING );
+
+        // GET port/free knows no member, so it offers the port to nobody:
+        $this->assertNotContains( $sp->id, $this->offered() );
+
+        $this->order( $sp )->assertStatus( 201 );
+    }
+
+    /**
+     * A prewired port - cabled to a patch panel port allocated to nobody - is what prewiring is
+     * for: it is offered and accepted. One which is out of use is neither.
+     */
+    public function testAPrewiredPortIsOrderableAndABrokenOneIsNot(): void
+    {
+        $prewired = $this->freePort( 1 );
+        $broken   = $this->freePort( 1, 1 );
+
+        $this->cable( $prewired, PatchPanelPort::STATE_PREWIRED, null );
+        $ppp = $this->cable( $broken, PatchPanelPort::STATE_BROKEN, null );
+
+        $offered = $this->offered();
+
+        $this->assertContains( $prewired->id, $offered );
+        $this->assertNotContains( $broken->id, $offered );
+
+        $this->order( $broken )
+            ->assertStatus( 422 )
+            ->assertJsonPath( 'message', sprintf( 'Switch port %s is cabled to patch panel port PPP-%05d, which is '
+                . 'not available for use (state Broken).', $broken->name, $ppp ) );
+
+        $this->order( $prewired )->assertStatus( 201 );
+    }
+
+    /**
+     * A port without a patch panel port is not affected - whatever its type, peering included.
+     */
+    public function testAPortWithoutPatchPanelPortIsUnaffected(): void
+    {
+        $peering = $this->freePortOfType( SwitchPort::TYPE_PEERING );
+
+        $this->assertNull( $peering->patchPanelPort );
+        $this->assertContains( $peering->id, $this->offered() );
+
+        $this->order( $peering )->assertStatus( 201 );
+    }
+
+    /**
+     * Every state, for a patch panel port allocated to another member, to the member ordering
+     * and to nobody: GET port/free and the gate of an order agree, but for the ordering
+     * member's own cross-connect, which only the gate knows about.
+     */
+    public function testWhichPatchPanelPortsStandInTheWay(): void
+    {
+        $sp  = $this->freePort( 1 );
+        $ppp = $this->cable( $sp, PatchPanelPort::STATE_AVAILABLE, null );
+
+        foreach( array_keys( PatchPanelPort::$STATES ) as $state ) {
+            foreach( [ null, self::OTHER, self::ORDERING ] as $custId ) {
+                DB::table( 'patch_panel_port' )->where( 'id', $ppp )->update( [ 'state' => $state, 'customer_id' => $custId ] );
+
+                $case      = "state {$state}, allocated to " . ( $custId ?? 'nobody' );
+                $available = in_array( $state, PatchPanelPort::$AVAILABLE_STATES, true );
+                $offered   = in_array( $sp->id, $this->offered(), true );
+                $accepted  = OrderablePorts::rejection( $sp->fresh(), self::ORDERING ) === null;
+
+                $this->assertSame( $custId === null && $available, $offered, "offered: {$case}" );
+                $this->assertSame( $custId === self::ORDERING || ( $custId === null && $available ), $accepted, "accepted: {$case}" );
+            }
+        }
     }
 
     // ---- one predicate -----------------------------------------------------------------------------

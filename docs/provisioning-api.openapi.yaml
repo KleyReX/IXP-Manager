@@ -3179,10 +3179,13 @@ paths:
         The switch port is checked **before anything is written**. It is rejected with `422`
         when it does not exist, belongs to a different switch than `switch` names, or is not one
         `GET /port/free` offers: it already has a physical interface, it or its switch is
-        inactive, or its type is not orderable (*unset* or *peering*, see
-        `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`). Its switch must belong to the infrastructure
-        of `vlanid`: the peering LANs of two infrastructures often share a tag, and mixed up ids
-        would put the member into one fabric's VLAN with an address of the other's.
+        inactive, its type is not orderable (*unset* or *peering*, see
+        `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`), or it is cabled to a patch panel port
+        which is allocated to a member or not available for use. A port cabled to a patch panel
+        port allocated to this member is accepted, whatever that port's state. Its switch must
+        belong to the infrastructure of `vlanid`: the peering LANs of two infrastructures often
+        share a tag, and mixed up ids would put the member into one fabric's VLAN with an
+        address of the other's.
       requestBody:
         required: true
         content:
@@ -3389,6 +3392,12 @@ paths:
                   summary: switch taken out of service between listing and ordering
                   value:
                     message: Switch port xe-0/0/9 is on a switch which is not active.
+                crossConnectInTheWay:
+                  summary: switch port cabled to another member's cross-connect
+                  value:
+                    message: >-
+                      Switch port xe-0/0/9 is cabled to patch panel port PPP-00012, which is
+                      allocated to another member (state Connected).
                 otherInfrastructure:
                   summary: the VLAN and the switch port belong to different infrastructures
                   value:
@@ -5266,10 +5275,16 @@ paths:
       summary: List switch ports which can be given to a member
       description: |
         Walks every **active** switch and returns the ports which can be ordered: no
-        `PhysicalInterface` attached, the port itself **active**, and of an orderable type -
+        `PhysicalInterface` attached, the port itself **active**, of an orderable type -
         *unset* (`0`) or *peering* (`1`), or only *peering* where
-        `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES=1`. Every write which takes a switch port
-        applies the same rule.
+        `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES=1` - and no cross-connect in the way. Every
+        write which takes a switch port applies the same rule.
+
+        A port cabled to a patch panel port is offered only while that patch panel port is
+        allocated to no member and available for use (*available*, *prewired*, *awaiting
+        cease* or *ceased*). A port whose cross-connect is allocated to a member - a former
+        member's, typically, until somebody ceases it - is not offered; an order accepts it
+        for that member only. Ports without a patch panel port are not affected.
 
         Core, management, monitor, other, fanout and reseller ports are deliberately excluded:
         handing one of those to an ordering system would let it reassign the fabric. So are
@@ -8983,7 +8998,9 @@ components:
           description: |
             `switchport.id`. Must exist and be one `GET /port/free` offers: no physical
             interface attached, the port and its switch active, of an orderable type (*unset*
-            or *peering*). Set to *peering* once the connection is created.
+            or *peering*), not cabled to a patch panel port allocated to a member or not
+            available for use - or one cabled to a patch panel port allocated to this member.
+            Set to *peering* once the connection is created.
         speed:
           type: integer
           enum: [ 10, 100, 1000, 10000, 25000, 40000, 100000, 400000 ]
@@ -9814,7 +9831,8 @@ components:
       title: Port
       description: |
         A switch port which is free to be assigned to a member: no physical interface attached,
-        the port and its switch active, of an orderable type (*unset* or *peering*).
+        the port and its switch active, of an orderable type (*unset* or *peering*), and not
+        cabled to a patch panel port allocated to a member or not available for use.
       required: [ switchport, name, type, switch, switch_name, infrastructure ]
       properties:
         switchport:

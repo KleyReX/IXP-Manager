@@ -105,8 +105,9 @@ class ConnectionController extends Common
      *   - `ipv4address`/`ipv6address` may be "auto".
      *   - A member which is an associate, has left or is suspended gets no connection unless
      *     `ignore_member_state` is sent - 409 (memberStateRejection()).
-     *   - The switch port must be one GET port/free offers (switchPortRejection()), on the
-     *     infrastructure of the VLAN (infrastructureRejection()) - 422 otherwise.
+     *   - The switch port must be one GET port/free offers, or one cabled to a patch panel port
+     *     allocated to this member (switchPortRejection()), on the infrastructure of the VLAN
+     *     (infrastructureRejection()) - 422 otherwise.
      *   - What the web would show the operator without refusing - IRRDB filtering on a route
      *     server client whose member has no IRRDB source, the channel group and bundle name the
      *     LAG bookkeeping set or could not set - is returned as `warnings` (CollectsAlerts).
@@ -136,7 +137,7 @@ class ConnectionController extends Common
 
         // Reject a switch port which is taken, is not a member port, or sits on another
         // switch, or another infrastructure than the VLAN, before anything is written:
-        if( ( $error = self::switchPortRejection( $r->input( 'switch' ), $r->input( 'switchportid' ) ) )
+        if( ( $error = self::switchPortRejection( $r->input( 'switch' ), $r->input( 'switchportid' ), $cust->id ) )
                 || ( $error = self::infrastructureRejection( $vlan, SwitchPort::findOrFail( $r->input( 'switchportid' ) ) ) ) ) {
             return response()->json( [ 'message' => $error ], 422 );
         }
@@ -487,14 +488,17 @@ class ConnectionController extends Common
      *
      * Static and parameter-driven so the onboarding endpoint applies the identical gate. When
      * the two drifted apart, onboarding accepted a port belonging to a different switch. What
-     * makes a port orderable is OrderablePorts, which GET port/free offers by.
+     * makes a port orderable is OrderablePorts, which GET port/free offers by. Given the member
+     * the port is for, a port cabled to a patch panel port allocated to that member is accepted
+     * as well.
      *
-     * @param  mixed  $switchId
-     * @param  mixed  $switchPortId
+     * @param  mixed     $switchId
+     * @param  mixed     $switchPortId
+     * @param  int|null  $custId  the member the port is for
      *
      * @return string|null  an error message, or null when the port is usable
      */
-    public static function switchPortRejection( mixed $switchId, mixed $switchPortId ): ?string
+    public static function switchPortRejection( mixed $switchId, mixed $switchPortId, ?int $custId = null ): ?string
     {
         $sp = SwitchPort::find( $switchPortId );
 
@@ -506,7 +510,7 @@ class ConnectionController extends Common
             return "Switch port {$sp->name} does not belong to the switch given.";
         }
 
-        return OrderablePorts::rejection( $sp );
+        return OrderablePorts::rejection( $sp, $custId );
     }
 
     /**

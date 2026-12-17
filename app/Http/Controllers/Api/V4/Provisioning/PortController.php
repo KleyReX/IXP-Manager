@@ -65,9 +65,11 @@ class PortController extends Controller
      * List the switch ports which can be ordered.
      *
      * A port counts as free when OrderablePorts says so: no PhysicalInterface, the port and its
-     * switch active, and its type unset or peering - or only peering, where the installation
-     * says so. Deliberately excluded are core, management, monitor, fanout and reseller ports:
-     * handing one of those to an ordering system would let it reassign infrastructure.
+     * switch active, its type unset or peering - or only peering, where the installation says
+     * so - and, where it is cabled to a patch panel port, that patch panel port allocated to no
+     * member and available for use. Deliberately excluded are core, management, monitor, fanout
+     * and reseller ports: handing one of those to an ordering system would let it reassign
+     * infrastructure.
      *
      * Optional query parameters:
      *   infrastructure  restrict to one infrastructure id

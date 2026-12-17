@@ -461,7 +461,7 @@ class OnboardingController extends Common
 
         // Same gate as ConnectionController, so both entry points accept exactly the same
         // ports - including the check that the port belongs to the switch named:
-        if( $error = ConnectionController::switchPortRejection( $input[ 'switch' ] ?? null, $input[ 'switchportid' ] ?? null ) ) {
+        if( $error = ConnectionController::switchPortRejection( $input[ 'switch' ] ?? null, $input[ 'switchportid' ] ?? null, $cust->id ) ) {
             throw new IpAllocationException( $error );
         }
 

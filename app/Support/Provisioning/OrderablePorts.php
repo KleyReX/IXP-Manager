@@ -24,6 +24,7 @@ namespace IXP\Support\Provisioning;
 
 use Illuminate\Database\Eloquent\Builder;
 
+use IXP\Models\PatchPanelPort;
 use IXP\Models\SwitchPort;
 
 /**
@@ -31,7 +32,9 @@ use IXP\Models\SwitchPort;
  *
  * One predicate for GET port/free, the switch port gate of every write which takes a port
  * (ConnectionController::switchPortRejection()) and the `free` of a switch port's
- * representation, so that a port which is offered can be ordered and the other way round:
+ * representation, so that a port which is offered can be ordered and the other way round. The
+ * gate knows the member the port is for, and accepts a port whose patch panel port is allocated
+ * to that member as well; GET port/free and `free` know no member, and do not count it free:
  *
  *   - no physical interface;
  *   - on an active switch;
@@ -40,7 +43,15 @@ use IXP\Models\SwitchPort;
  *     upstream's own diagnostics call a physical interface on an inactive port an error;
  *   - of an orderable type: unset or peering, or only peering where the installation says so
  *     (ixp_api.provisioning.orderable_port_types). Core, monitor, management, fanout and
- *     reseller ports are never orderable.
+ *     reseller ports are never orderable;
+ *   - not cabled to somebody else's cross-connect. A port with a patch panel port
+ *     (patch_panel_port.switch_port_id) is orderable only while that patch panel port is
+ *     allocated to no member and available for use in the web UI's sense
+ *     (PatchPanelPort::$AVAILABLE_STATES: available, prewired, awaiting cease, ceased) - or by
+ *     the member it is allocated to, whatever its state. An offboarding releases a member's
+ *     ports and leaves its cross-connects allocated until somebody ceases them; without this,
+ *     the next order would get a port whose cable still leads to the old member's router. A
+ *     port without a patch panel port is not affected.
  *
  * The SNMP poll creates every new interface it finds as an active port of type unset - VLAN
  * interfaces and the switch's own uplinks and management ports included, depending on
@@ -113,7 +124,11 @@ final class OrderablePorts
         return $q->whereIn( 'switchport.type', self::types() )
             ->where( 'switchport.active', true )
             ->whereDoesntHave( 'physicalInterface' )
-            ->whereHas( 'switcher', fn( Builder $s ) => $s->where( 'active', true ) );
+            ->whereHas( 'switcher', fn( Builder $s ) => $s->where( 'active', true ) )
+            ->whereDoesntHave( 'patchPanelPort', fn( Builder $p ) => $p->where( fn( Builder $p ) => $p
+                ->whereNotNull( 'customer_id' )
+                ->orWhereNotIn( 'state', PatchPanelPort::$AVAILABLE_STATES )
+            ) );
     }
 
     /**
@@ -122,10 +137,13 @@ final class OrderablePorts
      * A NULL type is not orderable, nor is a NULL `active` - as for the query.
      *
      * @param  SwitchPort  $sp
+     * @param  int|null    $custId  the member the port is for, whose own patch panel port does not
+     *                              stand in the way; null for no member in particular, as for
+     *                              the query
      *
      * @return string|null
      */
-    public static function rejection( SwitchPort $sp ): ?string
+    public static function rejection( SwitchPort $sp, ?int $custId = null ): ?string
     {
         if( $sp->physicalInterface ) {
             return "Switch port {$sp->name} is already assigned to another connection.";
@@ -152,6 +170,33 @@ final class OrderablePorts
                 . '(orderable types: ' . implode( ', ', $types ) . ').';
         }
 
-        return null;
+        return self::patchPanelPortRejection( $sp, $custId );
+    }
+
+    /**
+     * Why the patch panel port a switch port is cabled to stands in the way, or null when it
+     * does not - see the class comment.
+     *
+     * @param  SwitchPort  $sp
+     * @param  int|null    $custId
+     *
+     * @return string|null
+     */
+    private static function patchPanelPortRejection( SwitchPort $sp, ?int $custId ): ?string
+    {
+        if( !( $ppp = $sp->patchPanelPort ) ) {
+            return null;
+        }
+
+        $cabled = "Switch port {$sp->name} is cabled to patch panel port {$ppp->circuitReference()}";
+
+        if( $ppp->customer_id !== null ) {
+            return (int)$ppp->customer_id === $custId ? null
+                : "{$cabled}, which is allocated to " . ( $custId === null ? 'a member' : 'another member' )
+                    . " (state {$ppp->states()}).";
+        }
+
+        return $ppp->availableForUse() ? null
+            : "{$cabled}, which is not available for use (state {$ppp->states()}).";
     }
 }
