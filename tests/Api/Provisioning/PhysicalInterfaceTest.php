@@ -22,6 +22,7 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 
 use IXP\Models\{
@@ -708,6 +709,84 @@ class PhysicalInterfaceTest extends TestCase
         $this->assertNull( PhysicalInterface::find( 1 ) );
         $this->assertNotNull( $fanout->fresh(), 'the fanout interface was deleted' );
         $this->assertSame( SwitchPort::TYPE_PEERING, (int)$fanout->fresh()->switchPort->type );
+    }
+
+    /**
+     * The other end of the fanout link is another member's row, which deletePi() writes. It is
+     * locked and read under the lock first, in the order the teardown of a connection takes
+     * it - the interface removed, then the reseller's fanout interface, then its port - and not
+     * read again without the lock before it is written.
+     */
+    public function testRemovingAPortLocksTheOtherEndOfItsFanoutLinkBeforeWritingIt(): void
+    {
+        $fanout = $this->linkFanout( PhysicalInterface::findOrFail( 1 ) );
+        $port   = (int)$fanout->switchportid;
+
+        $queries = [];
+
+        DB::listen( function( QueryExecuted $q ) use ( &$queries ) {
+            $queries[] = [ strtolower( $q->sql ), $q->bindings ];
+        } );
+
+        $this->provisioning( 'DELETE', 'physical-interface/1' )->assertOk();
+
+        $at = function( string $pattern, int $id ) use ( $queries ): ?int {
+            foreach( $queries as $i => [ $sql, $bindings ] ) {
+                if( preg_match( $pattern, $sql ) && (int)end( $bindings ) === $id ) {
+                    return $i;
+                }
+            }
+
+            return null;
+        };
+
+        $lockOwn    = $at( '/^select .* from `physicalinterface` where `physicalinterface`.`id` = \? limit 1 for update$/', 1 );
+        $lockFanout = $at( '/^select .* from `physicalinterface` where `physicalinterface`.`id` = \? limit 1 for update$/', $fanout->id );
+        $lockPort   = $at( '/^select .* from `switchport` where `switchport`.`id` = \? limit 1 for update$/', $port );
+        $writePort  = $at( '/^update `switchport` set .* where `id` = \?$/', $port );
+
+        $this->assertNotNull( $lockOwn, 'the interface removed was not locked' );
+        $this->assertNotNull( $lockFanout, 'the fanout interface was not locked' );
+        $this->assertNotNull( $lockPort, 'the fanout port was not locked' );
+        $this->assertNotNull( $writePort, 'the fanout port was not written' );
+        $this->assertTrue( $lockOwn < $lockFanout && $lockFanout < $lockPort && $lockPort < $writePort,
+            'the locks were not taken in the order of the teardown, before the write' );
+
+        for( $i = $lockPort + 1; $i < $writePort; $i++ ) {
+            $this->assertFalse( str_contains( $queries[ $i ][ 0 ], ' from `switchport` ' ) && in_array( $port, $queries[ $i ][ 1 ] ),
+                "the fanout port was read again without the lock before it was written: {$queries[ $i ][ 0 ]}" );
+        }
+
+        $this->assertSame( SwitchPort::TYPE_PEERING, (int)SwitchPort::findOrFail( $port )->type );
+    }
+
+    /**
+     * An interface removed by another request while this one waited for the connection's lock -
+     * in the web UI, which takes no lock - is a 404, as a second DELETE is, and the other end of
+     * its fanout link is left as it is: not made a peering port on the strength of a link which
+     * no longer exists.
+     */
+    public function testRemovingAPortRemovedMeanwhileIs404AndLeavesTheFanoutAlone(): void
+    {
+        $fanout = $this->linkFanout( PhysicalInterface::findOrFail( 1 ) );
+        $port   = $this->row( 'switchport', (int)$fanout->switchportid );
+        $base   = DB::transactionLevel();
+        $ran    = false;
+
+        // once the request has read the interface inside its transaction:
+        DB::listen( function( QueryExecuted $q ) use ( $base, &$ran ) {
+            if( !$ran && $q->connection->transactionLevel() > $base
+                    && preg_match( '/^select \* from `physicalinterface` where `physicalinterface`.`id` = \? limit 1$/', $q->sql ) ) {
+                $ran = true;
+                DB::table( 'physicalinterface' )->where( 'id', 1 )->delete();
+            }
+        } );
+
+        $this->provisioning( 'DELETE', 'physical-interface/1' )->assertNotFound();
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertEquals( $port, $this->row( 'switchport', (int)$fanout->switchportid ), 'the fanout port was written' );
+        $this->assertNotNull( PhysicalInterface::find( $fanout->id ) );
     }
 
     public function testANonSuperuserKeyCannotRemoveAnInterface(): void

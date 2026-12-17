@@ -1727,12 +1727,13 @@ interface keeps its addresses but appears in no switch configuration. The web al
 leaves exactly that behind; here it is a `409`, and `DELETE /connection/{vi}` removes the whole
 connection.
 
-The removal is the inherited `deletePi()`, fanout-aware and without the web's `related` option,
-as for `DELETE /connection/{vi}`: a reseller's fanout interface is unlinked and its port returned
-to peering, not deleted - and `warnings` says so. `deletePi()` works out the LAG settings but
-never saves them; this API saves them. A single remaining port stays a single-member LAG. An
-interface in a core link is refused with `409`, as on the web. Removing the same interface twice
-gives `200`, then `404`.
+The removal is the inherited `deletePi()`, fanout-aware and without the web's `related` option, as
+for `DELETE /connection/{vi}`: a reseller's fanout interface is unlinked and its port returned to
+peering, not deleted - and `warnings` says so. Those rows of the reseller are locked and read
+under the lock before they are written, as `DELETE /connection/{vi}` takes them (see
+*Concurrency*). `deletePi()` works out the LAG settings but never saves them; this API saves them.
+A single remaining port stays a single-member LAG. An interface in a core link is refused with
+`409`, as on the web. Removing the same interface twice gives `200`, then `404`.
 
 ### Removing a connection
 
@@ -3213,15 +3214,17 @@ the member at the same moment waits for the offboarding as well - its insert tak
 on the member's row for the foreign key - and is created after it: it is not torn down, and the
 member then has a connection again. A deadlock is retried, from a fresh read of everything.
 
-The teardown - the offboarding's and `DELETE /connection/{vi}`'s - also writes rows of another
-member when a reseller fanout link is involved: it clears the link on the resold member's
-interface, or makes the reseller's fanout port a peering port. Those rows are locked and read
-under the lock before they are written, so that a change another request made to them in the
-meantime - the interface linked to another fanout port, the fanout interface moved to another
-port - is seen rather than overwritten. The interface being removed is read under a lock too: one
-the web UI removed in the meantime is skipped, and the other end of its link left as it is. Both
-ends of a link take these locks in the same order, the resold member's interface first, so that
-taking down a reseller and a member it resells at the same moment queues rather than deadlocks.
+The teardown - the offboarding's and `DELETE /connection/{vi}`'s, and the removal of a single port
+with `DELETE /physical-interface/{pi}` - also writes rows of another member when a reseller fanout
+link is involved: it clears the link on the resold member's interface, or makes the reseller's
+fanout port a peering port. Those rows are locked and read under the lock before they are written,
+so that a change another request made to them in the meantime - the interface linked to another
+fanout port, the fanout interface moved to another port - is seen rather than overwritten. The
+interface being removed is read under a lock too: one the web UI removed in the meantime is
+skipped - `DELETE /physical-interface/{pi}` answers `404` -, and the other end of its link left as
+it is. Both ends of a link take these locks in the same order, the resold member's interface
+first, so that taking down a reseller and a member it resells at the same moment queues rather
+than deadlocks.
 
 ## What is deliberately absent
 

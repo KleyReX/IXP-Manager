@@ -52,7 +52,8 @@ use IXP\Models\{
  *
  * Those relations are the other end of a reseller fanout link - rows of another member, which
  * deletePi() writes. They are locked and read under the lock before it runs (lockFanoutLink()),
- * so that it does not overwrite a change another request made to them in the meantime.
+ * so that it does not overwrite a change another request made to them in the meantime - here,
+ * and in DELETE physical-interface/{pi}, which removes one interface with deletePi().
  *
  * @author     KleyReX
  * @category   APIv4
@@ -190,7 +191,8 @@ trait TearsDownConnections
      * The interface's own switch port is kept as loaded: it decides which of deletePi()'s
      * branches runs, and the locks taken here are those of that branch.
      *
-     * @param  PhysicalInterface  $pi  an interface of a connection being torn down or changed, on a switch port
+     * @param  PhysicalInterface  $pi  an interface on a switch port, of a connection being torn down - or removed
+     *                               on its own by DELETE physical-interface/{pi}
      *
      * @return PhysicalInterface|null  a fresh instance, or null if the interface is gone
      */

@@ -28,6 +28,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 
 use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\{
@@ -380,9 +381,11 @@ class PhysicalInterfaceController extends Common
      * The removal itself is the inherited deletePi(), fanout-aware, with no `related` flag
      * (as DELETE connection/{vi}): a reseller's fanout interface is unlinked, not removed - which
      * concerns another member's port, and is said in `warnings`, as DELETE connection/{vi} says it.
-     * deletePi() calls setBundleDetails() but never saves the result, so the connection is
-     * settled and saved here afterwards. Refused with 409 for an interface in a core link, as
-     * on the web.
+     * That other end is locked and read under the lock before deletePi() writes it, in the order
+     * the teardown of a connection takes it (TearsDownConnections::lockFanoutLink()), after the
+     * connection's lock. deletePi() calls setBundleDetails() but never saves the result, so the
+     * connection is settled and saved here afterwards. Refused with 409 for an interface in a
+     * core link, as on the web.
      *
      * @param  PhysicalInterface  $pi
      *
@@ -423,6 +426,11 @@ class PhysicalInterfaceController extends Common
                     // already detached: deletePi() would fail on the null switch port
                     $current->delete();
                 } else {
+                    // the other end of a fanout link locked and read under the lock, as the
+                    // teardown of a connection takes it; an interface gone by then is a 404
+                    $current = self::lockFanoutLink( $current )
+                        ?? throw ( new ModelNotFoundException )->setModel( PhysicalInterface::class, [ $pi->id ] );
+
                     if( $vi && ( $warning = self::fanoutConsequence( $vi, $current ) ) ) {
                         $warnings[] = $warning;
                     }

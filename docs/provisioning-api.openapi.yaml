@@ -4505,10 +4505,14 @@ paths:
 
         The removal is the inherited `deletePi()`, fanout-aware and without the web's `related`
         option: a reseller's fanout interface is unlinked and its port returned to peering, not
-        deleted. The connection's LAG settings are saved afterwards - `deletePi()` works them out
-        but never saves them. An interface in a core link is refused with `409`, as on the web.
+        deleted. Those rows of the reseller are locked and read under the lock before they are
+        written, as `DELETE /connection/{vi}` takes them. The connection's LAG settings are saved
+        afterwards - `deletePi()` works them out but never saves them. An interface in a core link
+        is refused with `409`, as on the web.
 
-        Not idempotent: removing the same interface twice gives `200`, then `404`.
+        Not idempotent: removing the same interface twice gives `200`, then `404` - as does a
+        removal of an interface which the web UI removed while this request waited for its
+        locks.
       responses:
         '200':
           description: |
