@@ -494,7 +494,7 @@ it and changes nothing:
 
 | warning | why it matters |
 | --- | --- |
-| A **reseller fanout port** linked to one of the member's ports | Handled as `DELETE /connection/{vi}` handles it: the link goes, the fanout interface stays on the reseller's connection, and its switch port becomes a peering port. When a reseller is offboarded, its fanout ports are unlinked from the resold members' interfaces. |
+| A **reseller fanout port** linked to one of the member's ports | Handled as `DELETE /connection/{vi}` handles it - by IXP Manager's own `deletePi()`, as the web does: the link goes, the fanout interface stays on the reseller's connection, and its switch port becomes a peering port. When a reseller is offboarded, its fanout ports are unlinked from the resold members' interfaces, which stay. Those rows of the other member are written under a lock (see *Concurrency*). |
 | A **patch panel port** still allocated to the member - one warning per port, with its circuit reference (`PPP-00012`), state and switch port | An offboarding does not cease cross-connects. If the switch port it is patched to was one of the member's, that port is now free and can be sold again while the cross-connect is still in place. IXP Manager refuses to delete the member until the port is ceased. |
 | **Colocated equipment** recorded for the member; **console server connections** assigned to it | Things in the exchange's racks. Nothing removes the records. |
 | The member's own **route server filters**, staged and production | Without a route server session they have no effect. IXP Manager removes them only when the member is deleted. |
@@ -1783,6 +1783,15 @@ offboarding of the same member waits, and then finds nothing left to do. A conne
 the member at the same moment waits for the offboarding as well - its insert takes a shared lock
 on the member's row for the foreign key - and is created after it: it is not torn down, and the
 member then has a connection again. A deadlock is retried, from a fresh read of everything.
+
+The teardown - the offboarding's and `DELETE /connection/{vi}`'s - also writes rows of another
+member when a reseller fanout link is involved: it clears the link on the resold member's
+interface, or makes the reseller's fanout port a peering port. Those rows are locked and read
+under the lock before they are written, so that a change another request made to them in the
+meantime - the interface linked to another fanout port, the fanout interface moved to another
+port - is seen rather than overwritten. Both ends of a link take these locks in the same order,
+the resold member's interface first, so that taking down a reseller and a member it resells at
+the same moment queues rather than deadlocks.
 
 ## What is deliberately absent
 

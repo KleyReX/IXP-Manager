@@ -22,6 +22,8 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Database\Events\QueryExecuted;
+
 use Illuminate\Support\Facades\{
     Cache,
     DB,
@@ -244,6 +246,116 @@ class OffboardingTest extends TestCase
         ] );
 
         DB::table( 'user' )->where( 'id', $travis->id )->update( [ 'custid' => $cust->id ] );
+    }
+
+    /**
+     * A reseller with a connection of its own and a fanout port on it, and a member resold by
+     * it whose peering port is linked to that fanout port - as processFanoutPhysicalInterface()
+     * leaves them.
+     *
+     * @return array{0: Customer, 1: PhysicalInterface, 2: PhysicalInterface}  the reseller, its fanout interface, the resold member's interface
+     */
+    private function resellerWithResoldMember( string $shortname ): array
+    {
+        $reseller = $this->createMember( $shortname );
+        $resold   = $this->createMember( "{$shortname}resold" );
+
+        $resellerVi = $this->createConnection( $reseller->id, $this->freePort( 1 ) );
+        $resoldPi   = $this->onlyPhysicalInterface( $this->createConnection( $resold->id, $this->freePort( 2 ) ) );
+
+        DB::table( 'cust' )->where( 'id', $reseller->id )->update( [ 'isReseller' => 1 ] );
+        DB::table( 'cust' )->where( 'id', $resold->id )->update( [ 'reseller' => $reseller->id ] );
+
+        $port = $this->freePort( 1 );
+        $port->update( [ 'type' => SwitchPort::TYPE_FANOUT ] );
+
+        $fanout = PhysicalInterface::create( [
+            'switchportid'          => $port->id,
+            'virtualinterfaceid'    => $resellerVi->id,
+            'status'                => $resoldPi->status,
+            'speed'                 => $resoldPi->speed,
+            'duplex'                => $resoldPi->duplex,
+        ] );
+
+        $resoldPi->fanout_physical_interface_id = $fanout->id;
+        $resoldPi->save();
+
+        return [ $reseller->fresh(), $fanout->fresh(), $resoldPi->fresh() ];
+    }
+
+    /**
+     * The queries a request runs, lower-cased, with their bindings.
+     *
+     * @return array<int,array{0: string, 1: array<int,mixed>}>
+     */
+    private function queriesDuring( callable $request ): array
+    {
+        $queries = [];
+
+        DB::listen( function( QueryExecuted $q ) use ( &$queries ) {
+            $queries[] = [ strtolower( $q->sql ), $q->bindings ];
+        } );
+
+        $request();
+
+        return $queries;
+    }
+
+    /**
+     * The index of the first read of a row of the table, looked up by the column with the value,
+     * which locks it - or null.
+     */
+    private static function lockedReadAt( array $queries, string $table, string $column, int $value ): ?int
+    {
+        foreach( $queries as $i => [ $sql, $bindings ] ) {
+            if( self::reads( $sql, $bindings, $table, $column, $value ) && str_ends_with( $sql, ' for update' ) ) {
+                return $i;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The index of the first update or delete of the row of the table with the id - or null.
+     */
+    private static function writeAt( array $queries, string $table, int $id ): ?int
+    {
+        foreach( $queries as $i => [ $sql, $bindings ] ) {
+            if( preg_match( "/^(update `{$table}` set .*|delete from `{$table}`) where `id` = \\?$/", $sql ) && (int)end( $bindings ) === $id ) {
+                return $i;
+            }
+        }
+
+        return null;
+    }
+
+    private static function reads( string $sql, array $bindings, string $table, string $column, int $value ): bool
+    {
+        return str_starts_with( $sql, 'select' ) && str_contains( $sql, " from `{$table}` " )
+            && preg_match( "/`{$column}` (= \\?|in \\()/", $sql ) && in_array( $value, $bindings );
+    }
+
+    /**
+     * Assert that a row was read with a lock before the request wrote it, and not read again
+     * without one in between - the write must rest on what the lock holds. Returns the index of
+     * the locking read.
+     */
+    private function assertLockedBeforeWritten( array $queries, string $table, string $column, int $value, int $id ): int
+    {
+        $write = self::writeAt( $queries, $table, $id );
+        $lock  = self::lockedReadAt( $queries, $table, $column, $value );
+
+        $this->assertNotNull( $write, "{$table} {$id} was not written" );
+        $this->assertNotNull( $lock, "{$table} {$id} was written without being locked" );
+        $this->assertLessThan( $write, $lock, "{$table} {$id} was locked only after it was written" );
+
+        for( $i = $lock + 1; $i < $write; $i++ ) {
+            $this->assertFalse( self::reads( $queries[ $i ][ 0 ], $queries[ $i ][ 1 ], $table, $column, $value ),
+                "{$table} {$id} was read again without the lock before it was written: {$queries[ $i ][ 0 ]}" );
+        }
+
+        return $lock;
     }
 
     // ------------------------------------------------------------------------------ the teardown
@@ -782,6 +894,72 @@ class OffboardingTest extends TestCase
         $this->assertNotNull( $kept = PhysicalInterface::find( $fanout->id ), 'the fanout interface went with the connection' );
         $this->assertSame( (int)$fanout->virtualinterfaceid, (int)$kept->virtualinterfaceid );
         $this->assertSame( SwitchPort::TYPE_PEERING, (int)$kept->switchPort->type );
+    }
+
+    /**
+     * The other side: a reseller whose fanout port carries a resold member's peering port. The
+     * fanout interface goes with the reseller's connection, and deletePi() unlinks the resold
+     * member's interface, which stays - with its port, its connection and its member untouched.
+     * The answer says so, and names the resold member which has not left.
+     */
+    public function testOffboardingAResellerUnlinksTheResoldMembersInterface(): void
+    {
+        [ $reseller, $fanout, $resoldPi ] = $this->resellerWithResoldMember( 'offbrsl' );
+
+        $resoldVi   = (int)$resoldPi->virtualinterfaceid;
+        $resoldPort = $this->row( 'switchport', (int)$resoldPi->switchportid );
+
+        $response = $this->offboard( $reseller->id )->assertOk()->assertJsonPath( 'removed.physical_interfaces', 2 );
+
+        $this->assertCount( 1, self::warningsWith( $response, "Fanout port {$fanout->switchPort->name} (physical interface {$fanout->id} "
+            . "of connection {$fanout->virtualinterfaceid}) carried physical interface {$resoldPi->id} of connection {$resoldVi} "
+            . 'of a resold member', "the resold member's interface stays" ) );
+        $this->assertCount( 1, self::warningsWith( $response, 'reseller of 1 member(s) which have not left' ) );
+
+        $this->assertNull( PhysicalInterface::find( $fanout->id ), 'the fanout interface stayed' );
+        $this->assertNotNull( $kept = PhysicalInterface::find( $resoldPi->id ), "the resold member's interface went" );
+        $this->assertNull( $kept->fanout_physical_interface_id );
+        $this->assertSame( $resoldVi, (int)$kept->virtualinterfaceid );
+        $this->assertSame( (int)$resoldPi->switchportid, (int)$kept->switchportid );
+        $this->assertEquals( $resoldPort, $this->row( 'switchport', (int)$resoldPi->switchportid ), "the resold member's port was changed" );
+        $this->assertNotNull( VirtualInterface::find( $resoldVi ) );
+    }
+
+    /**
+     * The rows of the other member which deletePi() writes are locked, and read under that lock,
+     * before it writes them: otherwise a change another request made to them in the meantime -
+     * which a plain read inside the transaction does not see - would be overwritten. Both ends of
+     * the link lock the resold member's interface first, then the reseller's fanout interface, so
+     * that two requests taking down the two ends at once queue rather than deadlock.
+     */
+    public function testTheOtherEndOfAFanoutLinkIsLockedBeforeItIsChanged(): void
+    {
+        // the reseller offboarded: the resold member's interface loses its link
+        [ $reseller, $fanout, $resoldPi ] = $this->resellerWithResoldMember( 'offblck' );
+
+        $queries = $this->queriesDuring( fn() => $this->offboard( $reseller->id )->assertOk() );
+
+        $lockResold = $this->assertLockedBeforeWritten( $queries, 'physicalinterface', 'fanout_physical_interface_id', $fanout->id, $resoldPi->id );
+        $this->assertLessThan( self::writeAt( $queries, 'physicalinterface', $fanout->id ), $lockResold,
+            "the resold member's interface was not locked before the fanout interface" );
+
+        // the resold member offboarded: the reseller's fanout port becomes a peering port
+        $cust   = $this->createMember( 'offblckpeer' );
+        $vi     = $this->createConnection( $cust->id, $this->freePort( 1 ) );
+        $pi     = $this->onlyPhysicalInterface( $vi );
+        $fanout = $this->linkFanout( $pi );
+        $port   = (int)$fanout->switchportid;
+
+        $queries = $this->queriesDuring( fn() => $this->offboard( $cust->id )->assertOk() );
+
+        $lockPort   = $this->assertLockedBeforeWritten( $queries, 'switchport', 'id', $port, $port );
+        $lockFanout = self::lockedReadAt( $queries, 'physicalinterface', 'id', $fanout->id );
+        $lockOwn    = self::lockedReadAt( $queries, 'physicalinterface', 'id', $pi->id );
+
+        $this->assertNotNull( $lockFanout, 'the fanout interface was not locked' );
+        $this->assertNotNull( $lockOwn, "the resold member's own interface was not locked" );
+        $this->assertTrue( $lockOwn < $lockFanout && $lockFanout < $lockPort, 'the locks were not taken in the order of the other end' );
+        $this->assertSame( SwitchPort::TYPE_PEERING, (int)SwitchPort::findOrFail( $port )->type );
     }
 
     /**

@@ -26,6 +26,7 @@ use Illuminate\Http\Request;
 
 use IXP\Models\{
     PhysicalInterface,
+    SwitchPort,
     VirtualInterface
 };
 
@@ -48,6 +49,10 @@ use IXP\Models\{
  * the writes, and their order, are the ones DELETE connection/{vi} has always made. The fanout
  * relations in particular are inspected under the very conditions deletePi() tests, just before
  * it acts on them, so it works on the same models it would have loaded itself.
+ *
+ * Those relations are the other end of a reseller fanout link - rows of another member, which
+ * deletePi() writes. They are locked and read under the lock before it runs (lockFanoutLink()),
+ * so that it does not overwrite a change another request made to them in the meantime.
  *
  * @author     KleyReX
  * @category   APIv4
@@ -110,6 +115,8 @@ trait TearsDownConnections
                 continue;
             }
 
+            $pi = self::lockFanoutLink( $pi );
+
             if( $warning = self::fanoutConsequence( $vi, $pi ) ) {
                 $removed[ 'warnings' ][] = $warning;
             }
@@ -143,6 +150,60 @@ trait TearsDownConnections
         $vi->delete();
 
         return $removed;
+    }
+
+    /**
+     * The physical interface to hand to deletePi(), with the other end of a reseller fanout link
+     * locked and read under that lock, and set as the relations deletePi() reads.
+     *
+     * The other end belongs to another member, and deletePi() writes it: it clears the link of
+     * the resold member's peering interface when the reseller's fanout interface goes, and makes
+     * the reseller's fanout port a peering port when the resold member's interface goes. Loaded
+     * lazily, as deletePi() would load them, those rows are read without a lock - and inside a
+     * transaction under REPEATABLE READ, from the snapshot it took at its first read. A change
+     * another request committed since - the resold member's interface linked to another fanout
+     * port, the fanout interface moved to another port - would not be seen, and the write would
+     * undo it or land on the wrong row. Under the lock such a change is either seen, or waits
+     * until this transaction is done.
+     *
+     * Both ends lock in the same order - the resold member's peering interface, then the
+     * reseller's fanout interface, then its switch port - so that two requests taking down the
+     * two ends at once queue rather than deadlock. On a peering port this interface is the first
+     * of them, so it is locked and read afresh too, and its link taken from that read; on a
+     * fanout port it is the second, and deleting it takes its lock after the first.
+     *
+     * The interface's own switch port is kept as loaded: it decides which of deletePi()'s
+     * branches runs, and the locks taken here are those of that branch.
+     *
+     * @param  PhysicalInterface  $pi  an interface of the connection being torn down, on a switch port
+     *
+     * @return PhysicalInterface
+     */
+    private static function lockFanoutLink( PhysicalInterface $pi ): PhysicalInterface
+    {
+        $port = $pi->switchPort;
+
+        if( $port->typeFanout() ) {
+            $pi->setRelation( 'peeringPhysicalInterface',
+                PhysicalInterface::where( 'fanout_physical_interface_id', $pi->id )->lockForUpdate()->first() );
+
+            return $pi;
+        }
+
+        if( !$port->typePeering() || !( $current = PhysicalInterface::whereKey( $pi->id )->lockForUpdate()->first() ) ) {
+            return $pi;
+        }
+
+        $fanout = $current->fanout_physical_interface_id === null
+            ? null : PhysicalInterface::whereKey( $current->fanout_physical_interface_id )->lockForUpdate()->first();
+
+        $fanout?->setRelation( 'switchPort', $fanout->switchportid === null
+            ? null : SwitchPort::whereKey( $fanout->switchportid )->lockForUpdate()->first() );
+
+        $current->setRelation( 'switchPort', $port );
+        $current->setRelation( 'fanoutPhysicalInterface', $fanout );
+
+        return $current;
     }
 
     /**
