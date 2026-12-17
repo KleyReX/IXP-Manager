@@ -26,7 +26,8 @@ endpoints in IXP Manager which let an external caller create and change business
 upgrade must not be able to expose an installation to something it did not choose.
 
 Further keys under `ixp_api.provisioning`: `require_api_key` (default true), `allowed_ips`
-(comma-separated addresses and CIDR ranges, empty means unrestricted), `rate_limit`
+(comma-separated addresses and CIDR ranges, empty means unrestricted; an entry which is neither,
+such as `192.0.2.0/` or `10.0.0.0/x`, matches nothing and is logged as an error), `rate_limit`
 (default 60 a minute per user — the owner of the key, so several keys of one user share it —
 zero disables) and `manage_superusers` (default false: superusers are left to the web UI, see
 *Superusers*).

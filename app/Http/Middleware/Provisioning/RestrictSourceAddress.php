@@ -29,7 +29,10 @@ use Illuminate\Support\Facades\Log;
 
 use IXP\Models\ApiKey;
 
-use IXP\Support\Provisioning\ApiKeyResolver;
+use IXP\Support\Provisioning\{
+    ApiKeyResolver,
+    SourceAddressAllowList
+};
 
 /**
  * Middleware: RestrictSourceAddress
@@ -72,13 +75,13 @@ class RestrictSourceAddress
     {
         // request()->ip() honours TrustProxies; the helper ixp_get_client_ip() trusts
         // caller-supplied headers ahead of REMOTE_ADDR and must not be used for a decision.
-        $source = $r->ip();
+        $source = (string)$r->ip();
 
-        if( !$this->permitted( $source, config( 'ixp_api.provisioning.allowed_ips', '' ) ) ) {
+        if( !SourceAddressAllowList::permits( $source, config( 'ixp_api.provisioning.allowed_ips', '' ) ) ) {
             return $this->refuse( $r, $source, 'the configured allow-list' );
         }
 
-        if( ( $key = $this->apiKey() ) && !$this->permitted( $source, $key->allowed_ips ?? "" ) ) {
+        if( ( $key = $this->apiKey() ) && !SourceAddressAllowList::permits( $source, $key->allowed_ips ?? '' ) ) {
             return $this->refuse( $r, $source, 'the allow-list of the API key used' );
         }
 
@@ -97,87 +100,6 @@ class RestrictSourceAddress
     private function apiKey(): ?ApiKey
     {
         return ApiKeyResolver::fromRequest( request() );
-    }
-
-    /**
-     * Whether a source address is covered by an allow-list.
-     *
-     * An empty list means no restriction at that layer - not "deny everything".
-     *
-     * @param  string  $source
-     * @param  string  $list    comma separated addresses and CIDR ranges
-     *
-     * @return bool
-     */
-    private function permitted( string $source, string $list ): bool
-    {
-        $entries = array_filter( array_map( 'trim', explode( ',', $list ) ) );
-
-        if( $entries === [] ) {
-            return true;
-        }
-
-        foreach( $entries as $entry ) {
-            if( $this->matches( $source, $entry ) ) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Whether an address falls within a single allow-list entry.
-     *
-     * Handles a bare address or CIDR notation, IPv4 and IPv6. Comparison is on packed form,
-     * so notation differences do not matter.
-     *
-     * @param  string  $source
-     * @param  string  $entry
-     *
-     * @return bool
-     */
-    private function matches( string $source, string $entry ): bool
-    {
-        $packedSource = @inet_pton( $source );
-
-        if( $packedSource === false ) {
-            return false;
-        }
-
-        if( !str_contains( $entry, '/' ) ) {
-            return @inet_pton( $entry ) === $packedSource;
-        }
-
-        [ $network, $bits ] = explode( '/', $entry, 2 );
-
-        $packedNetwork = @inet_pton( $network );
-        $bits          = (int)$bits;
-
-        // Comparing an IPv4 address against an IPv6 range - or the reverse - is never a match.
-        if( $packedNetwork === false || strlen( $packedNetwork ) !== strlen( $packedSource ) ) {
-            return false;
-        }
-
-        if( $bits < 0 || $bits > strlen( $packedNetwork ) * 8 ) {
-            return false;
-        }
-
-        $wholeBytes = intdiv( $bits, 8 );
-        $oddBits    = $bits % 8;
-
-        if( $wholeBytes > 0 && strncmp( $packedSource, $packedNetwork, $wholeBytes ) !== 0 ) {
-            return false;
-        }
-
-        if( $oddBits === 0 ) {
-            return true;
-        }
-
-        $mask = ~( ( 1 << ( 8 - $oddBits ) ) - 1 ) & 0xff;
-
-        return ( ord( $packedSource[ $wholeBytes ] ) & $mask )
-            === ( ord( $packedNetwork[ $wholeBytes ] ) & $mask );
     }
 
     /**

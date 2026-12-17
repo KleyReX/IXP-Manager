@@ -62,7 +62,7 @@ info:
     | --- | --- | --- |
     | `IXP_API_PROVISIONING_ENABLED` | `false` | master switch; nothing is registered when false |
     | `IXP_API_PROVISIONING_REQUIRE_KEY` | `true` | refuse ambient browser credentials |
-    | `IXP_API_PROVISIONING_ALLOWED_IPS` | `""` | comma-separated addresses / CIDR, IPv4 and IPv6 |
+    | `IXP_API_PROVISIONING_ALLOWED_IPS` | `""` | comma-separated addresses / CIDR, IPv4 and IPv6; a malformed entry matches nothing |
     | `IXP_API_PROVISIONING_RATE_LIMIT` | `60` | requests per minute per user (the key's owner); `0` disables |
     | `IXP_API_PROVISIONING_MANAGE_SUPERUSERS` | `false` | let the API grant superuser privileges and change superusers (see below) |
 

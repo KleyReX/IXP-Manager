@@ -23,8 +23,10 @@ namespace Tests\Api\Provisioning;
  */
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
-use IXP\Http\Middleware\Provisioning\RestrictSourceAddress;
+use IXP\Support\Provisioning\SourceAddressAllowList;
+
 use Tests\TestCase;
 
 /**
@@ -44,15 +46,12 @@ class AccessControlTest extends TestCase
     private const string URL = '/admin/api/v4/provisioning/ping';
 
     /**
-     * Reach into the address matcher without going through the HTTP stack: the request IP is
-     * awkward to vary in a feature test, and the logic is worth testing directly.
+     * The address matcher on its own, without the HTTP stack: the logic is worth testing
+     * directly, over more cases than requests would cover.
      */
     private function permits( string $source, string $list ): bool
     {
-        $method = new \ReflectionMethod( RestrictSourceAddress::class, 'permitted' );
-        $method->setAccessible( true );
-
-        return $method->invoke( new RestrictSourceAddress(), $source, $list );
+        return SourceAddressAllowList::permits( $source, $list );
     }
 
     // ------------------------------------------------------------- the key requirement
@@ -180,6 +179,55 @@ class AccessControlTest extends TestCase
         $this->assertFalse( $this->permits( '192.0.2.1', 'not-an-address' ) );
         $this->assertFalse( $this->permits( '192.0.2.1', '192.0.2.0/99' ) );
         $this->assertFalse( $this->permits( '192.0.2.1', '192.0.2.0/-1' ) );
+        $this->assertFalse( $this->permits( '192.0.2.1', '192.0.2.0 / 24' ) );
+        $this->assertFalse( $this->permits( '192.0.2.1', '/24' ) );
+        $this->assertFalse( $this->permits( '192.0.2.1', '192.0.2.0/24/8' ) );
+    }
+
+    /**
+     * A prefix length which is not a plain number must not be read as `/0` - that would admit
+     * every address of the family. Regression test: the prefix length used to be cast to an
+     * integer, so '192.0.2.10/' or '10.0.0.0/x' let every IPv4 address through.
+     */
+    public function test_a_malformed_prefix_length_does_not_admit_the_whole_family(): void
+    {
+        foreach( [ '192.0.2.0/', '192.0.2.0/abc', '192.0.2.0/0x18', '192.0.2.0/2a', '192.0.2.0/24x', '192.0.2.0/ 24', '192.0.2.0/+24' ] as $entry ) {
+            $this->assertFalse( $this->permits( '203.0.113.1', $entry ), $entry );
+        }
+
+        $this->assertFalse( $this->permits( '2001:db9::1', '2001:db8::/' ) );
+        $this->assertFalse( $this->permits( '2001:db9::1', '2001:db8::/x' ) );
+    }
+
+    /**
+     * A list of nothing but malformed entries is not an empty list: it admits nobody.
+     */
+    public function test_a_list_of_malformed_entries_admits_nobody(): void
+    {
+        $this->assertFalse( $this->permits( '192.0.2.1', '192.0.2.0/, nonsense' ) );
+        $this->assertFalse( $this->permits( '2001:db8::1', '2001:db8::/' ) );
+    }
+
+    /**
+     * Whoever wrote a malformed entry is told: it is logged as an error.
+     */
+    public function test_a_malformed_entry_is_logged(): void
+    {
+        Log::spy();
+
+        $this->assertFalse( $this->permits( '203.0.113.1', '192.0.2.0/24, 10.0.0.0/x' ) );
+
+        Log::shouldHaveReceived( 'error' )->once()->withArgs( fn( $message ) => str_contains( $message, "'10.0.0.0/x'" ) );
+    }
+
+    /**
+     * `/0` written as such is a deliberate "everything of this family", and honoured.
+     */
+    public function test_a_deliberate_zero_prefix_admits_its_family(): void
+    {
+        $this->assertTrue(  $this->permits( '203.0.113.1', '0.0.0.0/0' ) );
+        $this->assertTrue(  $this->permits( '2001:db9::1', '::/0' ) );
+        $this->assertFalse( $this->permits( '2001:db9::1', '0.0.0.0/0' ) );
     }
 
     /**

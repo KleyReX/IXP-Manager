@@ -241,6 +241,9 @@ return [
         | Comma-separated addresses or CIDR ranges, IPv4 and IPv6:
         |   IXP_API_PROVISIONING_ALLOWED_IPS="192.0.2.10,198.51.100.0/24,2001:db8::/48"
         |
+        | An entry which is neither - "192.0.2.0/", "10.0.0.0/x" - matches nothing
+        | and is logged as an error; a list of nothing else admits nobody.
+        |
         | Empty means no restriction at this layer. Note that a restriction here is
         | not a substitute for one at the web server, which is where the /admin
         | prefix introduced in v7.1.0 is meant to be enforced - it is a second lock
