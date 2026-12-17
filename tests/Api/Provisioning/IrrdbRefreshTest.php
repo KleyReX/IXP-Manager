@@ -38,6 +38,7 @@ use Illuminate\Support\Facades\{
 };
 
 use IXP\Exceptions\{
+    ConfigurationException,
     GeneralException,
     ProcessException
 };
@@ -728,6 +729,31 @@ class IrrdbRefreshTest extends TestCase
             ->assertJsonPath( 'irrdb.refresh.state', 'failed' )
             ->assertJsonPath( 'irrdb.refresh.error.kind', 'irr_query' )
             ->assertJsonPath( 'irrdb.refresh.result', [ 'prefix' => null, 'asn' => null ] );
+
+        $this->assertSame( [ '192.0.2.0/24' ], $this->prefixesOf( $c, 4 ) );
+        $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
+        $this->assertTrue( $this->lockFree( $c, 'asn' ) );
+        $this->assertTrue( $this->refreshLockFree( $c ) );
+    }
+
+    public function test_a_query_utility_which_has_become_unusable_is_503(): void
+    {
+        $c = $this->irrdbMember();
+        $this->storePrefixes( $c, 4, [ '192.0.2.0/24' ] );
+
+        // usable when the request checked it, not when the refresh ran - say, a bgpq4 which was removed:
+        $this->mockQuerier()->expects( 'getPrefixList' )->with( 'as64511', 4 )
+            ->andThrow( new ConfigurationException( 'Cannot find or execute bgpq4 - check IXP_IRRDB_BGPQ4_PATH.' ) );
+
+        $response = $this->refresh( $c )
+            ->assertStatus( 503 )
+            ->assertJsonPath( 'reason', 'querier_unavailable' );
+
+        $this->assertStringStartsWith( 'The IRRDB refresh failed: Cannot find or execute bgpq4', $response->json( 'message' ) );
+
+        $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )
+            ->assertJsonPath( 'irrdb.refresh.state', 'failed' )
+            ->assertJsonPath( 'irrdb.refresh.error.kind', 'configuration' );
 
         $this->assertSame( [ '192.0.2.0/24' ], $this->prefixesOf( $c, 4 ) );
         $this->assertTrue( $this->lockFree( $c, 'prefix' ) );
