@@ -418,7 +418,8 @@ freed. Connections of core bundles and reseller fanout connections are connectio
 
 When a port's `type`, `active` or `name` changes, or a physical interface is attached to it,
 detached from it or moved. `free` is the predicate of `GET port/free`: no physical interface,
-type unset (`0`) or peering (`1`), active switch.
+an orderable type - unset (`0`) or peering (`1`), or only peering where
+`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` says so - the port and its switch active.
 
 ```json
 {

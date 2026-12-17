@@ -78,6 +78,7 @@ info:
     | `IXP_API_PROVISIONING_ALLOWED_IPS` | `""` | comma-separated addresses / CIDR, IPv4 and IPv6; a malformed entry matches nothing |
     | `IXP_API_PROVISIONING_RATE_LIMIT` | `60` | requests per minute per user (the key's owner); `0` disables |
     | `IXP_API_PROVISIONING_MANAGE_SUPERUSERS` | `false` | let the API grant superuser privileges and change superusers (see below) |
+    | `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` | `0,1` | switch port types which can be ordered: `0` unset, `1` peering; nothing else counts |
 
     ## Conventions
 
@@ -2784,8 +2785,10 @@ paths:
           have to restate what is true of every member port.
 
         The switch port is checked **before anything is written**. It is rejected with `422`
-        when it does not exist, belongs to a different switch than `switch` names, already has a
-        physical interface, sits on an inactive switch, or is not of type *unset* or *peering*.
+        when it does not exist, belongs to a different switch than `switch` names, or is not one
+        `GET /port/free` offers: it already has a physical interface, it or its switch is
+        inactive, or its type is not orderable (*unset* or *peering*, see
+        `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`).
       requestBody:
         required: true
         content:
@@ -2981,6 +2984,12 @@ paths:
                   summary: switch taken out of service between listing and ordering
                   value:
                     message: Switch port xe-0/0/9 is on a switch which is not active.
+                portInactive:
+                  summary: switch port taken out of service
+                  value:
+                    message: >-
+                      Switch port xe-0/0/9 is not active: it has been taken out of service, or
+                      no longer exists on the switch.
                 addressNotInPool:
                   summary: explicit address which is not in this VLAN's pool
                   value:
@@ -3443,9 +3452,9 @@ paths:
 
         Refused where the web accepts:
 
-        - the switch port does not exist, belongs to another switch than `switch`, already has a
-          physical interface, is on an inactive switch, or is not of type unset or peering -
-          `422`, as for `POST /member/{cust}/connection`;
+        - the switch port does not exist, belongs to another switch than `switch`, or is not one
+          `GET /port/free` offers (a physical interface, the port or its switch inactive, a type
+          which is not orderable) - `422`, as for `POST /member/{cust}/connection`;
         - the port is on another switch than the connection's other ports - `422`, a LAG cannot
           span switches;
         - the connection already has a port and is not LAG framed - `409`: the switch
@@ -4713,11 +4722,17 @@ paths:
       operationId: listFreePorts
       summary: List switch ports which can be given to a member
       description: |
-        Walks every **active** switch and returns the ports with no `PhysicalInterface`
-        attached whose type is either *unset* (`0`) or *peering* (`1`).
+        Walks every **active** switch and returns the ports which can be ordered: no
+        `PhysicalInterface` attached, the port itself **active**, and of an orderable type -
+        *unset* (`0`) or *peering* (`1`), or only *peering* where
+        `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES=1`. Every write which takes a switch port
+        applies the same rule.
 
         Core, management, monitor, other, fanout and reseller ports are deliberately excluded:
-        handing one of those to an ordering system would let it reassign the fabric.
+        handing one of those to an ordering system would let it reassign the fabric. So are
+        inactive ports - taken out of service, typically because the SNMP poll no longer finds
+        them on the switch. The port's operational and administrative state is not considered:
+        a free port is commonly shut down until it is handed out.
 
         The web UI answers this question one switch at a time because an operator has already
         picked the switch from a dropdown. An ordering system has not — it knows the
@@ -7848,8 +7863,9 @@ components:
         switchportid:
           type: integer
           description: |
-            `switchport.id`. Must exist, must have no physical interface attached, and must be
-            of type *unset* or *peering*. Set to *peering* once the connection is created.
+            `switchport.id`. Must exist and be one `GET /port/free` offers: no physical
+            interface attached, the port and its switch active, of an orderable type (*unset*
+            or *peering*). Set to *peering* once the connection is created.
         speed:
           type: integer
           enum: [ 10, 100, 1000, 10000, 25000, 40000, 100000, 400000 ]
@@ -8102,8 +8118,8 @@ components:
         switchportid:
           type: integer
           description: |
-            `switchport.id`: no physical interface, on an active switch, of type unset or
-            peering, and on the switch of the connection's other ports.
+            `switchport.id`: one `GET /port/free` offers, on the switch of the connection's
+            other ports.
         status:
           type: integer
           enum: [ 1, 2, 3, 4, 5 ]
@@ -8167,9 +8183,8 @@ components:
             switchportid:
               type: integer
               description: |
-                `switchport.id`: no physical interface, on an active switch, of type unset or
-                peering. A LAG member's new port must be on the switch of the LAG's other
-                members.
+                `switchport.id`: one `GET /port/free` offers. A LAG member's new port must be on
+                the switch of the LAG's other members.
 
     PhysicalInterfaceUpdateResult:
       title: PhysicalInterfaceUpdateResult
@@ -8643,7 +8658,7 @@ components:
       title: Port
       description: |
         A switch port which is free to be assigned to a member: no physical interface attached,
-        type *unset* or *peering*, on an active switch.
+        the port and its switch active, of an orderable type (*unset* or *peering*).
       required: [ switchport, name, type, switch, switch_name, infrastructure ]
       properties:
         switchport:

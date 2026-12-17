@@ -68,7 +68,7 @@ trait ProvisionsConnections
     }
 
     /**
-     * A free member port on a switch: no physical interface, type unset or peering.
+     * A free member port on a switch: no physical interface, active, type unset or peering.
      *
      * @param  int  $switchId
      * @param  int  $skip  how many free ports to pass over, for a second and third one
@@ -79,6 +79,7 @@ trait ProvisionsConnections
     {
         $sp = SwitchPort::where( 'switchid', $switchId )
             ->whereIn( 'type', [ SwitchPort::TYPE_UNSET, SwitchPort::TYPE_PEERING ] )
+            ->where( 'active', true )
             ->whereDoesntHave( 'physicalInterface' )
             ->orderBy( 'id' )
             ->skip( $skip )

@@ -24,6 +24,8 @@ namespace IXP\Support\Provisioning\Presenters;
 
 use IXP\Models\SwitchPort;
 
+use IXP\Support\Provisioning\OrderablePorts;
+
 /**
  * Provisioning API - representation of a switch port
  *
@@ -32,8 +34,9 @@ use IXP\Models\SwitchPort;
  * The names follow GET port/free (`name`, `type`, `switch`, `switch_name`, `infrastructure`),
  * with the port's own id as `id`, as every other representation of this API has it.
  *
- * `free` is the predicate of GET port/free, evaluated for this one port: no physical interface,
- * type unset or peering, and an active switch. A port which is free here is offered there.
+ * `free` is the predicate of GET port/free, evaluated for this one port (OrderablePorts): no
+ * physical interface, an orderable type, the port and its switch active. A port which is free
+ * here is offered there.
  *
  * Deliberately absent: everything the SNMP poll maintains - operational and administrative
  * status, speed, MTU, MAU details, ifIndex, the last poll. They change every five minutes on
@@ -89,18 +92,12 @@ final class SwitchPortPresenter
     /**
      * Whether GET port/free would offer this port.
      *
-     * A NULL type is not free: port/free filters with `type IN (unset, peering)`, which NULL
-     * does not satisfy. A NULL `active` on the switch counts as inactive, as it does there.
-     *
      * @param  SwitchPort  $sp
      *
      * @return bool
      */
     public static function isFree( SwitchPort $sp ): bool
     {
-        return $sp->physicalInterface === null
-            && $sp->type !== null
-            && in_array( (int)$sp->type, [ SwitchPort::TYPE_UNSET, SwitchPort::TYPE_PEERING ], true )
-            && (bool)$sp->switcher?->active;
+        return OrderablePorts::rejection( $sp ) === null;
     }
 }

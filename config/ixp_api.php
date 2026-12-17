@@ -286,6 +286,21 @@ return [
         | or take over a superuser account and keep it after the key is revoked.
         */
         'manage_superusers' => (bool) env( 'IXP_API_PROVISIONING_MANAGE_SUPERUSERS', false ),
+
+        /*
+        | The switch port types an ordering system may give a member - offered by
+        | GET port/free and accepted wherever a port is ordered. Comma-separated
+        | type numbers; only 0 (unset) and 1 (peering) count, anything else is
+        | ignored, and nothing usable means the default "0,1".
+        |
+        | The SNMP poll adds every new interface as an unset port. An installation
+        | which classifies its member ports as peering can set "1", so that an
+        | uplink or VLAN interface the poll found is never offered for sale.
+        |
+        | Inactive ports - taken out of service, or gone from the switch - are
+        | never orderable, whatever their type.
+        */
+        'orderable_port_types' => (string) env( 'IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES', '0,1' ),
     ],
 
     /*

@@ -28,11 +28,11 @@ use Illuminate\Http\Request;
 
 use IXP\Http\Controllers\Api\V4\Controller;
 
-use IXP\Models\Aggregators\SwitchPortAggregator;
 use IXP\Models\Infrastructure;
 use IXP\Models\SwitchPort;
 use IXP\Models\Switcher;
 
+use IXP\Support\Provisioning\OrderablePorts;
 use IXP\Support\Provisioning\Presenters\InfrastructurePresenter;
 use IXP\Support\Provisioning\Presenters\SwitchPresenter;
 
@@ -62,10 +62,11 @@ use IXP\Support\Provisioning\Presenters\SwitchPresenter;
 class PortController extends Controller
 {
     /**
-     * List switch ports with no physical interface attached.
+     * List the switch ports which can be ordered.
      *
-     * A port counts as free when it has no PhysicalInterface and its type is either unset or
-     * peering. Deliberately excluded are core, management, monitor, fanout and reseller ports:
+     * A port counts as free when OrderablePorts says so: no PhysicalInterface, the port and its
+     * switch active, and its type unset or peering - or only peering, where the installation
+     * says so. Deliberately excluded are core, management, monitor, fanout and reseller ports:
      * handing one of those to an ordering system would let it reassign infrastructure.
      *
      * Optional query parameters:
@@ -100,12 +101,9 @@ class PortController extends Controller
         $ports = [];
 
         foreach( $switches as $switch ) {
-            $free = SwitchPortAggregator::getAllPortsForSwitch(
-                $switch->id,
-                [ SwitchPort::TYPE_UNSET, SwitchPort::TYPE_PEERING ],
-                [],
-                true
-            );
+            $free = OrderablePorts::restrict( SwitchPort::where( 'switchid', $switch->id ) )
+                ->orderBy( 'id' )
+                ->get( [ 'id', 'name', 'type' ] );
 
             foreach( $free as $port ) {
                 // collect one beyond the limit, purely to tell "exactly full" from "there is
@@ -116,9 +114,9 @@ class PortController extends Controller
                 }
 
                 $ports[] = [
-                    'switchport'        => (int)$port[ 'id' ],
-                    'name'              => $port[ 'name' ],
-                    'type'              => (int)$port[ 'porttype' ],
+                    'switchport'        => (int)$port->id,
+                    'name'              => $port->name,
+                    'type'              => (int)$port->type,
                     'switch'            => $switch->id,
                     'switch_name'       => $switch->name,
                     'infrastructure'    => $switch->infrastructure,

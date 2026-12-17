@@ -52,6 +52,7 @@ use IXP\Models\{
 };
 
 use IXP\Support\Provisioning\ConnectionConflict;
+use IXP\Support\Provisioning\OrderablePorts;
 use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\Presenters\ConnectionPresenter;
@@ -447,7 +448,8 @@ class ConnectionController extends Common
      * Reject a switch port which cannot be given to a member.
      *
      * Static and parameter-driven so the onboarding endpoint applies the identical gate. When
-     * the two drifted apart, onboarding accepted a port belonging to a different switch.
+     * the two drifted apart, onboarding accepted a port belonging to a different switch. What
+     * makes a port orderable is OrderablePorts, which GET port/free offers by.
      *
      * @param  mixed  $switchId
      * @param  mixed  $switchPortId
@@ -466,21 +468,6 @@ class ConnectionController extends Common
             return "Switch port {$sp->name} does not belong to the switch given.";
         }
 
-        if( $sp->physicalInterface ) {
-            return "Switch port {$sp->name} is already assigned to another connection.";
-        }
-
-        // A switch taken out of service between listing free ports and ordering: the
-        // connection would be created but appear in neither the switch configuration nor the
-        // grapher, with nothing raising an alarm.
-        if( !$sp->switcher || !$sp->switcher->active ) {
-            return "Switch port {$sp->name} is on a switch which is not active.";
-        }
-
-        if( !in_array( (int)$sp->type, [ SwitchPort::TYPE_UNSET, SwitchPort::TYPE_PEERING ], true ) ) {
-            return "Switch port {$sp->name} is not a member port (type {$sp->type}).";
-        }
-
-        return null;
+        return OrderablePorts::rejection( $sp );
     }
 }

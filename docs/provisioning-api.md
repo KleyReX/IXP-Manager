@@ -29,8 +29,10 @@ Further keys under `ixp_api.provisioning`: `require_api_key` (default true), `al
 (comma-separated addresses and CIDR ranges, empty means unrestricted; an entry which is neither,
 such as `192.0.2.0/` or `10.0.0.0/x`, matches nothing and is logged as an error), `rate_limit`
 (default 60 a minute per user — the owner of the key, so several keys of one user share it —
-zero disables) and `manage_superusers` (default false: superusers are left to the web UI, see
-*Superusers*). The rate limit counts only requests which passed everything in front of it — the
+zero disables), `manage_superusers` (default false: superusers are left to the web UI, see
+*Superusers*) and `orderable_port_types` (`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`, default
+`0,1`: the switch port types which can be ordered - see *Switches, infrastructures and free
+ports*). The rate limit counts only requests which passed everything in front of it — the
 allow-lists, the key and its privilege, the ids in the path and `X-Correlation-Id` — so callers
 sharing an address do not share it and requests with an invalid key do not use it up. A request
 over the limit gets `429` with `Retry-After`. Every answer to a request which counted carries
@@ -1111,9 +1113,9 @@ and the switch vendor's bundle name if it has no `name` - the LAG bookkeeping of
 (`IXP_FE_CHANNELGROUP_START` / `IXP_FE_CHANNELGROUP_END`) has no channel group left on the
 switch, that is a `409` and nothing is created.
 
-The switch port is checked before anything is written: it must exist, belong to `switch`, have
-no physical interface, sit on an active switch and be of type *unset* or *peering* - otherwise
-`422`. The response is `201` with the connection and `warnings`. IRRDB filtering is on unless
+The switch port is checked before anything is written: it must exist, belong to `switch` and be
+one `GET /port/free` offers - no physical interface, the port and its switch active, an
+orderable type - otherwise `422`. The response is `201` with the connection and `warnings`. IRRDB filtering is on unless
 `irrdbfilter: false` is sent - the column default - so a route server client of a member without
 an IRRDB source is warned about.
 
@@ -1226,9 +1228,8 @@ further member of a LAG:
 `rate_limit`, `autoneg` and `notes` may be given. The answer is `201` with the new
 `physical_interface` and `warnings`.
 
-- **The port passes the gate every member port passes**: it exists, belongs to `switch`, has no
-  physical interface, is on an active switch and is of type unset or peering - otherwise `422`.
-  The web checks none of this.
+- **The port passes the gate every member port passes**: it exists, belongs to `switch` and is
+  one `GET /port/free` offers - otherwise `422`. The web checks none of this.
 - **A LAG stays on one switch.** A port on another switch than the connection's other ports is a
   `422`; the web only warns. IXP Manager assumes no multi-chassis LAGs, and the switch
   configuration export would name ports a switch does not have.
@@ -1573,10 +1574,23 @@ columns.
 `peeringdb_ix_id` and `exclude_from_ixf_export`: the identifiers under which the exchange is
 known to PeeringDB and the IX-F database. The nested VLANs carry the full VLAN representation.
 
-`GET /port/free` walks every active switch and returns ports with no physical interface
-attached. Only ports of type *unset* or *peering* are ever returned: core, management, monitor,
-fanout and reseller ports are infrastructure, and offering them would let a caller reassign the
-fabric.
+`GET /port/free` walks every active switch and returns the ports which can be ordered: no
+physical interface attached, the port itself active, and of an orderable type. Every write which
+takes a switch port applies the same rule, so a port offered here is accepted there.
+
+- Only ports of type *unset* or *peering* are ever returned: core, management, monitor, fanout
+  and reseller ports are infrastructure, and offering them would let a caller reassign the
+  fabric.
+- The SNMP poll adds every new interface it finds as an active *unset* port - VLAN interfaces
+  and the switch's own uplinks included, depending on `IXP_SNMP_ALLOWED_INTERFACE_TYPES`. An
+  installation which classifies its member ports as *peering* can set
+  `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES=1`: then only those are offered and accepted, and
+  nothing the poll adds is sold before someone has looked at it. The default, `0,1`, keeps
+  *unset* ports orderable, as the web UI does.
+- An inactive port - taken out of service in the web UI, typically because it no longer exists
+  on the switch: the poll leaves such a port in the database - is never offered nor accepted.
+- The port's operational and administrative state as the poll last saw it is not considered: a
+  free port is commonly shut down until it is handed out.
 
 ```http
 GET /port/free?infrastructure=1&limit=50
