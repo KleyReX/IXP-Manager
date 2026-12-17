@@ -941,7 +941,10 @@ holds superuser privileges is a `409` (see *Superusers*).
 ### Removing a link
 
 `DELETE /member/{cust}/user/{u}` removes the link and its login history. If the member was the
-user's default, the default moves to the user's oldest remaining link.
+user's default, the default moves to the member of the user's oldest remaining link whose member
+is active and has not left — and only when there is none, to that of the oldest remaining link.
+IXP Manager refuses every API key of a user whose default member is inactive or has left, and
+only a web login would move the default on; the web takes whichever link comes first.
 
 **A user's last link is not removed.** A user without a member cannot log in, has no privilege and
 serves no purpose; the web UI never offers this, and crashes when it is done anyway — after deleting

@@ -2544,8 +2544,10 @@ paths:
       summary: Remove a user's access to a member
       description: |
         Mirrors `CustomerToUserController@delete`, in a transaction: the link and its login
-        history go, and if the member was the user's default, the default moves to the user's
-        oldest remaining link.
+        history go, and if the member was the user's default, the default moves to the member
+        of the user's oldest remaining link whose member is active and has not left - only
+        when there is none, to that of the oldest remaining link. IXP Manager refuses every API
+        key of a user whose default member is inactive or has left.
 
         **A user's last link is not removed** (`409`). A user without a member cannot log in and
         has no privilege; the web UI never offers this and crashes when it is done anyway, after

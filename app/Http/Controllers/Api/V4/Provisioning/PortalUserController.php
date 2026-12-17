@@ -585,8 +585,12 @@ class PortalUserController extends Controller
      * Remove a user's access to a member.
      *
      * Mirrors CustomerToUserController@delete, in a transaction: the link's login history and
-     * the link go, and if this was the user's default member, the default moves to the
-     * user's oldest remaining link.
+     * the link go, and if this was the user's default member, the default moves to another of
+     * the user's members - the one of the oldest remaining link whose member is active and has
+     * not left, and only when there is none, the one of the oldest remaining link. The web
+     * takes whichever link comes first, whatever its member's state; but IXP Manager refuses
+     * every API key of a user whose default member is inactive or has left (ApiAuthenticate),
+     * and only a web login moves the default on from there.
      *
      * A user's last link is not removed. IXP Manager has no use for a user without a member -
      * such a user cannot log in (LoginController refuses "not associated with any customers"),
@@ -626,7 +630,11 @@ class PortalUserController extends Controller
             $link->delete();
 
             if( (int)$u->custid === (int)$cust->id ) {
-                $u->custid = $u->customerToUser()->orderBy( 'id' )->value( 'customer_id' );
+                // "active and not left" as ApiAuthenticate and the login ask it:
+                $u->custid = $u->customerToUser()
+                        ->whereHas( 'customer', fn( Builder $q ) => $q->active()->notDeleted() )
+                        ->orderBy( 'id' )->value( 'customer_id' )
+                    ?? $u->customerToUser()->orderBy( 'id' )->value( 'customer_id' );
                 $u->save();
             }
 

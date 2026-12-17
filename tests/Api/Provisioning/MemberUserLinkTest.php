@@ -492,6 +492,36 @@ class MemberUserLinkTest extends TestCase
     }
 
     /**
+     * The new default member is one IXP Manager accepts as a default - active and not left -
+     * even when an older link leads to a member which has left: ApiAuthenticate refuses every
+     * key of a user whose default member is not active. Only when no such member remains does
+     * the oldest remaining link win.
+     */
+    public function testUnlinkingTheDefaultMemberPrefersAnActiveMember(): void
+    {
+        Mail::fake();
+
+        $user = $this->getCustUser();
+
+        $this->link( self::HEANET, $user->id )->assertStatus( 201 );
+        $this->link( self::INTERNAL, $user->id )->assertStatus( 201 );
+
+        // HEAnet, the older link, has left:
+        DB::table( 'cust' )->where( 'id', self::HEANET )->update( [ 'dateleave' => now()->subMonth()->format( 'Y-m-d' ) ] );
+
+        $this->api()->deleteJson( $this->url( self::IMAGINE, $user->id ) )->assertOk();
+        $this->assertSame( self::INTERNAL, (int)$user->fresh()->custid, 'the default moved to a member which has left' );
+
+        // with nothing but HEAnet left, the oldest link it is:
+        $admin = $this->getCustAdminUser();
+
+        $this->link( self::HEANET, $admin->id )->assertStatus( 201 );
+
+        $this->api()->deleteJson( $this->url( self::IMAGINE, $admin->id ) )->assertOk();
+        $this->assertSame( self::HEANET, (int)$admin->fresh()->custid );
+    }
+
+    /**
      * A user without a member cannot log in, and the web crashes on this. The API refuses, and
      * points at deleting the user instead.
      */
