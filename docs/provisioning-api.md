@@ -37,15 +37,17 @@ new member may have an AS number another member holds - see *An AS number in use
 `auto_ip.exclude` (`IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, default empty: addresses and networks
 `"auto"` never hands out - see *Creating a connection*), `snmp_poll.timeout_ms`, `.retries` and
 `.deadline` (`IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS`, `_RETRIES`, `_DEADLINE`, defaults 1000,
-5 and 0 for none: the bounds of an SNMP poll of a switch - see *Discovering switch ports*) and
+5 and 0 for none: the bounds of an SNMP poll of a switch - see *Discovering switch ports*),
 `readiness.snmp_max_age_minutes` (`IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES`, default
-60: how old the stored state of a switch port may be - see *Readiness*). The rate limit counts
-only requests which passed everything in front of it — the allow-lists, the key and its
-privilege, the ids in the path and `X-Correlation-Id` — so callers sharing an address do not
-share it and requests with an invalid key do not use it up. A request over the limit gets `429`
-with `Retry-After`. Every answer to a request which counted carries `X-RateLimit-Limit` and
-`X-RateLimit-Remaining`, an error of the endpoint included; a request refused before the limit
-gets neither, and with a zero limit no answer does.
+60: how old the stored state of a switch port may be - see *Readiness*) and
+`readiness.irrdb_max_age_hours` (`IXP_API_PROVISIONING_READINESS_IRRDB_MAX_AGE_HOURS`, default
+24: how old a member's IRRDB data may be). The rate limit counts only requests which passed
+everything in front of it — the allow-lists, the key and its privilege, the ids in the path and
+`X-Correlation-Id` — so callers sharing an address do not share it and requests with an invalid
+key do not use it up. A request over the limit gets `429` with `Retry-After`. Every answer to a
+request which counted carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`, an error of the
+endpoint included; a request refused before the limit gets neither, and with a zero limit no
+answer does.
 
 `allowed_ips` - the global list and the list of a key - is checked against the address Laravel
 reports for the request, which honours `TRUSTED_PROXIES` and `TRUSTED_HEADERS` (see
@@ -2806,8 +2808,22 @@ for `ready` and `ready_with_warnings`. `counts` has every status, with `0` for n
 | `port.link` | physical interface | from the switch port as the SNMP poll stored it: `fail` not up, for a connected interface - `pending` for one not connected yet; `warn` up at another speed than configured; `unknown` never polled, or not within `snmp_max_age_minutes`; `skip` on a switch which is not polled (inactive, polling off or no SNMP community) and for a disabled interface | `ifAdminStatus`, `ifOperStatus`, `ifHighSpeed` (the switch port's, as SNMP reports them), `speed` (configured), `lastSnmpPoll` |
 | `addresses.ip` | VLAN interface and protocol | `fail` for a protocol enabled without an address; `skip` for one not enabled. A VLAN interface with neither protocol has one check without a protocol: `fail` - `skip` in a private VLAN. | `vlan`, `vlan_name`, `enabled`, `address`, `hostname` |
 | `addresses.mac` | VLAN interface | `warn` without a configured MAC address | `vlan`, `mac_count` |
+| `irrdb.source` | member | `fail` for a member IRRDB filtered as a route server client (`rsclient` and `irrdbfilter` on a VLAN interface) without an IRRDB source - the route servers accept none of its prefixes, as the web UI warns when such a VLAN interface is saved; `skip` for one which is not | `irrdb` (`cust.irrdb`), `source` (the source's `source`, such as `RIPE`) |
+| `irrdb.filtering` | member | `warn` for a route server client which is not IRRDB filtered on every VLAN interface; `skip` for a member which is no route server client | `fully_filtered`, `more_specifics_allowed` (`rsmorespecifics` on a VLAN interface) |
+| `irrdb.prefixes`, `irrdb.asns` | protocol | from the stored IRRDB data and when the IRRDB tasks last updated it: `pending` before the first update is recorded, for up to `irrdb_max_age_hours` after `eligible_since` - `fail` after; `fail` with an update recorded and nothing stored; `warn` for an update older than `irrdb_max_age_hours`; `skip` where the tasks do not query the IRRDB (no source, or no IRRDB filtered route server client over the protocol) | `expected`, `stored`, `updated_at`, `eligible_since`, `query`, `max_age_hours` |
 
 An associate member has no connections: all checks after `users.admin` are skipped for it.
+
+**IRRDB data.** `irrdb.prefixes` and `irrdb.asns` are expected where the scheduled IRRDB update
+(`irrdb:update-prefix-db` and `irrdb:update-asn-db`, every six hours) and
+`POST /member/{cust}/irrdb/refresh` query the IRRDB for the protocol - `filtered` of
+`GET /member/{cust}/irrdb` and an IRRDB source; `query` is what they ask for, the member's AS
+macro or AS number. `updated_at` is when an update was last recorded - only an update which
+found something is - and `stored` whether anything is stored now: an indexed lookup, not a
+count; `GET /member/{cust}/irrdb` counts. `eligible_since` is the last change of the member or
+of one of its IRRDB filtered route server client VLAN interfaces (their `updated_at`): what is
+not fetched within `irrdb_max_age_hours` of it fails - the scheduled update has run several times
+by then, and something stops it.
 
 **Current, has left, left.** `member.current` reports three answers to "is the member still
 here?", and they differ:
@@ -2824,14 +2840,18 @@ On its leave date a member has `left` and is still current; with a leave date ah
 `has_left` and has not `left`. The check fails once the member has `left`, and warns while a
 leave date lies ahead.
 
-The checks of connections and ports call the logic IXP Manager decides these things with: the
-member's type, status and dates through `Customer` and `GET /member/{cust}`'s `is_current`, the
-configuration of a connection through the web UI's diagnostics. Their thresholds are
+The checks call the logic IXP Manager decides these things with: the member's type, status and
+dates through `Customer` and `GET /member/{cust}`'s `is_current`, the configuration of a
+connection through the web UI's diagnostics, IRRDB filtering through the predicates the IRRDB
+tasks apply. Their thresholds are
 configurable: `ixp_api.provisioning.readiness.snmp_max_age_minutes`
 (`IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES`, default 60 - the hour after which the
-web UI's port diagnostics call the stored state stale; the poll runs every five minutes).
+web UI's port diagnostics call the stored state stale; the poll runs every five minutes) and
+`ixp_api.provisioning.readiness.irrdb_max_age_hours`
+(`IXP_API_PROVISIONING_READINESS_IRRDB_MAX_AGE_HOURS`, default 24 - the day after which the web
+UI's IRRDB diagnostics call the data stale).
 
-The answer costs a fixed number of queries, however many connections the member has - about a
+The answer costs a fixed number of queries, however many connections the member has - about two
 dozen.
 
 ## Validation

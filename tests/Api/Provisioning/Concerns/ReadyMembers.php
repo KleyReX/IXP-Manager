@@ -22,6 +22,8 @@ namespace Tests\Api\Provisioning\Concerns;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Carbon\CarbonInterface;
+
 use Illuminate\Support\Facades\{
     DB,
     Mail
@@ -98,6 +100,46 @@ trait ReadyMembers
         $this->snmpState( $this->onlyPhysicalInterface( $vi ) );
 
         return Customer::findOrFail( $id );
+    }
+
+    /**
+     * Make all the member's VLAN interfaces route server clients with IRRDB filtering, give it
+     * the RIPE IRRDB source, and store its IRRDB data as the IRRDB tasks store it.
+     *
+     * @param  Customer                 $c
+     * @param  CarbonInterface|null     $updated  when the data was last updated, for every kind and protocol; null for never
+     * @param  bool                     $stored   whether a prefix and an ASN are stored per protocol
+     * @param  CarbonInterface|null     $changed  when the member and its VLAN interfaces were last changed - now by default
+     *
+     * @return void
+     */
+    protected function filterByIrrdb( Customer $c, ?CarbonInterface $updated = null, bool $stored = true, ?CarbonInterface $changed = null ): void
+    {
+        $changed ??= now();
+
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [
+            'irrdb' => DB::table( 'irrdbconfig' )->where( 'source', 'RIPE' )->value( 'id' ), 'updated_at' => $changed,
+        ] );
+
+        DB::table( 'vlaninterface' )
+            ->whereIn( 'virtualinterfaceid', VirtualInterface::where( 'custid', $c->id )->pluck( 'id' ) )
+            ->update( [ 'rsclient' => true, 'irrdbfilter' => true, 'updated_at' => $changed ] );
+
+        if( $updated ) {
+            DB::table( 'irrdb_update_logs' )->updateOrInsert( [ 'cust_id' => $c->id ], [
+                'prefix_v4' => $updated, 'prefix_v6' => $updated, 'asn_v4' => $updated, 'asn_v6' => $updated,
+                'created_at' => $updated, 'updated_at' => $updated,
+            ] );
+        }
+
+        if( $stored ) {
+            foreach( [ 4 => '192.0.2.0/24', 6 => '2001:db8::/32' ] as $p => $prefix ) {
+                DB::table( 'irrdb_prefix' )->insert( [ 'customer_id' => $c->id, 'prefix' => $prefix, 'protocol' => $p,
+                    'first_seen' => now(), 'last_seen' => now() ] );
+                DB::table( 'irrdb_asn' )->insert( [ 'customer_id' => $c->id, 'asn' => $c->autsys, 'protocol' => $p,
+                    'first_seen' => now(), 'last_seen' => now() ] );
+            }
+        }
     }
 
     /**

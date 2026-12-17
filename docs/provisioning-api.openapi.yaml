@@ -84,6 +84,7 @@ info:
     | `IXP_API_PROVISIONING_SNMP_POLL_RETRIES` | `5` | the same: how often a request without an answer is repeated before the poll stops |
     | `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE` | `0` | the same: seconds after which the poll stops; `0` for none. Set it below what the web server and proxies wait for an answer |
     | `IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES` | `60` | how old the state of a switch port stored by the SNMP poll may be before `GET /member/{cust}/readiness` cannot tell its link |
+    | `IXP_API_PROVISIONING_READINESS_IRRDB_MAX_AGE_HOURS` | `24` | how old a member's IRRDB data may be before `GET /member/{cust}/readiness` warns, and how long after the member became IRRDB filtered it may still be missing |
 
     ## Conventions
 
@@ -7735,8 +7736,8 @@ paths:
       summary: Whether a member is set up completely, and if not, what is missing
       description: |
         A verdict - `ready`, `ready_with_warnings`, `unknown`, `pending` or `not_ready` - and
-        the checks it rests on: the member, its users, connections, ports and addresses. Each
-        check has a stable `id` and `key`, a `status` and fixed `data` keys (see
+        the checks it rests on: the member, its users, connections, ports, addresses and IRRDB
+        data. Each check has a stable `id` and `key`, a `status` and fixed `data` keys (see
         `ReadinessCheck`). The heaviest status decides the verdict: `fail`, then `pending`, then
         `unknown`, then `warn`; a skipped check does not count.
 
@@ -12591,6 +12592,10 @@ components:
         | `port.link` | physical interface | `ifAdminStatus`, `ifOperStatus`, `ifHighSpeed`, `speed`, `lastSnmpPoll` |
         | `addresses.ip` | VLAN interface and protocol | `vlan`, `vlan_name`, `enabled`, `address`, `hostname` |
         | `addresses.mac` | VLAN interface | `vlan`, `mac_count` |
+        | `irrdb.source` | member | `irrdb`, `source` |
+        | `irrdb.filtering` | member | `fully_filtered`, `more_specifics_allowed` |
+        | `irrdb.prefixes` | member and protocol | `expected`, `stored`, `updated_at`, `eligible_since`, `query`, `max_age_hours` |
+        | `irrdb.asns` | member and protocol | `expected`, `stored`, `updated_at`, `eligible_since`, `query`, `max_age_hours` |
 
         `is_current` is `GET /member/{cust}`'s (true through the leave date itself), `has_left`
         too (any leave date is set); `left` is true once the leave date is today or earlier.
@@ -12606,10 +12611,11 @@ components:
           type: string
           enum: [ member.current, member.status, member.type, member.asn, member.contact,
                   users.enabled, users.admin, connection.present, connection.config,
-                  port.status, port.link, addresses.ip, addresses.mac ]
+                  port.status, port.link, addresses.ip, addresses.mac, irrdb.source,
+                  irrdb.filtering, irrdb.prefixes, irrdb.asns ]
         group:
           type: string
-          enum: [ member, users, connection, port, addresses ]
+          enum: [ member, users, connection, port, addresses, irrdb ]
           description: The part of `id` before the dot.
         status:
           $ref: '#/components/schemas/ReadinessStatus'

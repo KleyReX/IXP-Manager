@@ -30,6 +30,8 @@ use Illuminate\Support\Collection;
 use IXP\Models\{
     Customer,
     CustomerToUser,
+    IrrdbAsn,
+    IrrdbPrefix,
     PhysicalInterface,
     User,
     VirtualInterface,
@@ -39,7 +41,11 @@ use IXP\Models\{
 use IXP\Services\Diagnostics\DiagnosticResult;
 use IXP\Services\Diagnostics\Suites\VirtualInterfaceDiagnosticSuite;
 
-use IXP\Support\Provisioning\AsnGuard;
+use IXP\Support\Provisioning\{
+    AsnGuard,
+    MemberIrrdb
+};
+
 use IXP\Support\Provisioning\Presenters\MemberPresenter;
 
 use OSS_SNMP\MIBS\Iface;
@@ -50,7 +56,7 @@ use OSS_SNMP\MIBS\Iface;
  * Reads the database only, and writes nothing: no switch, route server or other system is
  * asked, and nothing is locked. The checks call what IXP Manager decides these things with
  * rather than restating it - the member predicates of Customer, MemberPresenter's `is_current`,
- * the checks of VirtualInterfaceDiagnosticSuite.
+ * the checks of VirtualInterfaceDiagnosticSuite, and MemberIrrdb for what the IRRDB tasks do.
  *
  * Every check has an id from CHECKS and exactly the data keys listed there. A check which
  * applies to connections, interfaces or VLAN interfaces is reported once per subject; where a
@@ -85,6 +91,10 @@ final class ReadinessInspector
         'port.link'             => [ 'ifAdminStatus', 'ifOperStatus', 'ifHighSpeed', 'speed', 'lastSnmpPoll' ],
         'addresses.ip'          => [ 'vlan', 'vlan_name', 'enabled', 'address', 'hostname' ],
         'addresses.mac'         => [ 'vlan', 'mac_count' ],
+        'irrdb.source'          => [ 'irrdb', 'source' ],
+        'irrdb.filtering'       => [ 'fully_filtered', 'more_specifics_allowed' ],
+        'irrdb.prefixes'        => [ 'expected', 'stored', 'updated_at', 'eligible_since', 'query', 'max_age_hours' ],
+        'irrdb.asns'            => [ 'expected', 'stored', 'updated_at', 'eligible_since', 'query', 'max_age_hours' ],
     ];
 
     /**
@@ -125,6 +135,7 @@ final class ReadinessInspector
         $report->add( ...$this->connections( $c, $vis ) );
         $report->add( ...$this->ports( $c, $pis ) );
         $report->add( ...$this->addresses( $c, $vlis ) );
+        $report->add( ...$this->irrdb( $c, $vlis ) );
 
         return $report;
     }
@@ -142,6 +153,8 @@ final class ReadinessInspector
         return MemberPresenter::withIsCurrent( Customer::query() )
             ->with( [
                 'customerToUser.user',
+                'irrdbConfig',
+                'irrdbUpdateLog',
                 'virtualInterfaces.physicalInterfaces.switchPort.switcher.infrastructureModel',
                 'virtualInterfaces.vlanInterfaces' => fn( $q ) => $q->withCount( 'layer2addresses' ),
                 'virtualInterfaces.vlanInterfaces.vlan',
@@ -538,6 +551,118 @@ final class ReadinessInspector
             !$data[ 'enabled' ]                 => [ Status::Skip, "IPv{$p} is not enabled on the VLAN interface.", $data ],
             $data[ 'address' ] === null         => [ Status::Fail, "IPv{$p} is enabled on the VLAN interface, but it has no IPv{$p} address.", $data ],
             default                             => [ Status::Pass, "The VLAN interface has an IPv{$p} address.", $data ],
+        };
+    }
+
+    // ---- irrdb ----------------------------------------------------------------------------
+
+    /**
+     * The member's IRRDB source and data as the IRRDB tasks (UpdatePrefixDb / UpdateAsnDb) see
+     * them. Whether data is stored is asked per kind and protocol with exists() - one indexed
+     * lookup each, nothing counted.
+     *
+     * @param  Customer                         $c
+     * @param  Collection<int,VlanInterface>    $vlis
+     *
+     * @return list<Check>
+     */
+    private function irrdb( Customer $c, Collection $vlis ): array
+    {
+        $checks = [
+            $this->check( 'irrdb.source', $c, function() use( $c ) {
+                $data = [ 'irrdb' => $c->irrdb, 'source' => $c->irrdbConfig?->source ];
+
+                // the condition under which the web UI warns when a VLAN interface is saved
+                return match( true ) {
+                    !$c->irrdbFiltered()    => [ Status::Skip, 'The member is not IRRDB filtered as a route server client.', $data ],
+                    !$c->irrdbConfig        => [ Status::Fail, 'The member is IRRDB filtered as a route server client, but has no IRRDB source - '
+                                                    . 'the route servers accept none of its prefixes.', $data ],
+                    default                 => [ Status::Pass, "The member's IRRDB source is {$c->irrdbConfig->source}.", $data ],
+                };
+            } ),
+
+            $this->check( 'irrdb.filtering', $c, function() use( $c ) {
+                if( !$c->routeServerClient() ) {
+                    return [ Status::Skip, 'The member is not a route server client.', [ 'fully_filtered' => null, 'more_specifics_allowed' => null ] ];
+                }
+
+                $data = [ 'fully_filtered' => $c->fullyIrrdbFiltered(), 'more_specifics_allowed' => $c->irrdbMoreSpecificsAllowed() ];
+
+                return $data[ 'fully_filtered' ]
+                    ? [ Status::Pass, 'The member is IRRDB filtered on all its route server sessions.', $data ]
+                    : [ Status::Warn, 'The member is a route server client, but not IRRDB filtered on every VLAN interface.', $data ];
+            } ),
+        ];
+
+        $filtered = null;
+
+        foreach( [ 'prefix' => 'irrdb.prefixes', 'asn' => 'irrdb.asns' ] as $type => $id ) {
+            foreach( MemberIrrdb::PROTOCOLS as $p ) {
+                $checks[] = $this->check( $id, $c, function() use( $c, $vlis, $type, $p, &$filtered ) {
+                    $filtered ??= MemberIrrdb::filtered( $c );
+
+                    return $this->irrdbData( $c, $vlis, $type, $p, $c->irrdbConfig !== null && $filtered[ "ipv{$p}" ] );
+                }, 'member', null, $p );
+            }
+        }
+
+        return $checks;
+    }
+
+    /**
+     * The member's IRRDB prefixes or ASNs for one protocol: expected where the tasks query them
+     * (an IRRDB source, a route server client over the protocol, IRRDB filtered); last updated
+     * when irrdb_update_logs says - the tasks record a successful update only, not one which
+     * found nothing.
+     *
+     * Never updated is pending within ixp_api.provisioning.readiness.irrdb_max_age_hours of the
+     * last change of the member or of one of its IRRDB filtered route server client VLAN
+     * interfaces - the scheduled update runs every six hours - and failed after.
+     *
+     * @param  Customer                         $c
+     * @param  Collection<int,VlanInterface>    $vlis
+     * @param  string                           $type      `prefix` or `asn`
+     * @param  int                              $p
+     * @param  bool                             $expected
+     *
+     * @return array{0: Status, 1: string, 2: array<string,mixed>}
+     */
+    private function irrdbData( Customer $c, Collection $vlis, string $type, int $p, bool $expected ): array
+    {
+        $maxAge  = config( 'ixp_api.provisioning.readiness.irrdb_max_age_hours', 24 );
+        $updated = MemberIrrdb::updatedAt( $c )[ $type ][ "ipv{$p}" ];
+
+        $since = $vlis->filter( fn( VlanInterface $vli ) => $vli->rsclient && $vli->irrdbfilter )
+            ->map( fn( VlanInterface $vli ) => $vli->updated_at )
+            ->push( $c->updated_at )
+            ->filter()
+            ->max();
+
+        $model = $type === 'prefix' ? IrrdbPrefix::class : IrrdbAsn::class;
+
+        $data = [
+            'expected'          => $expected,
+            'stored'            => $expected ? $model::where( 'customer_id', $c->id )->where( 'protocol', $p )->exists() : null,
+            'updated_at'        => $updated,
+            'eligible_since'    => $since?->toIso8601String(),
+            'query'             => MemberIrrdb::query( $c )[ "ipv{$p}" ],
+            'max_age_hours'     => $maxAge,
+        ];
+
+        $what = ( $type === 'prefix' ? 'prefixes' : 'ASNs' ) . " for IPv{$p}";
+
+        return match( true ) {
+            !$c->irrdbConfig        => [ Status::Skip, 'The member has no IRRDB source.', $data ],
+            !$expected              => [ Status::Skip, "The member is not an IRRDB filtered route server client over IPv{$p}.", $data ],
+            $updated === null && $since !== null && $since->gte( now()->subHours( $maxAge ) )
+                                    => [ Status::Pending, "The member's IRRDB {$what} have not been fetched yet - the scheduled IRRDB update "
+                                            . 'or POST member/{cust}/irrdb/refresh fetches them.', $data ],
+            $updated === null       => [ Status::Fail, "No update of the member's IRRDB {$what} is recorded, although it has been IRRDB "
+                                            . "filtered for more than {$maxAge} hours.", $data ],
+            !$data[ 'stored' ]      => [ Status::Fail, "No IRRDB {$what} of the member are stored, although they were updated at {$updated}.", $data ],
+            Carbon::parse( $updated )->lt( now()->subHours( $maxAge ) )
+                                    => [ Status::Warn, "The member's IRRDB {$what} were last updated more than {$maxAge} hours ago, at {$updated}.", $data ],
+            default                 => [ Status::Pass, "The member's IRRDB {$what} were updated at {$updated}.", $data ],
         };
     }
 

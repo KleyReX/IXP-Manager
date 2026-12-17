@@ -386,6 +386,15 @@ return [
             | hour after which the web UI's port diagnostics call it stale.
             */
             'snmp_max_age_minutes' => (int) env( 'IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES', 60 ),
+
+            /*
+            | How old a member's IRRDB data may be, in hours, before it is
+            | stale - and how long after a member becomes IRRDB filtered its
+            | data may still be missing. The scheduled IRRDB update runs every
+            | six hours; the default is the day after which the web UI's IRRDB
+            | diagnostics call the data stale.
+            */
+            'irrdb_max_age_hours' => (int) env( 'IXP_API_PROVISIONING_READINESS_IRRDB_MAX_AGE_HOURS', 24 ),
         ],
     ],
 

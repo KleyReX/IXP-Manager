@@ -51,7 +51,7 @@ use Tests\TestCase;
 
 /**
  * GET member/{cust}/readiness: the answer, its guards, and the checks of the member, its users,
- * connections, ports and addresses.
+ * connections, ports, addresses and IRRDB data.
  *
  * @author     KleyReX
  * @category   IXP
@@ -64,10 +64,10 @@ class ReadinessTest extends TestCase
     use ReadyMembers;
 
     /**
-     * The queries ReadinessInspector::inspect() runs for a member with connections - however
-     * many it has.
+     * The queries ReadinessInspector::inspect() runs for an IRRDB filtered route server client
+     * with connections in one VLAN - however many it has.
      */
-    private const int QUERIES = 12;
+    private const int QUERIES = 26;
 
     // ------------------------------------------------------------------------------ helpers
 
@@ -197,7 +197,16 @@ class ReadinessTest extends TestCase
 
         // never polled in the CI data
         $this->assertSame( 'unknown', $this->checkOf( $r, 'port.link:physical_interface=1' )[ 'status' ] );
-        $r->assertJsonPath( 'readiness.verdict', 'unknown' );
+
+        // the CI data has IRRDB prefixes, but no update of them recorded
+        $prefixes = $this->checkOf( $r, 'irrdb.prefixes:ipv4' );
+        $this->assertSame( 'fail', $prefixes[ 'status' ] );
+        $this->assertTrue( $prefixes[ 'data' ][ 'expected' ] );
+        $this->assertTrue( $prefixes[ 'data' ][ 'stored' ] );
+        $this->assertNull( $prefixes[ 'data' ][ 'updated_at' ] );
+        $this->assertSame( 'pass', $this->checkOf( $r, 'irrdb.source' )[ 'status' ] );
+
+        $r->assertJsonPath( 'readiness.verdict', 'not_ready' );
     }
 
     public function test_an_unknown_member_or_an_id_which_is_not_a_number_is_404(): void
@@ -233,11 +242,10 @@ class ReadinessTest extends TestCase
         $c  = $this->readyMember( 'readyro' );
         $sp = DB::table( 'switchport' )->where( 'id', $this->onlyPhysicalInterface( $this->onlyConnection( $c ) )->switchportid )->first();
 
-        $ping      = $this->writesOf( fn() => $this->provisioning( 'GET', 'ping' )->assertOk() );
-        $readiness = $this->writesOf( fn() => $this->readiness( $c )->assertOk() );
+        $writes = $this->writesOf( fn() => $this->readiness( $c )->assertOk() );
 
-        // nothing but what every request writes - when the key was last used, at most
-        $this->assertSame( $ping, $readiness );
+        // nothing but what authentication writes for every request: when the key was last used
+        $this->assertSame( [], array_values( array_filter( $writes, fn( string $q ) => !str_starts_with( $q, 'update `api_keys` set `last_seen_at`' ) ) ) );
 
         $this->assertEquals( $sp, DB::table( 'switchport' )->where( 'id', $sp->id )->first() );
     }
@@ -245,6 +253,7 @@ class ReadinessTest extends TestCase
     public function test_the_number_of_queries_does_not_grow_with_the_connections(): void
     {
         $c = $this->readyMember( 'readyqueries' );
+        $this->filterByIrrdb( $c, now() );
 
         $this->assertSame( self::QUERIES, $this->queriesOf( $c ) );
 
@@ -255,6 +264,8 @@ class ReadinessTest extends TestCase
         $this->provisioning( 'POST', "connection/{$second->id}/physical-interface", [
             'switch' => 1, 'switchportid' => $this->freePort( 1 )->id, 'speed' => 10000,
         ] )->assertStatus( 201 );
+
+        $this->filterByIrrdb( $c, now(), false );
 
         $this->assertSame( self::QUERIES, $this->queriesOf( $c->fresh() ) );
     }
@@ -579,6 +590,187 @@ class ReadinessTest extends TestCase
         // ... which a private VLAN does not need
         DB::table( 'vlan' )->where( 'id', 1 )->update( [ 'private' => true ] );
         $this->assertSame( 'skip', $this->checkOf( $this->readiness( $c ), "addresses.ip:vlan_interface={$vli->id}" )[ 'status' ] );
+    }
+
+    // ------------------------------------------------------------------------------ irrdb
+
+    public function test_irrdb_checks_skip_a_member_which_is_not_filtered(): void
+    {
+        $c = $this->readyMember( 'readynoirrdb' );
+
+        $r = $this->readiness( $c );
+
+        $this->assertContract( $r );
+
+        foreach( [ 'irrdb.source', 'irrdb.filtering', 'irrdb.prefixes:ipv4', 'irrdb.prefixes:ipv6', 'irrdb.asns:ipv4', 'irrdb.asns:ipv6' ] as $key ) {
+            $this->assertSame( 'skip', $this->checkOf( $r, $key )[ 'status' ], $key );
+        }
+
+        $this->assertSame( [ 'fully_filtered' => null, 'more_specifics_allowed' => null ], $this->checkOf( $r, 'irrdb.filtering' )[ 'data' ] );
+        $this->assertSame( [ 'irrdb' => null, 'source' => null ], $this->checkOf( $r, 'irrdb.source' )[ 'data' ] );
+
+        // a route server client which is not IRRDB filtered
+        DB::table( 'vlaninterface' )->where( 'id', $this->onlyVlanInterface( $this->onlyConnection( $c ) )->id )
+            ->update( [ 'rsclient' => true, 'irrdbfilter' => false ] );
+
+        $r = $this->readiness( $c );
+
+        $this->assertSame( 'skip', $this->checkOf( $r, 'irrdb.source' )[ 'status' ] );
+        $this->assertSame( 'skip', $this->checkOf( $r, 'irrdb.prefixes:ipv4' )[ 'status' ] );
+
+        $filtering = $this->checkOf( $r, 'irrdb.filtering' );
+        $this->assertSame( 'warn', $filtering[ 'status' ] );
+        $this->assertSame( [ 'fully_filtered' => false, 'more_specifics_allowed' => false ], $filtering[ 'data' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'ready_with_warnings' );
+    }
+
+    public function test_irrdb_filtering_without_a_source_fails(): void
+    {
+        $c = $this->readyMember( 'readynosource' );
+        $this->filterByIrrdb( $c, now() );
+
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'irrdb' => null ] );
+
+        $r = $this->readiness( $c );
+
+        $this->assertContract( $r );
+
+        $source = $this->checkOf( $r, 'irrdb.source' );
+        $this->assertSame( 'fail', $source[ 'status' ] );
+        $this->assertSame( [ 'irrdb' => null, 'source' => null ], $source[ 'data' ] );
+
+        // nothing is queried without a source
+        $this->assertSame( 'skip', $this->checkOf( $r, 'irrdb.prefixes:ipv4' )[ 'status' ] );
+        $this->assertFalse( $this->checkOf( $r, 'irrdb.prefixes:ipv4' )[ 'data' ][ 'expected' ] );
+
+        $r->assertJsonPath( 'readiness.verdict', 'not_ready' );
+    }
+
+    public function test_irrdb_data_as_the_tasks_recorded_it(): void
+    {
+        $c = $this->readyMember( 'readyirrdb', [ 'autsys' => 65554 ] );
+
+        $this->filterByIrrdb( $c, now()->subHour() );
+
+        $r = $this->readiness( $c );
+
+        $this->assertContract( $r );
+        $r->assertJsonPath( 'readiness.verdict', 'ready' );
+
+        $source = $this->checkOf( $r, 'irrdb.source' );
+        $this->assertSame( 'pass', $source[ 'status' ] );
+        $this->assertSame( 'RIPE', $source[ 'data' ][ 'source' ] );
+
+        $filtering = $this->checkOf( $r, 'irrdb.filtering' );
+        $this->assertSame( 'pass', $filtering[ 'status' ] );
+        $this->assertSame( [ 'fully_filtered' => true, 'more_specifics_allowed' => false ], $filtering[ 'data' ] );
+
+        foreach( [ 'irrdb.prefixes', 'irrdb.asns' ] as $id ) {
+            foreach( [ 4, 6 ] as $p ) {
+                $check = $this->checkOf( $r, "{$id}:ipv{$p}" );
+
+                $this->assertSame( 'pass', $check[ 'status' ], $check[ 'key' ] );
+                $this->assertSame( [ 'type' => 'member', 'id' => $c->id ], $check[ 'subject' ] );
+                $this->assertSame( $p, $check[ 'protocol' ] );
+                $this->assertTrue( $check[ 'data' ][ 'expected' ] );
+                $this->assertTrue( $check[ 'data' ][ 'stored' ] );
+                $this->assertSame( 'as65554', $check[ 'data' ][ 'query' ] );
+                $this->assertSame( 24, $check[ 'data' ][ 'max_age_hours' ] );
+                $this->assertEqualsWithDelta( now()->subHour()->getTimestamp(), strtotime( $check[ 'data' ][ 'updated_at' ] ), 5 );
+                $this->assertNotNull( $check[ 'data' ][ 'eligible_since' ] );
+            }
+        }
+
+        // the AS macro is what is queried
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'peeringmacro' => 'AS-READINESS' ] );
+        $this->assertSame( 'AS-READINESS', $this->checkOf( $this->readiness( $c ), 'irrdb.asns:ipv6' )[ 'data' ][ 'query' ] );
+
+        // more specifics
+        DB::table( 'vlaninterface' )->where( 'id', $this->onlyVlanInterface( $this->onlyConnection( $c ) )->id )->update( [ 'rsmorespecifics' => true ] );
+        $filtering = $this->checkOf( $this->readiness( $c ), 'irrdb.filtering' );
+        $this->assertSame( 'pass', $filtering[ 'status' ] );
+        $this->assertTrue( $filtering[ 'data' ][ 'more_specifics_allowed' ] );
+    }
+
+    public function test_irrdb_data_not_fetched_yet_is_pending_then_failed(): void
+    {
+        // just made an IRRDB filtered route server client
+        $c = $this->readyMember( 'readyirrdbnew' );
+        $this->filterByIrrdb( $c, null, false );
+
+        $r = $this->readiness( $c );
+
+        $check = $this->checkOf( $r, 'irrdb.prefixes:ipv4' );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertSame( [ true, false, null ], [ $check[ 'data' ][ 'expected' ], $check[ 'data' ][ 'stored' ], $check[ 'data' ][ 'updated_at' ] ] );
+        $this->assertSame( 'pending', $this->checkOf( $r, 'irrdb.asns:ipv6' )[ 'status' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'pending' );
+
+        // made one longer ago than the IRRDB data may be old
+        $this->filterByIrrdb( $c, null, false, now()->subHours( 25 ) );
+
+        $r = $this->readiness( $c );
+
+        $check = $this->checkOf( $r, 'irrdb.prefixes:ipv4' );
+        $this->assertSame( 'fail', $check[ 'status' ] );
+        $this->assertEqualsWithDelta( now()->subHours( 25 )->getTimestamp(), strtotime( $check[ 'data' ][ 'eligible_since' ] ), 5 );
+        $r->assertJsonPath( 'readiness.verdict', 'not_ready' );
+
+        // a later change of the member or its VLAN interface starts the time again
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'updated_at' => now()->subHour() ] );
+        $this->assertSame( 'pending', $this->checkOf( $this->readiness( $c ), 'irrdb.prefixes:ipv4' )[ 'status' ] );
+
+        // and the limit is configurable
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'updated_at' => now()->subHours( 25 ) ] );
+        config( [ 'ixp_api.provisioning.readiness.irrdb_max_age_hours' => 48 ] );
+        $check = $this->checkOf( $this->readiness( $c ), 'irrdb.prefixes:ipv4' );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertSame( 48, $check[ 'data' ][ 'max_age_hours' ] );
+    }
+
+    public function test_irrdb_data_updated_long_ago_or_updated_to_nothing(): void
+    {
+        $c = $this->readyMember( 'readyirrdbold' );
+
+        // two days old
+        $this->filterByIrrdb( $c, now()->subDays( 2 ), true, now()->subDays( 3 ) );
+
+        $r = $this->readiness( $c );
+
+        $this->assertSame( 'warn', $this->checkOf( $r, 'irrdb.prefixes:ipv4' )[ 'status' ] );
+        $this->assertSame( 'warn', $this->checkOf( $r, 'irrdb.asns:ipv6' )[ 'status' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'ready_with_warnings' );
+
+        config( [ 'ixp_api.provisioning.readiness.irrdb_max_age_hours' => 72 ] );
+        $this->assertSame( 'pass', $this->checkOf( $this->readiness( $c ), 'irrdb.prefixes:ipv4' )[ 'status' ] );
+
+        // updated, but nothing stored
+        DB::table( 'irrdb_prefix' )->where( 'customer_id', $c->id )->where( 'protocol', 6 )->delete();
+
+        $r = $this->readiness( $c );
+
+        $check = $this->checkOf( $r, 'irrdb.prefixes:ipv6' );
+        $this->assertSame( 'fail', $check[ 'status' ] );
+        $this->assertFalse( $check[ 'data' ][ 'stored' ] );
+        $this->assertSame( 'pass', $this->checkOf( $r, 'irrdb.prefixes:ipv4' )[ 'status' ] );
+        $this->assertSame( 'pass', $this->checkOf( $r, 'irrdb.asns:ipv6' )[ 'status' ] );
+    }
+
+    public function test_irrdb_data_of_a_protocol_which_is_not_routed_is_not_expected(): void
+    {
+        $c = $this->readyMember( 'readyirrdbv4' );
+        $this->filterByIrrdb( $c, null, false );
+
+        DB::table( 'vlaninterface' )->where( 'id', $this->onlyVlanInterface( $this->onlyConnection( $c ) )->id )->update( [ 'ipv6enabled' => false ] );
+
+        $r = $this->readiness( $c );
+
+        $this->assertSame( 'pending', $this->checkOf( $r, 'irrdb.prefixes:ipv4' )[ 'status' ] );
+
+        $check = $this->checkOf( $r, 'irrdb.prefixes:ipv6' );
+        $this->assertSame( 'skip', $check[ 'status' ] );
+        $this->assertFalse( $check[ 'data' ][ 'expected' ] );
+        $this->assertNull( $check[ 'data' ][ 'stored' ] );
     }
 
     // ------------------------------------------------------------------------------ verdict
