@@ -85,6 +85,7 @@ info:
     | `IXP_API_PROVISIONING_MANAGE_SUPERUSERS` | `false` | let the API grant superuser privileges and change superusers (see below) |
     | `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` | `0,1` | switch port types which can be ordered: `0` unset, `1` peering; nothing else counts, and a value with neither means `1` |
     | `IXP_API_PROVISIONING_DUPLICATE_ASN` | `allow` | what creating a member does with an AS number another member holds, where the request does not say (`duplicate_asn`): `allow`, `allow_if_left` or `refuse`; any other value is read as `refuse` and logged as an error |
+    | `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE` | `""` | addresses and networks `"auto"` never hands out, in any VLAN: comma-separated, IPv4 and IPv6 mixed, each an address or a network starting at its first address; explicit addresses are not restricted. An entry which is neither makes `"auto"` a `503` in every VLAN (`reason: auto_ip_exclude_invalid`) and is logged as an error |
     | `IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS` | `1000` | `POST /switch/{switch}/snmp-poll`: the timeout of one attempt of an SNMP request, in milliseconds - that of `switch:snmp-poll` |
     | `IXP_API_PROVISIONING_SNMP_POLL_RETRIES` | `5` | the same: how often a request without an answer is repeated before the poll stops |
     | `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE` | `0` | the same: seconds after which the poll stops; `0` for none. Set it below what the web server and proxies wait for an answer |
