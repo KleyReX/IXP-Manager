@@ -1067,8 +1067,9 @@ IXP_API_PROVISIONING_MANAGE_SUPERUSERS=true
   `422` on `privs` (`user.privs`) — on an internal member too, where the web rule would allow it.
 - **A user who holds privilege 3 on any member is left alone.** `PATCH` and `DELETE /user/{u}`,
   `POST /user/{u}/welcome-email`, and `POST`, `PATCH` and `DELETE /member/{cust}/user/{u}` answer
-  `409`, whichever member the request names. Reading and finding such a user (`GET /user?privs=3`)
-  work as before.
+  `409`, whichever member the request names, as does `POST /onboarding` whose `user` section links
+  such a user (`"reason": "superuser"`, and nothing is created). Reading and finding such a user
+  (`GET /user?privs=3`) work as before.
 
 Without this, whoever holds the key — the calling system, or anybody who got hold of the key —
 could create an administrator account of their own, or take one over by changing its address

@@ -28,7 +28,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use IXP\Support\Provisioning\ReferenceConflict;
 
 /**
- * Links an external system's reference to what it created here.
+ * Links an external system's reference to what it created here - or, for a user, linked.
  *
  * @property int         $id
  * @property string      $reference
@@ -144,7 +144,7 @@ class ProvisioningReference extends Model
 
     /**
      * The answer to a repeated onboarding request: what the first call with this reference
-     * created, as far as it still exists.
+     * created or linked, as far as it still exists.
      *
      * A repeat is answered only if it is one: the same order, from the same user. A reference
      * which another order or another user recorded is refused rather than replayed - the caller
@@ -152,9 +152,9 @@ class ProvisioningReference extends Model
      * kept is compared by user only.
      *
      * The member is always there - without it there is nothing to replay and null is returned.
-     * `user` and `connection` are present when the first call created them and they still
-     * exist. A caller retrying after a timeout never saw the first response, so the replay is
-     * its only way to learn those ids: there is no endpoint which lists a member's users.
+     * `user` and `connection` are present when the first call created them (or linked the user)
+     * and they still exist. A caller retrying after a timeout never saw the first response, so the
+     * replay is its only way to learn those ids: there is no endpoint which lists a member's users.
      *
      * References recorded before user and connection were recorded carry the member only.
      *
