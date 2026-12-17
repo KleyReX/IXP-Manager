@@ -28,14 +28,20 @@ use IXP\Http\Requests\User\Delete;
 /**
  * Provisioning API - DeleteUser request
  *
- * The web delete request, unchanged: no rules, and checks which apply to custadmins only
- * (a custadmin may delete only a user of their own member who has no other member). A
- * provisioning key is always a superuser's, so for this API the inherited checks are a no-op
- * today. Extending rather than bypassing keeps it that way only for as long as upstream agrees:
- * should User\Delete ever gain a check which applies to superusers, it applies here too, and
- * UserRulesParityTest notices a rule.
+ * The web delete request: no rules, and checks which apply to custadmins only (a custadmin may
+ * delete only a user of their own member who has no other member). A provisioning key is always
+ * a superuser's, so for this API the inherited checks are a no-op today. Extending rather than
+ * bypassing keeps it that way only for as long as upstream agrees: should User\Delete ever gain
+ * a check which applies to superusers, it applies here too, and UserRulesParityTest notices a
+ * rule.
  *
- * What it adds is protection for the inherited checks, which read the user from `$this->u`.
+ * The delta adds `all_members`, the caller's confirmation that a user who has access to more
+ * than one member is to be deleted - and with it that access ends for all of them. Without it,
+ * PortalUserController::destroy() refuses such a user with 409. The web asks a custadmin for
+ * no such thing because it refuses them outright; a superuser is not asked either, but sees
+ * the user's members on the page from which they delete.
+ *
+ * It also protects the inherited checks, which read the user from `$this->u`.
  *
  * @see \IXP\Http\Controllers\User\UserController::delete()  the web equivalent
  *
@@ -48,6 +54,33 @@ use IXP\Http\Requests\User\Delete;
 class DeleteUser extends Delete
 {
     use ShieldsRouteParameters;
+
+    /**
+     * Rules added on top of the inherited web rules.
+     *
+     * @return array<string,string>
+     */
+    public static function delta(): array
+    {
+        return [
+            'all_members' => 'boolean',
+        ];
+    }
+
+    /**
+     * Get the validation rules that apply to the request: the web rules plus the delta.
+     *
+     * @return array<string,string>
+     *
+     * @psalm-suppress ImplementedReturnTypeMismatch
+     *      The parent declares its rules as an empty array, which is what they are. Merging the
+     *      delta adds to them by construction, so the type cannot stay empty.
+     */
+    #[\Override]
+    public function rules(): array
+    {
+        return array_merge( parent::rules(), self::delta() );
+    }
 
     /**
      * Keep a body or query key `u` from replacing the user the route names.

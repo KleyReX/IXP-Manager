@@ -849,6 +849,19 @@ password login records can hit somebody else's.
 
 To end one member's access only, remove the link instead.
 
+**A user of several members is only deleted with `?all_members=1`.** The two requests are easily
+confused, and a delete cannot be undone. Without the confirmation, a user with links to more than
+one member is a `409` which names those members, and nothing is deleted:
+
+```json
+{ "message": "This user has access to 2 customers (ids 97, 98), and deleting the user ends it for all of them. ...",
+  "member_ids": [ 97, 98 ] }
+```
+
+The links are counted in the deleting transaction, under a lock on the user and their links: a
+link made in the meantime, in the web UI say, is either counted or waits for the delete. A user of
+one member is deleted without it. `all_members` is a query string boolean: `1` or `0`.
+
 ### Resending the welcome email
 
 `POST /user/{u}/welcome-email` sends the welcome email again — the mail user creation sends, in its
@@ -910,8 +923,9 @@ user's default, the default moves to the user's oldest remaining link.
 
 **A user's last link is not removed.** A user without a member cannot log in, has no privilege and
 serves no purpose; the web UI never offers this, and crashes when it is done anyway — after deleting
-the link, leaving the user pointing at a member they no longer belong to. The API answers `409` and
-names the alternative: to remove the person, `DELETE /user/{u}`. Through this API a user therefore
+the link, leaving the user pointing at a member they no longer belong to. The API answers `409`,
+naming the member, and the alternative: to remove the person — login, API keys and app passwords
+included — `DELETE /user/{u}`. Through this API a user therefore
 always has at least one member.
 
 ### Superusers
@@ -1780,8 +1794,8 @@ leave behind.
 `POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled`; its refusal of
 superuser privileges (see *Superusers*) is an after-hook next to the web's, not a changed rule, as
 in the link requests and the onboarding order. `PATCH /user/{u}` extends the web edit request
-(`User\Update`) and adds `enabled` as well. `DELETE /user/{u}`
-extends the web delete request unchanged. The web request for linking a user
+(`User\Update`) and adds `enabled` as well. `DELETE /user/{u}` extends the web delete request and
+adds `all_members`. The web request for linking a user
 (`User\CustomerToUser\Store`) is `final`, so the API delegates to it rather than extending it:
 its rules are evaluated against the API request, with `privs` declared as an override. The web
 validates privilege changes inline in the controller, so the API reproduces those checks and

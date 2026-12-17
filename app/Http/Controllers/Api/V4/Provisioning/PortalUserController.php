@@ -316,6 +316,11 @@ class PortalUserController extends Controller
      * user_2fa, user_pref and user_remember_tokens cascade in the database.
      *
      * To end one member's access only, remove the link instead: DELETE member/{cust}/user/{u}.
+     * Because the two are easily confused, and a delete cannot be undone, a user with access
+     * to more than one member is only deleted with `all_members=1`; otherwise the answer is
+     * 409 with the ids of those members. The links are counted under a lock on the user's row
+     * and links, so a link made meanwhile - in the web UI, say - is either counted or waits
+     * for the delete.
      *
      * @param  DeleteUser  $r
      * @param  User        $u
@@ -324,16 +329,36 @@ class PortalUserController extends Controller
      */
     public function destroy( DeleteUser $r, User $u ): JsonResponse
     {
-        if( $refusal = Superusers::userRefusal( $u ) ) {
-            return $this->conflict( $refusal );
-        }
+        $allMembers = $r->boolean( 'all_members' );
 
-        if( $this->isKeyOwner( $u ) ) {
-            return $this->conflict( 'This user owns the API key making this request, and the key would be deleted '
-                . 'with it. Delete the user in the web UI, or with another superuser\'s key.' );
-        }
+        $refusal = DB::transaction( function() use ( $u, $allMembers ): ?JsonResponse {
+            // the user's row as well as the links: a new link checks its foreign key against
+            // the user's row, so it waits for this transaction rather than slipping past the count
+            User::whereKey( $u->id )->lockForUpdate()->first();
 
-        DB::transaction( function() use ( $u ) {
+            $members = $u->customerToUser()->lockForUpdate()->orderBy( 'customer_id' )->pluck( 'customer_id' )
+                ->map( fn( mixed $id ): int => (int)$id )->all();
+
+            if( $refusal = Superusers::userRefusal( $u ) ) {
+                return $this->conflict( $refusal );
+            }
+
+            if( $this->isKeyOwner( $u ) ) {
+                return $this->conflict( 'This user owns the API key making this request, and the key would be deleted '
+                    . 'with it. Delete the user in the web UI, or with another superuser\'s key.' );
+            }
+
+            if( count( $members ) > 1 && !$allMembers ) {
+                return response()->json( [
+                    'message' => 'This user has access to ' . count( $members ) . ' '
+                        . config( 'ixp_fe.lang.customer.many' ) . ' (ids ' . implode( ', ', $members ) . '), and '
+                        . 'deleting the user ends it for all of them. Nothing was deleted. To end the access to one, '
+                        . 'remove that link: DELETE member/{cust}/user/' . $u->id . '. To delete the user everywhere, '
+                        . 'repeat the request with all_members=1.',
+                    'member_ids' => $members,
+                ], 409 );
+            }
+
             $u->apiKeys()->delete();
 
             foreach( $u->customerToUser as $c2u ) {
@@ -354,7 +379,13 @@ class PortalUserController extends Controller
             }
 
             $u->delete();
+
+            return null;
         } );
+
+        if( $refusal ) {
+            return $refusal;
+        }
 
         Log::notice( "Provisioning API: deleted user {$u->username} (id {$u->id}) as " . Auth::user()->username );
 
@@ -584,8 +615,9 @@ class PortalUserController extends Controller
 
         $refusal = DB::transaction( function() use ( $cust, $u, $link ): ?string {
             if( $u->customerToUser()->lockForUpdate()->count() <= 1 ) {
-                return 'This is the user\'s only ' . config( 'ixp_fe.lang.customer.one' ) . ', and a user without '
-                    . 'one cannot log in. Delete the user instead (DELETE user/' . $u->id . ').';
+                return 'This is the user\'s only ' . config( 'ixp_fe.lang.customer.one' ) . " (id {$cust->id}), and a "
+                    . 'user without one cannot log in. Nothing was removed. To remove the person altogether - their '
+                    . 'login, API keys and app passwords with them - delete the user: DELETE user/' . $u->id . '.';
             }
 
             $link->userLoginHistories()->delete();

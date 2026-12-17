@@ -175,7 +175,17 @@ class UserRulesParityTest extends TestCase
         $this->actingAs( $this->getSuperUser() );
 
         $this->assertInstanceOf( WebDeleteUser::class, new DeleteUser );
-        $this->assertEquals( ( new WebDeleteUser )->rules(), ( new DeleteUser )->rules() );
+        $this->assertEquals( ( new WebDeleteUser )->rules(), array_diff_key( ( new DeleteUser )->rules(), DeleteUser::delta() ) );
+    }
+
+    public function testUserDeleteDeltaAddsOnly(): void
+    {
+        $this->actingAs( $this->getSuperUser() );
+
+        $this->assertEmpty(
+            array_intersect_key( DeleteUser::delta(), ( new WebDeleteUser )->rules() ),
+            'The user delete delta shadows a rule which already exists upstream.'
+        );
     }
 
     // ------------------------------------------------------------- POST member/{cust}/user/{u}

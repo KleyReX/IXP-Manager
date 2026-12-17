@@ -842,7 +842,7 @@ class PortalUserTest extends TestCase
         // and this user's own:
         DB::table( 'app_passwords_last_logins' )->insert( [ 'app_password_id' => $apId, 'last_seen_at' => now() ] );
 
-        $this->api()->deleteJson( self::BASE . "/user/{$user->id}" )
+        $this->api()->deleteJson( self::BASE . "/user/{$user->id}?all_members=1" )
             ->assertOk()
             ->assertExactJson( [ 'deleted' => true ] );
 
@@ -864,6 +864,50 @@ class PortalUserTest extends TestCase
         $this->assertNotNull( Customer::find( $b->id ) );
 
         $this->api()->getJson( self::BASE . "/user/{$user->id}" )->assertNotFound();
+    }
+
+    /**
+     * DELETE user/{u} ends the access to every member, DELETE member/{cust}/user/{u} to one. The
+     * two are easily confused and a delete cannot be undone, so a user of several members is
+     * only deleted when the caller confirms it - and is told which members are affected.
+     */
+    public function testAUserOfSeveralMembersIsOnlyDeletedWithConfirmation(): void
+    {
+        Mail::fake();
+
+        $a    = $this->createMember( 'portalmulta' );
+        $b    = $this->createMember( 'portalmultb' );
+        $user = $this->createUser( $b, 'portalmult-noc' );
+
+        $this->api()->postJson( self::BASE . "/member/{$a->id}/user/{$user->id}", [ 'privs' => User::AUTH_CUSTUSER ] )
+            ->assertStatus( 201 );
+
+        $this->api()->deleteJson( self::BASE . "/user/{$user->id}" )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'member_ids', [ $a->id, $b->id ] )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'all_members=1' ) );
+
+        $this->api()->deleteJson( self::BASE . "/user/{$user->id}?all_members=0" )->assertStatus( 409 );
+
+        // a query string boolean is 1 or 0, as everywhere in this API:
+        $this->api()->deleteJson( self::BASE . "/user/{$user->id}?all_members=yes" )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'all_members' ] );
+
+        $this->assertNotNull( User::find( $user->id ) );
+        $this->assertSame( 2, CustomerToUser::where( 'user_id', $user->id )->count() );
+
+        $this->api()->deleteJson( self::BASE . "/user/{$user->id}?all_members=1" )
+            ->assertOk()
+            ->assertExactJson( [ 'deleted' => true ] );
+
+        $this->assertNull( User::find( $user->id ) );
+
+        // a user of one member needs no confirmation:
+        $single = $this->createUser( $a, 'portalsingle-noc' );
+
+        $this->api()->deleteJson( self::BASE . "/user/{$single->id}" )->assertOk();
+        $this->assertNull( User::find( $single->id ) );
     }
 
     public function testTheKeyOwnerCannotBeDeleted(): void

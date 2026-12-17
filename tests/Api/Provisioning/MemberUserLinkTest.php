@@ -501,7 +501,8 @@ class MemberUserLinkTest extends TestCase
 
         $this->api()->deleteJson( $this->url( self::HEANET, $user->id ) )
             ->assertStatus( 409 )
-            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, "DELETE user/{$user->id}" ) );
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, "DELETE user/{$user->id}" )
+                && str_contains( $m, '(id ' . self::HEANET . ')' ) );
 
         $this->assertNotNull( $this->c2u( self::HEANET, $user->id ) );
         $this->assertSame( self::HEANET, (int)$user->fresh()->custid );

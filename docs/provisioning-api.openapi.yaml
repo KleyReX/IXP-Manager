@@ -1740,8 +1740,23 @@ paths:
         The web also deletes app password login records itself, by the wrong column
         (`UserController.php:480`), which can hit another password's record. Not reproduced.
 
-        To end one member's access only, use `DELETE /member/{cust}/user/{u}`. Not idempotent:
-        a second call is `404`.
+        To end one member's access only, use `DELETE /member/{cust}/user/{u}`. Because the two
+        are easily confused and a delete cannot be undone, a user with links to more than one
+        member is only deleted with `all_members=1`; without it the answer is `409` with the
+        ids of those members. The links are counted in the deleting transaction, under a lock on
+        the user and their links, so a link made meanwhile is either counted or waits. Not
+        idempotent: a second call is `404`.
+      parameters:
+        - name: all_members
+          in: query
+          required: false
+          description: |
+            `1` confirms that a user with links to more than one member is to be deleted - and
+            loses the access to all of them. Not needed for a user of one member.
+          schema:
+            type: integer
+            enum: [ 0, 1 ]
+          example: 1
       responses:
         '200':
           description: The user was deleted.
@@ -1764,17 +1779,46 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Refused, nothing deleted: the user holds superuser privileges on some member and the
-            API does not manage superusers, or the user owns the API key making the request - the
-            key would be deleted with it.
+            Refused, nothing deleted: the user has links to more than one member and
+            `all_members=1` was not given (`member_ids` lists those members), the user holds
+            superuser privileges on some member and the API does not manage superusers, or the
+            user owns the API key making the request - the key would be deleted with it.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                message: >-
-                  This user owns the API key making this request, and the key would be deleted
-                  with it. Delete the user in the web UI, or with another superuser's key.
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      member_ids:
+                        type: array
+                        items:
+                          type: integer
+                        description: |
+                          Only when the user has links to more than one member: the ids of
+                          those members, in ascending order.
+              examples:
+                severalMembers:
+                  summary: a user of several members, without all_members=1
+                  value:
+                    message: >-
+                      This user has access to 2 customers (ids 97, 98), and deleting the user
+                      ends it for all of them. Nothing was deleted. To end the access to one,
+                      remove that link: DELETE member/{cust}/user/314. To delete the user
+                      everywhere, repeat the request with all_members=1.
+                    member_ids: [ 97, 98 ]
+                keyOwner:
+                  summary: the owner of the API key
+                  value:
+                    message: >-
+                      This user owns the API key making this request, and the key would be deleted
+                      with it. Delete the user in the web UI, or with another superuser's key.
+        '422':
+          description: '`all_members` is not `1` or `0`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2484,7 +2528,8 @@ paths:
 
         **A user's last link is not removed** (`409`). A user without a member cannot log in and
         has no privilege; the web UI never offers this and crashes when it is done anyway, after
-        the link is gone. To remove the person, `DELETE /user/{u}`. The count is taken under a
+        the link is gone. To remove the person - login, API keys and app passwords included -
+        `DELETE /user/{u}`. The count is taken under a
         lock on the user's links, so two requests cannot each remove one of the last two.
       responses:
         '200':
@@ -2521,8 +2566,9 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 message: >-
-                  This is the user's only customer, and a user without one cannot log in.
-                  Delete the user instead (DELETE user/314).
+                  This is the user's only customer (id 97), and a user without one cannot log
+                  in. Nothing was removed. To remove the person altogether - their login, API
+                  keys and app passwords with them - delete the user: DELETE user/314.
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
