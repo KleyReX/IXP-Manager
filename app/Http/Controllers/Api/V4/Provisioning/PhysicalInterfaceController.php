@@ -480,7 +480,7 @@ class PhysicalInterfaceController extends Common
 
     /**
      * Pass a new speed, status or duplex on to the related fanout interface, as the web does
-     * after every save of a peering interface (PhysicalInterfaceController@update:299-304).
+     * after every save of a peering interface (PhysicalInterfaceController@update).
      *
      * @param  PhysicalInterface  $pi
      *

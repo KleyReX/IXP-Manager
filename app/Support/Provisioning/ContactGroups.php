@@ -32,12 +32,13 @@ use IXP\Models\ContactGroup;
  * stock installation does not have, only the .dist template. The web contact pages switch
  * the feature on the ROLE type specifically: the contact form offers no group at all, the
  * list shows no roles and ignores the role filter unless `contact_group.types.ROLE` is set
- * (ContactController.php:126, 208, 238, 617), and the form then offers the active groups of
- * the configured types only (contact/edit-form.foil.php:71-158).
+ * (ContactController::feInit(), getFeList(), listGetData() and getContactsData()), and the
+ * form then offers the active groups of the configured types only
+ * (resources/views/contact/edit-form.foil.php).
  *
  * The API applies the same switch and the same selection, so that it never gives a contact a
  * group the web form cannot show. That matters beyond tidiness: the web edit form detaches
- * every active group it does not post (ContactController.php:466-479), so a group it cannot
+ * every active group it does not post (ContactController::doUpdate()), so a group it cannot
  * show would be silently removed by the next edit made in the web UI.
  *
  * @author     KleyReX

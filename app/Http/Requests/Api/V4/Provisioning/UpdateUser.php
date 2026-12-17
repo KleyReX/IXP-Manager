@@ -34,7 +34,7 @@ use IXP\Http\Requests\User\Update;
  * field. UserRulesParityTest holds the rules to the web rules plus the declared delta.
  *
  * The delta adds `enabled`, exactly as StoreUser does for creation: the web form posts a
- * field named `disabled` whose value the controller inverts (UserController.php:368), and the
+ * field named `disabled` whose value the controller inverts (UserController@update), and the
  * API does not reproduce that.
  *
  * Two deliberate differences:
@@ -50,7 +50,7 @@ use IXP\Http\Requests\User\Update;
  *     validated exactly as in the full form. A value that is sent - `null` included - is
  *     validated in full.
  *   - A sent `email` is lowercased before validation, as user creation (web and API) stores
- *     it. The web edit stores it as typed (UserController.php:367), which leaves the same
+ *     it. The web edit stores it as typed (UserController@update), which leaves the same
  *     person's address differently cased depending on which form last touched it. An address
  *     which is not sent is left as it is.
  *

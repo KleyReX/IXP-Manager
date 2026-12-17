@@ -862,7 +862,7 @@ class PortalUserTest extends TestCase
      * rows they wrote, which would otherwise block the delete.
      *
      * Also a regression test for a web bug which is deliberately not copied: the web deletes
-     * app_passwords_last_logins by `id = <app password id>` (UserController.php:480), which can
+     * app_passwords_last_logins by `id = <app password id>` (UserController@delete), which can
      * hit an unrelated record. Such a record is planted here and must survive.
      */
     public function testDeletingAUserRemovesEverythingWhichHangsOffIt(): void

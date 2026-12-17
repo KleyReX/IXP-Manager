@@ -36,14 +36,13 @@ use IXP\Models\User;
  * The filters of GET member.
  *
  * There is no web request to extend and no web validation to reproduce: the admin member list
- * (Customer\CustomerController::list(), app/Http/Controllers/Customer/CustomerController.php:94-155)
- * reads `state`, `type`, `current-only` and `tag` unvalidated, silently ignores a value it does
- * not recognise and keeps the filters in the session. A browser user sees the unfiltered list
- * and notices; an unattended caller would act on it. So the API refuses what the web ignores:
- * a value outside the web's own sets (Customer::$CUST_STATUS_TEXT, $CUST_TYPES_TEXT, cust_tag
- * ids) is a 422, and so is a parameter this endpoint does not know - a misspelt `shortname`
- * would otherwise return the first page of all members, and the first entry would look like a
- * match.
+ * (Customer\CustomerController::list()) reads `state`, `type`, `current-only` and `tag`
+ * unvalidated, silently ignores a value it does not recognise and keeps the filters in the
+ * session. A browser user sees the unfiltered list and notices; an unattended caller would act
+ * on it. So the API refuses what the web ignores: a value outside the web's own sets
+ * (Customer::$CUST_STATUS_TEXT, $CUST_TYPES_TEXT, cust_tag ids) is a 422, and so is a parameter
+ * this endpoint does not know - a misspelt `shortname` would otherwise return the first page of
+ * all members, and the first entry would look like a match.
  *
  * @author     KleyReX
  * @category   IXP

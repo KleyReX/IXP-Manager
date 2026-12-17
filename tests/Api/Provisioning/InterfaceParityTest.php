@@ -249,10 +249,10 @@ class InterfaceParityTest extends TestCase
     // ---- the checks the web controllers make inline ------------------------------------------
 
     /**
-     * VirtualInterfaceController@update refuses two changes after its request has passed:
-     * removing the channel group of a LAG with several ports (:281-284), and a channel group
-     * another connection on the switch uses (:301-307). The web pushes an alert and redirects;
-     * the API answers 409. Neither writes anything.
+     * VirtualInterfaceController@update refuses two changes after its request has passed: removing
+     * the channel group of a LAG with several ports, and a channel group another connection on the
+     * switch uses. The web pushes an alert and redirects; the API answers 409. Neither writes
+     * anything.
      */
     public function testTheConnectionChangesTheWebRefusesAreRefused(): void
     {
@@ -289,7 +289,7 @@ class InterfaceParityTest extends TestCase
     }
 
     /**
-     * PhysicalInterfaceController@delete refuses an interface in a core link (:333-336).
+     * PhysicalInterfaceController@delete refuses an interface in a core link.
      */
     public function testTheWebAndTheApiRefuseToRemoveACoreLinkInterface(): void
     {

@@ -34,14 +34,13 @@ use IXP\Rules\IsPhone;
 /**
  * Provisioning API - StoreContact request
  *
- * The web UI validates contacts inline, in ContactController::checkForm()
- * (app/Http/Controllers/Contact/ContactController.php:567-587), so unlike StoreCustomer there is
- * no web form request to extend. webRules() therefore reproduces checkForm()'s rules - the
- * superuser branch, which requires `custid`, since only superusers reach this API - and the
- * API's additions live apart in delta(), as everywhere else in this API. ContactParityTest
- * holds the copy to the original twice over: it captures the rules checkForm() passes to the
- * validator and compares them with webRules(), and it sends the same invalid payloads to the
- * web form and to the API and asserts that the same fields fail.
+ * The web UI validates contacts inline, in ContactController::checkForm(), so unlike StoreCustomer
+ * there is no web form request to extend. webRules() therefore reproduces checkForm()'s rules - the
+ * superuser branch, which requires `custid`, since only superusers reach this API - and the API's
+ * additions live apart in delta(), as everywhere else in this API. ContactParityTest holds the copy
+ * to the original twice over: it captures the rules checkForm() passes to the validator and
+ * compares them with webRules(), and it sends the same invalid payloads to the web form and to the
+ * API and asserts that the same fields fail.
  *
  * The delta validates `roles`, the list of contact group ids the web form posts as `roles[]`
  * and the web controller does not validate at all: an unknown id is skipped silently there,

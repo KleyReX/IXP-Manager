@@ -34,11 +34,11 @@ use IXP\Rules\IdnValidate;
  * Provisioning API - StoreIrrdbSource request
  *
  * There is no web form request to extend: the web UI validates an IRRDB source inline, in
- * IrrdbConfigController::checkForm() (app/Http/Controllers/Irrdb/IrrdbConfigController.php:213-219).
- * webRules() reproduces those rules verbatim, and IrrdbSourceTest sends the same invalid payloads
- * to the web form and to this endpoint and asserts that the same fields fail. That behavioural
- * test is the guard RulesParityTest is for the other requests: if upstream changes the inline
- * rules, it fails, and the difference is dealt with deliberately.
+ * IrrdbConfigController::checkForm(). webRules() reproduces those rules verbatim, and
+ * IrrdbSourceTest sends the same invalid payloads to the web form and to this endpoint and asserts
+ * that the same fields fail. That behavioural test is the guard RulesParityTest is for the other
+ * requests: if upstream changes the inline rules, it fails, and the difference is dealt with
+ * deliberately.
  *
  * The other IRRDB source request upstream has, Api\V4\IrrdbConfig\Store, is deliberately not
  * followed. It is the AJAX helper of the web customer form, validates differently from the web

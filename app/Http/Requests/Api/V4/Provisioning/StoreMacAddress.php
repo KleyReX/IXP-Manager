@@ -44,17 +44,16 @@ use IXP\Models\{
  * failing field named, and MacAddressRulesParityTest sends the same payloads to both entry
  * points to hold the two to the same verdicts:
  *
- *   - app/Http/Controllers/Api/V4/Layer2AddressController.php:90-95 - the MAC is lowercased,
- *     everything but hex digits is stripped, and twelve digits must remain. So
- *     `00:1A:2b:3c:4d:5e`, `001a.2b3c.4d5e` and `00-1a-2b-3c-4d-5e` are one and the same MAC.
- *   - Layer2AddressController.php:97-108 - the MAC must not be configured on any VLAN
- *     interface of the same VLAN already, this one included. The schema only enforces
- *     (mac, vlan_interface_id); uniqueness within the VLAN exists only in that check, and
- *     MacAddressController repeats it under a lock.
+ *   - the MAC is lowercased, everything but hex digits is stripped, and twelve digits must
+ *     remain. So `00:1A:2b:3c:4d:5e`, `001a.2b3c.4d5e` and `00-1a-2b-3c-4d-5e` are one and the
+ *     same MAC.
+ *   - the MAC must not be configured on any VLAN interface of the same VLAN already, this one
+ *     included. The schema only enforces (mac, vlan_interface_id); uniqueness within the VLAN
+ *     exists only in that check, and MacAddressController repeats it under a lock.
  *
  * Two web behaviours are deliberately not reproduced. A `mac` which is not a string - an
  * array, say - makes the web controller's strtolower() throw, a 500; here it fails the `string`
- * rule. And the customer checks at Layer2AddressController.php:75-88 (customer_can_edit, the
+ * rule. And the customer checks of Layer2AddressController::store() (customer_can_edit, the
  * member owning the interface, max_addresses) apply to non-superusers only; these endpoints
  * admit superusers only, so they never apply here either. A caller acting on a member's
  * behalf enforces ixp_fe.layer2-addresses.customer_params itself.
@@ -156,8 +155,8 @@ class StoreMacAddress extends FormRequest
     /**
      * A MAC address in the form IXP Manager stores it: lowercase hex digits and nothing else.
      *
-     * Layer2AddressController.php:90, verbatim in effect. Public so that the MAC lookup
-     * normalises its query exactly as a MAC is normalised on the way in.
+     * As Layer2AddressController::store() does it, verbatim in effect. Public so that the MAC
+     * lookup normalises its query exactly as a MAC is normalised on the way in.
      *
      * @param  string  $mac
      *
@@ -171,7 +170,7 @@ class StoreMacAddress extends FormRequest
     /**
      * The configured MAC in a VLAN, on whichever of its VLAN interfaces, if there is one.
      *
-     * The query of Layer2AddressController.php:98-103, returning the row rather than a count
+     * The query of Layer2AddressController::store(), returning the row rather than a count
      * so that the message can name the interface. Static so that MacAddressController asks the
      * identical question again under a lock.
      *

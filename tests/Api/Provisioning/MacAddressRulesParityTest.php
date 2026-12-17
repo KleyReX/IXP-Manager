@@ -34,12 +34,11 @@ use Tests\TestCase;
  * accepts and refuses.
  *
  * There is no web form request to compare rules with: Api\V4\Layer2AddressController::store()
- * checks its input inline (Layer2AddressController.php:90-108) and StoreMacAddress restates
- * those checks as rules. What is compared is therefore behaviour - the same payloads go to the
- * web endpoint (api/v4/ixps/store, as a logged-in superuser; CSRF is off in tests) and to the
- * API, and the verdicts must agree: the web answers `{"success": true}` or refuses with
- * `{"danger": false}`, the API answers 201 or 422 naming `mac`. Where both accept, both must
- * store the same normalised MAC.
+ * checks its input inline and StoreMacAddress restates those checks as rules. What is compared is
+ * therefore behaviour - the same payloads go to the web endpoint (api/v4/ixps/store, as a logged-in
+ * superuser; CSRF is off in tests) and to the API, and the verdicts must agree: the web answers
+ * `{"success": true}` or refuses with `{"danger": false}`, the API answers 201 or 422 naming `mac`.
+ * Where both accept, both must store the same normalised MAC.
  *
  * The web interface sits in VLAN 1 and the API one in VLAN 2, so that a MAC accepted by one
  * path is not refused by the other merely for being in the VLAN already.

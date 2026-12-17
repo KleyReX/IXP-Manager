@@ -340,14 +340,13 @@ class ConnectionController extends Common
      * web edit form would; this method applies the rules that controller applies inline, in
      * the same order:
      *
-     *   - surrounding double quotes are stripped from the name (:274). The edit form wraps a
-     *     name with trailing whitespace in them so that it survives TrimStrings, which runs
-     *     here too, so a caller has the same way to keep it;
+     *   - surrounding double quotes are stripped from the name. The edit form wraps a name with
+     *     trailing whitespace in them so that it survives TrimStrings, which runs here too, so a
+     *     caller has the same way to keep it;
      *   - a channel group cannot be removed from a connection with more than one physical
-     *     interface (:281-284) - the web says so and changes nothing, this answers 409;
-     *   - setBundleDetails() and the save, then validateChannelGroup() unless the connection
-     *     has a single port, no LAG framing and no channel group (:287-309) - a clash rolls
-     *     back, 409 here.
+     *     interface - the web says so and changes nothing, this answers 409;
+     *   - setBundleDetails() and the save, then validateChannelGroup() unless the connection has a
+     *     single port, no LAG framing and no channel group - a clash rolls back, 409 here.
      *
      * Deliberately stricter than the web:
      *

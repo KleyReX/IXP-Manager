@@ -42,18 +42,17 @@ use IXP\Support\Provisioning\Superusers;
  * validates inline and answers HTTP 200 with `{success: false}` when it refuses. This class
  * reproduces those checks so that they produce a 422 instead:
  *
- *   - the privilege must be one of User::$PRIVILEGES, 1 to 3
- *     (app/Http/Controllers/User/CustomerToUserController.php:151-153);
- *   - superuser privileges only on an internal member (:168-170, StoreCustomerToUser::superuserRefusal()).
+ *   - the privilege must be one of User::$PRIVILEGES, 1 to 3;
+ *   - superuser privileges only on an internal member (StoreCustomerToUser::superuserRefusal()).
  *
  * Beyond the web, a sent superuser privilege is refused unless this API manages superusers
  * (Superusers). A privilege which is not sent is not refused for that reason: it is the one
  * stored, and any change to a superuser's link is the controller's 409.
  *
- * The web's third check - superuser privileges only when granted by a superuser (:164-166) -
- * always passes for a provisioning key. Its guard against users demoting themselves while
- * they are the last active user with their privilege (:155-161) is not a property of the
- * request but of the state it would leave, and lives in the controller as a 409.
+ * The web's third check - superuser privileges only when granted by a superuser - always
+ * passes for a provisioning key. Its guard against users demoting themselves while they are
+ * the last active user with their privilege is not a property of the request but of the state
+ * it would leave, and lives in the controller as a 409.
  *
  * UserRulesParityTest sends the same invalid values to the web route and to this API and
  * asserts that both refuse them, and that a valid change leaves the same row behind.

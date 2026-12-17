@@ -228,7 +228,7 @@ class PortalUserController extends Controller
      * the model. A PATCH which matches what is stored writes nothing, not even `lastupdatedby`.
      *
      * Disabling a user ends their remember-me sessions, as the web edit does
-     * (UserController.php:370-373). It leaves their API keys and app passwords in place, as the
+     * (UserController@update). It leaves their API keys and app passwords in place, as the
      * web does too: ApiAuthenticate refuses the keys of a disabled user, and enabling the user
      * again brings them back.
      *
@@ -262,7 +262,7 @@ class PortalUserController extends Controller
         $attributes = array_intersect_key( $validated, array_flip( [ 'name', 'email', 'authorisedMobile' ] ) );
 
         if( array_key_exists( 'username', $validated ) ) {
-            // as UserController.php:366 - the rule already insists on lower case
+            // as UserController@update - the rule already insists on lower case
             $attributes[ 'username' ] = strtolower( $validated[ 'username' ] );
         }
 
@@ -312,10 +312,10 @@ class PortalUserController extends Controller
      * can leave a user without links or keys but still present. Removed with the user: their
      * API keys, their member links and the login history of each, their app passwords (whose
      * login records go with them by ON DELETE CASCADE - the web's own attempt at those deletes
-     * by the wrong column, UserController.php:480, and could hit another password's record),
-     * and the log rows they wrote, which are first preserved in the application log exactly as
-     * the web preserves them, because log.user_id has a foreign key without ON DELETE.
-     * user_2fa, user_pref and user_remember_tokens cascade in the database.
+     * goes by the wrong column and could hit another password's record), and the log rows they
+     * wrote, which are first preserved in the application log exactly as the web preserves
+     * them, because log.user_id has a foreign key without ON DELETE. user_2fa, user_pref and
+     * user_remember_tokens cascade in the database.
      *
      * To end one member's access only, remove the link instead: DELETE member/{cust}/user/{u}.
      * Because the two are easily confused, and a delete cannot be undone, a user with access
@@ -378,7 +378,7 @@ class PortalUserController extends Controller
             $u->appPasswords()->delete();
 
             foreach( LogEntry::where( 'user_id', $u->id )->orderBy( 'id' )->get() as $l ) {
-                // the web's format (UserController.php:486), so that whatever reads these lines
+                // the web's format (UserController@delete), so that whatever reads these lines
                 // keeps working
                 Log::info( "[USER DEL - PRESERVING LOG {$l->id}] {$l->model}:{$l->model_id}:{$l->action} ::: "
                     . "{$l->message} ::: " . json_encode( $l->models ) . ' ::: '
@@ -537,7 +537,7 @@ class PortalUserController extends Controller
      *
      * The link records the key owner as its creator (`created_by: {type: api, user_id}`), as
      * MemberController::storeUser() does. The web records the linked user there instead
-     * (CustomerToUserController.php:116), which says nothing about who acted.
+     * (CustomerToUserController@store), which says nothing about who acted.
      *
      * An existing link is a 409, whether found up front or by the unique index on
      * (customer_id, user_id) when another request made it in the meantime.
@@ -631,7 +631,7 @@ class PortalUserController extends Controller
      * A user's last link is not removed. IXP Manager has no use for a user without a member -
      * such a user cannot log in (LoginController refuses "not associated with any customers"),
      * and has no privilege - and the web, which never offers this, crashes on it
-     * (CustomerToUserController.php:205) after the link is already gone. So this answers 409,
+     * (CustomerToUserController@delete) after the link is already gone. So this answers 409,
      * and a caller which means to remove the person deletes the user: DELETE user/{u}. The
      * count is taken under a lock on the user's row and then on their links, the order in which
      * destroy() takes them, so two requests cannot each remove one of the last two, and a
@@ -714,7 +714,7 @@ class PortalUserController extends Controller
      * stay superuser: User::privs() reads it from that link, and AssertUserPrivilege refuses
      * everything else. On any other member of the owner, the web's own guard applies - users
      * may not demote themselves while they are the last active user with their privilege
-     * there (CustomerToUserController.php:155-161).
+     * there (CustomerToUserController@updatePrivs).
      *
      * @param  CustomerToUser  $link
      * @param  int             $privs
