@@ -59,8 +59,11 @@ class UseApplicationUrl
      */
     public function handle( Request $r, Closure $next ): Response
     {
-        $url    = (string)config( 'app.url' );
-        $scheme = strtolower( (string)parse_url( $url, PHP_URL_SCHEME ) );
+        // null when .env says APP_URL=null, which parse_url() does not take
+        /** @var mixed $configured */
+        $configured = config( 'app.url' );
+        $url        = (string)$configured;
+        $scheme     = strtolower( (string)parse_url( $url, PHP_URL_SCHEME ) );
 
         if( !in_array( $scheme, [ 'http', 'https' ], true ) || !parse_url( $url, PHP_URL_HOST ) ) {
             return $next( $r );
