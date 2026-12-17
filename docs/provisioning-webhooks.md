@@ -1,10 +1,10 @@
 # Outgoing webhooks
 
-IXP Manager tells an external system about changes to members, users,
-contacts, connections, switch ports and member notes, **whoever made them**: IXP staff or a
-member's own users in the web UI, the provisioning API, other API clients, artisan commands or
-the scheduler. One HTTPS `POST` per event, signed per [Standard Webhooks][sw], delivered at least
-once, retried for three days, in order.
+IXP Manager tells an external system about changes to members, users, contacts, connections,
+switch ports and member notes, **whoever made them**: IXP staff or a member's own users in the
+web UI, the provisioning API, other API clients, artisan commands or the scheduler. One HTTPS
+`POST` per event, signed per [Standard Webhooks][sw], delivered at least once, retried for three
+days, in order.
 
 Off by default. Nothing is recorded or sent until `IXP_WEBHOOKS_ENABLED=true`.
 
@@ -317,7 +317,8 @@ a change of `has_left` and `is_current` only.
 }
 ```
 
-A billing change reads `{"path": "/billing_registration/billing/billingEmail", "old": null, "new": "billing@example.com"}`.
+A billing change reads
+`{"path": "/billing_registration/billing/billingEmail", "old": null, "new": "billing@example.com"}`.
 
 A tag set or taken away is a change of `/tags/{id}`, with the tag as `new` or as `old`:
 `{"path": "/tags/3", "old": null, "new": {"id": 3, "tag": "route-server-only", ...}}`. Internal
@@ -362,9 +363,9 @@ onboarding order which links an existing user rather than creating one:
 
 ### contact.*
 
-From the web UI (staff and member administrators) and the provisioning API's contact
-endpoints. A change of roles alone is a `contact.updated`
-(`/roles/{group id}` added or removed); a deleted contact is reported with the roles it had.
+From the web UI (staff and member administrators) and the provisioning API's contact endpoints. A
+change of roles alone is a `contact.updated` (`/roles/{group id}` added or removed); a deleted
+contact is reported with the roles it had.
 
 ```json
 {
@@ -531,30 +532,32 @@ processed for at least the retry window plus a margin - seven days is comfortabl
 
 ## The loop-prevention contract
 
-The ordering system both calls the provisioning API and receives the webhooks those calls cause. Without care
-it would act on the echo of its own writes. The contract:
+The ordering system both calls the provisioning API and receives the webhooks those calls cause.
+Without care it would act on the echo of its own writes. The contract:
 
-1. **The ordering system sends `X-Correlation-Id`** with every provisioning request: a fresh value per command,
-   recorded on the ordering system's side before the call. 1 to 100 characters from `A-Z a-z 0-9 . _ : -` (a
-   UUID fits); anything else is answered with `422` before anything is written. The header is
-   echoed in the response.
+1. **The ordering system sends `X-Correlation-Id`** with every provisioning request: a fresh
+   value per command, recorded on the ordering system's side before the call. 1 to 100 characters
+   from `A-Z a-z 0-9 . _ : -` (a UUID fits); anything else is answered with `422` before anything
+   is written. The header is echoed in the response.
 2. **Every event the request causes carries it**, side effects included: `origin.channel` is
    `provisioning_api`, `origin.api_key_id` the key's id, `origin.correlation_id` the header. A
    connection order produces a `connection.created` *and* a `switch_port.updated`, both stamped.
-3. **On receipt**, an event whose `origin.correlation_id` is one of the ordering system's own (or, failing
-   that, whose `origin.api_key_id` is the ordering system's key) is the echo of the ordering system's own command. The ordering system does
-   not re-run business logic for it, but adopts what IXP Manager decided: ids, the address
-   allocated for `auto`, the channel group, the bundle name, defaults.
+3. **On receipt**, an event whose `origin.correlation_id` is one of the ordering system's own
+   (or, failing that, whose `origin.api_key_id` is the ordering system's key) is the echo of the
+   ordering system's own command. The ordering system does not re-run business logic for it, but
+   adopts what IXP Manager decided: ids, the address allocated for `auto`, the channel group, the
+   bundle name, defaults.
 4. **Webhooks can arrive before the HTTP response** of the call that caused them; the
    correlation id ties the two together either way.
-5. **A write that changes nothing produces no event.** The ordering system writing back exactly what it was
-   told cannot start a ping-pong. It still can when both sides normalise a value differently
-   (letter case, phone number or MAC formatting): compare with `data` before writing back.
+5. **A write that changes nothing produces no event.** The ordering system writing back exactly
+   what it was told cannot start a ping-pong. It still can when both sides normalise a value
+   differently (letter case, phone number or MAC formatting): compare with `data` before writing
+   back.
 6. **`IXP_WEBHOOKS_SKIP_API_KEYS`** withholds a key's own changes from an endpoint altogether
    (recorded, delivery status `skipped`, never sent; `webhooks:retry --skipped` sends them after
-   all). That also withholds the side effects of the ordering system's calls on other resources, such as the
-   port a connection took - so the recommended setting is to leave it empty and follow points 1
-   to 3.
+   all). That also withholds the side effects of the ordering system's calls on other resources,
+   such as the port a connection took - so the recommended setting is to leave it empty and
+   follow points 1 to 3.
 
 ## Operations
 
