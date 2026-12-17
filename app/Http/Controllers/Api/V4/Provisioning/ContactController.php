@@ -389,7 +389,7 @@ class ContactController extends Controller
      * `roles` for a group the request adds, `custid` for one a moved contact takes along.
      *
      * @param  int                           $custid   the member the contact belongs to after the write
-     * @param  Collection<int,ContactGroup>  $groups   the groups to check
+     * @param  iterable<int,ContactGroup>    $groups   the groups to check
      * @param  int|null                      $except   the contact itself, which never counts against itself
      * @param  string                        $field    the field to report a full group under
      *
@@ -397,7 +397,7 @@ class ContactController extends Controller
      *
      * @throws ValidationException
      */
-    private function assertRoom( int $custid, Collection $groups, ?int $except, string $field ): void
+    private function assertRoom( int $custid, iterable $groups, ?int $except, string $field ): void
     {
         foreach( $groups as $group ) {
             if( (int)$group->limited_to <= 0 ) {

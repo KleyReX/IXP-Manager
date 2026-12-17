@@ -177,7 +177,7 @@ class OffboardingController extends Common
             ->load( ConnectionPresenter::RELATIONS );
 
         // DELETE connection/{vi} refuses these one by one; here one refuses the lot
-        $core = $connections->filter( fn( VirtualInterface $vi ) => $vi->getCoreBundle() )->pluck( 'id' );
+        $core = $connections->filter( fn( VirtualInterface $vi ): bool => (bool)$vi->getCoreBundle() )->pluck( 'id' );
 
         if( $core->isNotEmpty() ) {
             throw new ConnectionConflict( 'Connection(s) ' . $core->implode( ', ' ) . ' of this member belong to a core '

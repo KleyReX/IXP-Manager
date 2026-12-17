@@ -166,7 +166,7 @@ class VlanInterfaceController extends Common
 
                     // StoreVlanInterface validates both fields as `nullable|string`
                     /** @var string|null $requested */
-                    $requested = $validated[ $field ] ?? null;
+                    $requested = $r->validated( $field );
 
                     $resolved[ $field ] = ( new IpAllocator() )->claim( $vlan, $requested, $ipv6 )?->address;
                 }

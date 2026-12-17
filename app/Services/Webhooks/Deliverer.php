@@ -270,6 +270,8 @@ final class Deliverer
      * @param  WebhookDelivery  $d
      *
      * @return string  the new status: delivered, retrying or failed
+     *
+     * @psalm-return 'delivered'|'retrying'|'failed'
      */
     private function attempt( Endpoint $endpoint, WebhookDelivery $d ): string
     {
