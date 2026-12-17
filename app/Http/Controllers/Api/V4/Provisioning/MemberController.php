@@ -134,7 +134,9 @@ class MemberController extends Controller
 
         $total = ( clone $query )->count();
 
+        // the tags of the whole page in one query, rather than one per member:
         $members = MemberPresenter::withIsCurrent( $query )
+            ->with( 'tags' )
             ->orderBy( 'cust.id' )
             ->offset( $r->pageOffset() )
             ->limit( $r->pageLimit() )

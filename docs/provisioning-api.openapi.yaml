@@ -198,8 +198,8 @@ security:
 tags:
   - name: Members
     description: |
-      Listing, creating, reading and changing members (customers), and their registered company
-      and billing details.
+      Listing, creating, reading and changing members (customers), their registered company
+      and billing details, and their tags.
   - name: Contacts
     description: A member's contact persons and their roles (contact groups).
   - name: Users
@@ -251,7 +251,8 @@ paths:
         member dropping out of MANRS or PeeringDB is never reported, while every current member
         listed there is reported after every run (the jobs set the flag again through the
         model). A NULL `updated_at` never matches, and changes to the billing and registration
-        details do not touch `cust.updated_at`.
+        details do not touch `cust.updated_at` - nor do changes of tags made in the web UI;
+        `PATCH /member/{cust}/tag` does.
       parameters:
         - name: status
           in: query
@@ -319,7 +320,7 @@ paths:
         - name: tag
           in: query
           required: false
-          description: Members carrying this tag. Must exist in `cust_tag.id`.
+          description: Members carrying this tag, an id from `GET /member-tag`. Must exist in `cust_tag.id`.
           schema:
             type: integer
             minimum: 1
@@ -391,6 +392,8 @@ paths:
                     MD5Support: 'YES'
                     activepeeringmatrix: true
                     peeringdb_oauth: true
+                    tags:
+                      - { id: 3, tag: route-server-only, display_as: Route Server Only, internal_only: false }
                     in_manrs: false
                     in_peeringdb: true
                     is_current: true
@@ -569,6 +572,7 @@ paths:
                   MD5Support: 'NO'
                   activepeeringmatrix: true
                   peeringdb_oauth: true
+                  tags: []
                   in_manrs: false
                   in_peeringdb: false
                   is_current: true
@@ -709,6 +713,8 @@ paths:
                   MD5Support: 'NO'
                   activepeeringmatrix: true
                   peeringdb_oauth: true
+                  tags:
+                    - { id: 3, tag: route-server-only, display_as: Route Server Only, internal_only: false }
                   in_manrs: false
                   in_peeringdb: true
                   is_current: true
@@ -753,12 +759,12 @@ paths:
         Only the fields sent are written. The reseller is left alone unless `isResold` or
         `reseller` is sent; the web edit form clears it on every save outside reseller mode.
 
-        Fields outside the edit form (`id`, `creator`, the company detail ids, ...) are
-        ignored; a `cust` or `id` key is removed before validation, as at `POST /member`. A
-        change is attributed to the key's owner (`lastupdatedby`). A PATCH which changes nothing
-        writes nothing - neither `lastupdatedby` nor `updated_at` - and `true` / `false` match a
-        stored `1` / `0`; `false` also matches an `activepeeringmatrix` stored as `NULL`, which
-        `GET` shows as `false`.
+        Fields outside the edit form (`id`, `creator`, the company detail ids, `tags`, ...) are
+        ignored - tags are set with `PATCH /member/{cust}/tag`; a `cust` or `id` key is removed
+        before validation, as at `POST /member`. A change is attributed to the key's owner
+        (`lastupdatedby`). A PATCH which changes nothing writes nothing - neither
+        `lastupdatedby` nor `updated_at` - and `true` / `false` match a stored `1` / `0`; `false`
+        also matches an `activepeeringmatrix` stored as `NULL`, which `GET` shows as `false`.
 
         **The member of the key's own user cannot be deactivated here.** `ApiAuthenticate`
         refuses the key of a user whose default member is suspended or has left, so a change
@@ -825,6 +831,8 @@ paths:
                   MD5Support: 'NO'
                   activepeeringmatrix: true
                   peeringdb_oauth: true
+                  tags:
+                    - { id: 3, tag: route-server-only, display_as: Route Server Only, internal_only: false }
                   in_manrs: false
                   in_peeringdb: true
                   is_current: false
@@ -1127,6 +1135,200 @@ paths:
                 errors:
                   billingCountry:
                     - The selected billing country is invalid.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /member-tag:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+    get:
+      tags: [ Members ]
+      operationId: listMemberTags
+      summary: List the member tags
+      description: |
+        Every member tag (`cust_tag`), ordered by `tag` as the web list orders them, so that a
+        caller can map tag names to the ids `PATCH /member/{cust}/tag` and the `tag` filter of
+        `GET /member` take. Internal tags (`internal_only`) are listed too: only superusers reach
+        this API, and the web UI shows them internal tags as well.
+
+        Read-only. Tags are defined, renamed and deleted in the web UI. Built by
+        `MemberTagController::index()` and `MemberTagPresenter`.
+      responses:
+        '200':
+          description: The member tags; an empty list when none are defined.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberTagList'
+              example:
+                member_tags:
+                  - id: 3
+                    tag: route-server-only
+                    display_as: Route Server Only
+                    description: null
+                    internal_only: false
+                    created_at: '2026-06-19T11:38:28+00:00'
+                    updated_at: '2026-06-19T11:38:28+00:00'
+                  - id: 1
+                    tag: vip
+                    display_as: VIP
+                    description: Handled by the account management team
+                    internal_only: true
+                    created_at: '2026-06-19T11:38:44+00:00'
+                    updated_at: '2026-06-19T11:38:44+00:00'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /member/{cust}/tag:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/CustomerId'
+    get:
+      tags: [ Members ]
+      operationId: showMemberTags
+      summary: Read a member's tags
+      description: |
+        The member's tags, ordered by id - the list the member representation carries as `tags`.
+      responses:
+        '200':
+          description: The member's tags; an empty list when it has none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ tags ]
+                properties:
+                  tags:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MemberTagSummary'
+              example:
+                tags:
+                  - id: 1
+                    tag: vip
+                    display_as: VIP
+                    internal_only: true
+                  - id: 3
+                    tag: route-server-only
+                    display_as: Route Server Only
+                    internal_only: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      tags: [ Members ]
+      operationId: updateMemberTags
+      summary: Set a member's tags
+      description: |
+        Either `tags`, the complete list of the member's tags - what is missing from it is
+        removed, `[]` or `null` removes every tag - or `add` and/or `remove`, which change single
+        tags and leave the others alone. A tag in `add` which the member has, or in `remove` which
+        it does not have, is no change. Internal tags are set like any other.
+
+        Mirrors the web form (`CustomerTagController::link()`): removed tags are deleted, added
+        ones created through the `CustomerToCustomerTag` model, with timestamps and the same
+        entry in the `log` table. Unlike the web, the ids are validated, everything happens in
+        one transaction under a row lock on the member, and a change moves the member's
+        `updated_at` and sets `lastupdatedby`, so that `GET /member?updated_since=` finds it. A
+        request which changes nothing writes nothing.
+
+        Only the tags are validated, not the member: a member holding values the member rules
+        refuse today can be tagged.
+
+        A tag which is not internal is listed in the IX-F member export with `?withtags=1`, and a
+        tag named in `IXP_API_JSONEXPORTSCHEMA_EXCLUDE_TAGS` takes the member out of that export.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberTagsUpdate'
+            examples:
+              complete:
+                summary: the complete list
+                value:
+                  tags: [ 1, 3 ]
+              none:
+                summary: remove every tag
+                value:
+                  tags: []
+              single:
+                summary: add one tag and remove another
+                value:
+                  add: [ 3 ]
+                  remove: [ 1 ]
+      responses:
+        '200':
+          description: The member's tags after the request, and whether they changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberTagsUpdateResult'
+              example:
+                tags:
+                  - id: 3
+                    tag: route-server-only
+                    display_as: Route Server Only
+                    internal_only: false
+                changed: [ tags ]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            A race lost to the web UI, which takes no lock: it set the same tag on the same member
+            between this request's read of the member's tags and its insert. Nothing was changed.
+            Read the tags again and retry.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ message, reason ]
+                properties:
+                  message:
+                    type: string
+                  reason:
+                    type: string
+                    enum: [ concurrent_change ]
+              example:
+                message: >-
+                  Another request changed the tags of this member at the same time. Nothing was
+                  changed. Read them again and retry.
+                reason: concurrent_change
+        '422':
+          description: |
+            An id which names no tag - also one deleted in the web UI since validation found it
+            -, the same id twice in one list, a list which is not a list of integers, `tags`
+            together with `add` or `remove`, the same id in `add` and in `remove`, none of the
+            three keys, or any other key. Nothing is written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The selected add.0 is invalid.
+                errors:
+                  add.0:
+                    - The selected add.0 is invalid.
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2220,6 +2422,7 @@ paths:
                   MD5Support: UNKNOWN
                   activepeeringmatrix: true
                   peeringdb_oauth: true
+                  tags: []
                   in_manrs: false
                   in_peeringdb: false
                   is_current: true
@@ -6949,6 +7152,7 @@ components:
         - MD5Support
         - activepeeringmatrix
         - peeringdb_oauth
+        - tags
         - in_manrs
         - in_peeringdb
         - is_current
@@ -7026,6 +7230,14 @@ components:
         peeringdb_oauth:
           type: boolean
           description: Whether the member's users may log in with their PeeringDB account.
+        tags:
+          type: array
+          description: |
+            The member's tags, ordered by id, internal ones included - as
+            `GET /member/{cust}/tag` returns them. Set with `PATCH /member/{cust}/tag`; ignored
+            in the body of `PATCH /member/{cust}`.
+          items:
+            $ref: '#/components/schemas/MemberTagSummary'
         in_manrs:
           type: boolean
           description: |
@@ -7057,7 +7269,8 @@ components:
           type: [ integer, 'null' ]
           description: |
             User id of the last save of the web edit form, or of the last
-            `PATCH /member/{cust}` which changed something; null when there was none.
+            `PATCH /member/{cust}` or `PATCH /member/{cust}/tag` which changed something; null
+            when there was none.
         created_at:
           type: [ string, 'null' ]
           format: date-time
@@ -7068,6 +7281,8 @@ components:
           description: |
             When the member was last changed through Eloquent - ISO 8601. Writes which bypass
             Eloquent, such as the bulk reset of the MANRS and PeeringDB jobs, do not touch it.
+            A change of tags moves it when made with `PATCH /member/{cust}/tag`, not when made
+            in the web UI.
 
     MemberList:
       type: object
@@ -7346,6 +7561,113 @@ components:
           description: |
             The attributes which actually changed, under their column names - empty when the
             PATCH matched what was stored. `updated_at` and `lastupdatedby` are not listed.
+
+    MemberTag:
+      type: object
+      title: MemberTag
+      description: A member tag as `GET /member-tag` lists it - `MemberTagPresenter::toArray()`.
+      required: [ id, tag, display_as, description, internal_only, created_at, updated_at ]
+      properties:
+        id:
+          type: integer
+          description: '`cust_tag.id`.'
+        tag:
+          type: string
+          description: The tag itself - lower case letters, digits and `-`, as the web form stores it.
+        display_as:
+          type: string
+          description: The name the web UI shows.
+        description:
+          type: [ string, 'null' ]
+        internal_only:
+          type: boolean
+          description: |
+            Shown to superusers only: the IX-F member export leaves it out unless a superuser
+            asks. This API, which admits superusers only, lists and sets it like any other.
+        created_at:
+          type: [ string, 'null' ]
+          format: date-time
+        updated_at:
+          type: [ string, 'null' ]
+          format: date-time
+
+    MemberTagSummary:
+      type: object
+      title: MemberTagSummary
+      description: A tag as a member's `tags` list shows it - `MemberTagPresenter::summary()`.
+      required: [ id, tag, display_as, internal_only ]
+      properties:
+        id:
+          type: integer
+          description: '`cust_tag.id`.'
+        tag:
+          type: string
+        display_as:
+          type: string
+        internal_only:
+          type: boolean
+
+    MemberTagList:
+      type: object
+      title: MemberTagList
+      required: [ member_tags ]
+      properties:
+        member_tags:
+          type: array
+          description: Every member tag, ordered by `tag`.
+          items:
+            $ref: '#/components/schemas/MemberTag'
+
+    MemberTagsUpdate:
+      type: object
+      title: MemberTagsUpdate
+      description: |
+        The body of `PATCH /member/{cust}/tag`: `tags`, or `add` and/or `remove` - one of them at
+        least, `tags` never with the other two. Each is a list of ids from `GET /member-tag`, each
+        id once. Any other key is `422`.
+      additionalProperties: false
+      properties:
+        tags:
+          type: [ array, 'null' ]
+          uniqueItems: true
+          description: The complete list of the member's tags. `[]` or `null` removes every tag.
+          items:
+            type: integer
+        add:
+          type: [ array, 'null' ]
+          uniqueItems: true
+          description: Tags to set; one the member has already is no change. Not with `tags`.
+          items:
+            type: integer
+        remove:
+          type: [ array, 'null' ]
+          uniqueItems: true
+          description: |
+            Tags to take away; one the member does not have is no change. Not with `tags`, and
+            no id which is in `add` as well.
+          items:
+            type: integer
+      anyOf:
+        - required: [ tags ]
+        - required: [ add ]
+        - required: [ remove ]
+
+    MemberTagsUpdateResult:
+      type: object
+      title: MemberTagsUpdateResult
+      required: [ tags, changed ]
+      properties:
+        tags:
+          type: array
+          description: The member's tags after the request, ordered by id.
+          items:
+            $ref: '#/components/schemas/MemberTagSummary'
+        changed:
+          type: array
+          items:
+            type: string
+            enum: [ tags ]
+          description: '`["tags"]` when the request changed the member''s tags, `[]` when it did not.'
 
     BillingRegistration:
       type: object

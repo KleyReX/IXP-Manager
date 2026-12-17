@@ -106,6 +106,9 @@ final class MemberPresenter
             'activepeeringmatrix' => (bool)$m->activepeeringmatrix,
             'peeringdb_oauth'   => (bool)$m->peeringdb_oauth,
 
+            // the `tags` relation, changed with PATCH member/{cust}/tag; eager load it for a list
+            'tags'              => MemberTagPresenter::ofMember( $m ),
+
             // maintained by the scheduled MANRS and PeeringDB jobs, read-only here:
             'in_manrs'          => (bool)$m->in_manrs,
             'in_peeringdb'      => (bool)$m->in_peeringdb,

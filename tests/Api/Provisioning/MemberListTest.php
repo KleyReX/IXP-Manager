@@ -99,11 +99,13 @@ class MemberListTest extends TestCase
 
     /**
      * A listed member is exactly what GET member/{cust} returns - one representation, even
-     * though the list computes is_current in its own query.
+     * though the list computes is_current in its own query and loads the tags in another.
      */
     public function testARowIsTheMemberRepresentation(): void
     {
         $cust = $this->createMember( 'provlistrow', [ 'dateleave' => $this->today()->format( 'Y-m-d' ) ] );
+
+        DB::table( 'cust_to_cust_tag' )->insert( [ [ 'customer_tag_id' => 2, 'customer_id' => $cust->id ], [ 'customer_tag_id' => 1, 'customer_id' => $cust->id ] ] );
 
         $row = collect( $this->list( [ 'shortname' => 'provlistrow' ] )->assertOk()->json( 'members' ) )->first();
 
@@ -112,6 +114,35 @@ class MemberListTest extends TestCase
                 ->getJson( "/admin/api/v4/provisioning/member/{$cust->id}" )->json( 'member' ),
             $row
         );
+    }
+
+    /**
+     * The tags of a page are loaded with one query, not one per member: a page of six members
+     * costs as many queries as a page of one.
+     */
+    public function testThePageCostsNoQueryPerMember(): void
+    {
+        DB::table( 'cust_to_cust_tag' )->insert( [ 'customer_tag_id' => 1, 'customer_id' => 2 ] );
+
+        $queries = function( int $limit ): int {
+            $count = 0;
+            $on    = true;
+
+            DB::listen( function() use ( &$count, &$on ) {
+                $count += $on ? 1 : 0;
+            } );
+
+            $r = $this->list( [ 'limit' => $limit ] )->assertOk();
+            $on = false;
+
+            $this->assertCount( $limit, $r->json( 'members' ) );
+
+            return $count;
+        };
+
+        $queries( 6 );      // whatever the first request of a test does once
+
+        $this->assertSame( $queries( 1 ), $queries( 6 ), 'the queries grow with the members on the page' );
     }
 
     public function testLimitAndOffsetPageThroughTheList(): void

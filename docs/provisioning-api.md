@@ -170,6 +170,9 @@ PATCH /admin/api/v4/provisioning/member/{cust}
 GET   /admin/api/v4/provisioning/member/{cust}/billing-registration
 PATCH /admin/api/v4/provisioning/member/{cust}/billing-registration
 POST  /admin/api/v4/provisioning/member/{cust}/offboard
+GET   /admin/api/v4/provisioning/member-tag
+GET   /admin/api/v4/provisioning/member/{cust}/tag
+PATCH /admin/api/v4/provisioning/member/{cust}/tag
 ```
 
 The member payload is validated with the same rules as the web form, plus a small addition —
@@ -300,8 +303,9 @@ can be diffed against the caller's records whichever way it was fetched. The fie
 | `is_current` | Joined on or before today and the leave date, if any, not yet passed — `Customer::SQL_CUST_CURRENT`, the definition the switch, route server, IRRDB and IX-F exports use. **True through the leave date itself.** |
 | `has_left` | A leave date is set — any leave date, a future one included (`Customer::hasLeft()`). PeeringDB OAuth logins, for one, are refused on that basis. |
 | `in_manrs`, `in_peeringdb` | Maintained by the scheduled MANRS and PeeringDB jobs. Read-only. |
+| `tags` | The member's tags, `[{id, tag, display_as, internal_only}]` ordered by `id`, internal ones included; `[]` for none. Set with `PATCH /member/{cust}/tag` - see *Member tags*. |
 | `creator` | Who created the member, as a string: the user id for members created through the web UI or this API, a username on older rows. |
-| `lastupdatedby` | User id of the last save of the web edit form, or of the last `PATCH /member/{cust}` which changed something; `null` if there was none. |
+| `lastupdatedby` | User id of the last save of the web edit form, or of the last `PATCH /member/{cust}` or `PATCH /member/{cust}/tag` which changed something; `null` if there was none. |
 | `created_at`, `updated_at` | ISO 8601 with offset. `datejoin` and `dateleave` are `Y-m-d`. |
 
 `is_current` and `has_left` disagree for a member whose leave date is today or in the future:
@@ -362,6 +366,8 @@ seen and expect to see those members again. Where it misleads:
 - Changes to the billing and registration details are not changes to `cust` and do not touch
   its `updated_at` — except when a PATCH has to create a missing record and links it to the
   member.
+- A change of tags through `PATCH /member/{cust}/tag` moves `updated_at`; one made in the web
+  UI does not.
 
 ### Changing a member
 
@@ -401,8 +407,9 @@ which actually changed, empty if the PATCH matched what was stored. `true` and `
 stored `1` and `0`, and `false` matches an `activepeeringmatrix` stored as `NULL`, which `GET`
 shows as `false`. A PATCH which changes nothing writes nothing — `lastupdatedby` and
 `updated_at` stay as they are, so a replayed request does not put the member into
-`updated_since`. Fields outside the edit form (`id`, `creator`, the company detail ids, ...) are
-ignored.
+`updated_since`. Fields outside the edit form (`id`, `creator`, the company detail ids, `tags`,
+...) are ignored: a member read with `GET` can be sent back with its `tags`, and they stay as they
+are. Tags are set with `PATCH /member/{cust}/tag`.
 
 **The member of the key's own user cannot be deactivated here.** IXP Manager refuses the key of
 a user whose default member is suspended or has left, so a PATCH of that member which sets
@@ -456,6 +463,83 @@ created while the first is current is refused under `allow_if_left` as well.
 `POST /member/{cust}/offboard` with an explicit leave date in the future moves the leave date of
 a member which has left without this check, and its users can log in again until then (see
 *Offboarding a member*).
+
+### Member tags
+
+```http
+GET   /member-tag
+GET   /member/{cust}/tag
+PATCH /member/{cust}/tag
+```
+
+Member tags (`cust_tag`) are labels an exchange attaches to members, to group them and to filter
+the member list (`GET /member?tag={id}`) and the exports. The tags themselves are defined in the
+web UI; this API reads them and sets them on members, but creates, renames or deletes none. An id
+which names no tag is refused, never turned into a new tag.
+
+`GET /member-tag` lists them, ordered by `tag` as the web list is, so that a caller can map names
+to ids:
+
+```json
+{
+  "member_tags": [
+    { "id": 3, "tag": "route-server-only", "display_as": "Route Server Only",
+      "description": null, "internal_only": false,
+      "created_at": "2026-06-19T11:38:28+00:00", "updated_at": "2026-06-19T11:38:28+00:00" }
+  ]
+}
+```
+
+`GET /member/{cust}/tag` answers `{"tags": [...]}`: the member's tags as the member
+representation carries them, `{id, tag, display_as, internal_only}` ordered by `id`.
+
+`PATCH /member/{cust}/tag` sets them, in one of two ways:
+
+- `tags` is the complete list of tag ids, as the web form posts it: a tag missing from it is
+  removed, and `[]` or `null` removes every tag.
+- `add` and/or `remove` change single tags and leave every other tag alone - for a caller which
+  is not the only one to set tags, staff in the web UI included. A tag in `add` which the member
+  has, or in `remove` which it does not have, is no change.
+
+```json
+{ "add": [ 3 ], "remove": [ 1 ] }
+```
+
+The answer is the member's tags after the request, plus `changed`: `["tags"]`, or `[]` when the
+request changed nothing.
+
+```json
+{
+  "tags": [ { "id": 3, "tag": "route-server-only", "display_as": "Route Server Only", "internal_only": false } ],
+  "changed": [ "tags" ]
+}
+```
+
+- **Refused with `422`, and nothing written:** an id which names no tag, the same id twice in one
+  list, `tags` together with `add` or `remove`, the same id in `add` and in `remove`, a body with
+  none of the three, and any other key - a misspelt `tags` must not be a successful request which
+  changed nothing. The web form validates nothing; an unknown id ends there in a database error.
+- **Internal tags** (`internal_only`) are listed, shown and set like any other, as the web UI does
+  for superusers - the only users this API admits. A calling system which shows tags to members
+  has to leave them out itself.
+- **A change is a change of the member:** `lastupdatedby` names the key's owner and `updated_at`
+  moves, so that `updated_since` finds it. The web UI leaves the member row alone when tags change.
+  A request which changes nothing writes nothing, so it can be repeated safely.
+- **Only the tags are validated**, not the member: a member which holds values the member rules
+  refuse today, or which has left or is suspended, can be tagged, as in the web UI.
+- **Tags reach beyond IXP Manager.** The IX-F member export (`/api/v4/member-export/ixf`) lists a
+  member's tags under `ixp_manager.tags` when it is asked for `?withtags=1` - every tag but the
+  internal ones unless a superuser asks - and the export is public by default
+  (`IXP_API_JSONEXPORTSCHEMA_PUBLIC`). A tag named in `IXP_API_JSONEXPORTSCHEMA_EXCLUDE_TAGS` takes
+  the member out of that export altogether. A tag set here has the same effect as one set in the
+  web UI, without anybody looking at the result.
+- **`409`** with `reason: concurrent_change` comes only from a race with the web UI, which set the
+  same tag on the same member at the same moment. Nothing was changed; read the tags again and
+  retry.
+
+Tags cannot be sent with `POST /member` or in the `member` section of `POST /onboarding`: set them
+afterwards with this PATCH, which can be repeated without harm. Offboarding leaves a member's tags
+as they are.
 
 ### Billing and registration details
 
@@ -2240,6 +2324,10 @@ written field is validated, fillable and readable back.
 ignores what it does not recognise. `ListCustomers` validates them against the sets the web
 uses.
 
+`PATCH /member/{cust}/tag` has none either: the web tag form (`CustomerTagController::link()`)
+validates nothing. `UpdateMemberTags` checks every id against `cust_tag` and refuses duplicates
+and keys it does not know; `MemberTagTest` compares the rows the web form and the API write.
+
 ### Contacts
 
 The web validates contacts inline, in `ContactController::checkForm()`, so there is no web form
@@ -2396,6 +2484,13 @@ and the member it ends up with — so two requests through this API cannot both 
 in a group. The web UI takes no lock: a group link it adds at the same moment can collide with
 one this API adds, which is what a `409` from the contact endpoints means.
 
+**Member tags.** `PATCH /member/{cust}/tag` locks the member's row before it reads the member's
+tags, so two requests for one member queue: with `tags` the later one wins as a whole, with `add`
+and `remove` neither loses a change. The tags it adds are read with a shared lock, so a tag
+deleted in the web UI after validation found it is a `422` rather than a database error. The web
+UI takes no lock: a tag it sets on the same member at the same moment collides with the one this
+API inserts, which is what a `409` from this endpoint means.
+
 **Users.** Removing a link counts the user's links under a lock on them, so two requests cannot
 each remove one of the last two. A username taken by another request between validation and write
 is a `409` from `POST /member/{cust}/user` and `PATCH /user/{u}`, and nothing is written - the
@@ -2482,9 +2577,12 @@ the same moment queues rather than deadlocks.
   after the users and contacts have been reviewed - a decision per member which no single call
   should take (see *A member who comes back*).
 - **Reference data is not changed here.** No endpoint changes a VLAN, a switch, a facility, a
-  rack or a vendor, and an IRRDB source can be found or created but not changed or deleted;
-  those remain web UI operations. A VLAN's address pool can be extended
-  (`POST /vlan/{vlan}/address`); removing addresses from it stays in the web UI.
+  rack, a vendor or a member tag, and an IRRDB source can be found or created but not changed or
+  deleted; those remain web UI operations. Tags are set on members, never created on the way. A
+  VLAN's address pool can be extended (`POST /vlan/{vlan}/address`); removing addresses from it
+  stays in the web UI.
+- **No tags in `POST /member` or `POST /onboarding`.** A new member's tags are set afterwards
+  with `PATCH /member/{cust}/tag`, which can be repeated without harm.
 
 ## Webhooks
 
@@ -2496,7 +2594,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 38 paths with 60 operations, 88 schemas, every field derived from the controllers,
+build step. 40 paths with 63 operations, 93 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
@@ -2508,10 +2606,11 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   lock: a port or an address at `/member/{cust}/connection` and `/onboarding` (where the
   shortname and the username can be taken too, and the message names which), adding or moving a
   physical interface and the VLAN interface endpoints; a duplicate VLAN interface or MAC; a
-  contact group link written by the web UI at the same moment; a username or a member link taken
-  in the meantime; another request for the same AS number which held its lock for too long
-  (`reason: asn_locked`, at `POST /member`, `/onboarding` and `PATCH /member/{cust}`); an address
-  added to a pool by the web UI at the same moment (`reason: concurrent_insert`).
+  contact group link or a member tag (`reason: concurrent_change`) written by the web UI at the
+  same moment; a username or a member link taken in the meantime; another request for the same AS
+  number which held its lock for too long (`reason: asn_locked`, at `POST /member`, `/onboarding`
+  and `PATCH /member/{cust}`); an address added to a pool by the web UI at the same moment
+  (`reason: concurrent_insert`).
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
   since been deleted, or which another order or another user's key recorded; a connection of a
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG

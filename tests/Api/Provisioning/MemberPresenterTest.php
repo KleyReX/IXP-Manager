@@ -49,7 +49,8 @@ class MemberPresenterTest extends TestCase
 {
     /**
      * Every field of the representation. The first block predates the presenter and must keep
-     * its names and formats; the second was added with it.
+     * its names and formats; the second was added with it; the third with the member tag
+     * endpoints.
      */
     private const array FIELDS = [
         'id', 'name', 'shortname', 'abbreviatedName', 'type', 'status', 'autsys', 'maxprefixes',
@@ -59,6 +60,8 @@ class MemberPresenterTest extends TestCase
         'updated_at',
 
         'in_manrs', 'in_peeringdb', 'is_current', 'has_left', 'creator', 'lastupdatedby', 'created_at',
+
+        'tags',
     ];
 
     private function key(): static
@@ -167,6 +170,24 @@ class MemberPresenterTest extends TestCase
             $this->assertSame( $isCurrent, Customer::whereKey( $created[ 'id' ] )->current()->exists(),
                 "{$shortname}: is_current must agree with Customer::current()" );
         }
+    }
+
+    /**
+     * `tags` lists the member's tags as GET member/{cust}/tag does - ordered by id, internal ones
+     * included and flagged - and is an empty list for a member without any.
+     */
+    public function testTheTags(): void
+    {
+        DB::table( 'cust_to_cust_tag' )->where( 'customer_id', 4 )->delete();
+        DB::table( 'cust_to_cust_tag' )->insert( [ [ 'customer_tag_id' => 2, 'customer_id' => 4 ], [ 'customer_tag_id' => 1, 'customer_id' => 4 ] ] );
+
+        $this->assertSame( [
+            [ 'id' => 1, 'tag' => 'test-tag1', 'display_as' => 'Test Tag1', 'internal_only' => false ],
+            [ 'id' => 2, 'tag' => 'test-tag2', 'display_as' => 'Test Tag2', 'internal_only' => true ],
+        ], $this->show( 4 )->json( 'member.tags' ) );
+
+        $this->assertSame( [], $this->show( Customer::where( 'shortname', 'heanet' )->value( 'id' ) )->json( 'member.tags' ) );
+        $this->assertSame( [], $this->create( 'provprestags' )->json( 'member.tags' ) );
     }
 
     public function testInternalColumnsAreNotExposed(): void

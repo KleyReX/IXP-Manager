@@ -151,3 +151,8 @@ Route::get(  'vendor',                      'VendorController@index'        )->n
 
 // ---- address pools ------------------------------------------------------
 Route::post( 'vlan/{vlan}/address', 'IpController@store' )->name( 'api-v4-provisioning@vlan-address-store' );
+
+// ---- member tags --------------------------------------------------------
+Route::get(   'member-tag',        'MemberTagController@index'  )->name( 'api-v4-provisioning@member-tag-index'  );
+Route::get(   'member/{cust}/tag', 'MemberTagController@show'   )->name( 'api-v4-provisioning@member-tag-show'   );
+Route::patch( 'member/{cust}/tag', 'MemberTagController@update' )->name( 'api-v4-provisioning@member-tag-update' );
