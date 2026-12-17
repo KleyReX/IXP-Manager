@@ -30,7 +30,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 
 use IXP\Mail\User\UserAddedToCustomer as UserAddedToCustomerMailable;
-use IXP\Models\Customer;
 use IXP\Models\CustomerToUser;
 use IXP\Models\User;
 
