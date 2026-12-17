@@ -242,6 +242,8 @@ trait LagBookkeeping
      * channel group - which is empty when either is. setBundleDetails() fills in the switch
      * vendor's bundle name for a LAG without a name, but warns only when the switch has no
      * vendor at all: a vendor with an empty bundle name leaves the LAG nameless without a word.
+     * That case is the one said here; for a switch without a vendor, setBundleDetails() has
+     * said it already.
      *
      * @param  VirtualInterface  $vi
      *
@@ -249,7 +251,14 @@ trait LagBookkeeping
      */
     protected static function bundleNameWarning( VirtualInterface $vi ): ?string
     {
-        if( !$vi->lag_framing || $vi->bundleName() !== '' || $vi->physicalInterfaces()->count() === 0 ) {
+        if( !$vi->lag_framing || $vi->bundleName() !== '' ) {
+            return null;
+        }
+
+        // the switch setBundleDetails() takes the vendor from - see there
+        $first = $vi->physicalInterfaces()->first();
+
+        if( !$first?->switchPort?->switcher?->vendor ) {
             return null;
         }
 

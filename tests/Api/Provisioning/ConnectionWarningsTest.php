@@ -172,7 +172,8 @@ class ConnectionWarningsTest extends TestCase
     }
 
     /**
-     * A switch without a vendor: the web's own warning, which went nowhere.
+     * A switch without a vendor: the web's own warning, which went nowhere - and only that one,
+     * not a second which suggests setting the bundle name of a vendor the switch does not have.
      */
     public function testALagOnASwitchWithoutVendorIsWarnedAbout(): void
     {
@@ -182,6 +183,7 @@ class ConnectionWarningsTest extends TestCase
             ->assertStatus( 201 );
 
         $this->assertCount( 1, self::warningsWith( $response, 'Missing bundle name not assigned as no bundle name set for this switch vendor' ) );
+        $this->assertCount( 1, self::warningsWith( $response, 'bundle name' ) );
     }
 
     /**
