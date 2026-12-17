@@ -389,6 +389,38 @@ class MemberTagTest extends TestCase
         $this->assertSame( [ 1, 2 ], $this->tagsOf( 4 ) );
     }
 
+    /**
+     * Tags are not taken by POST member or by the member section of POST onboarding - a new
+     * member's tags are set afterwards with PATCH member/{cust}/tag. Sent all the same, they are
+     * ignored like any field those requests do not take, and the new member has none.
+     */
+    public function testCreatingAMemberIgnoresTags(): void
+    {
+        $before = $this->allLinks();
+
+        $member = fn( string $shortname ): array => [
+            'name' => "Member Tag Test {$shortname}", 'shortname' => $shortname, 'abbreviatedName' => $shortname,
+            'type' => Customer::TYPE_FULL, 'status' => Customer::STATUS_NORMAL, 'datejoin' => '2026-01-01',
+            'autsys' => 65554, 'peeringemail' => 'peering@example.com', 'nocemail' => 'noc@example.com',
+            'tags' => [ 1, 2 ],
+        ];
+
+        $created = $this->api()->postJson( self::BASE . '/member', $member( 'tagtestpost' ) )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'member.tags', [] )
+            ->json( 'member.id' );
+
+        $onboarded = $this->api()->postJson( self::BASE . '/onboarding', [ 'member' => $member( 'tagtestonb' ), 'tags' => [ 1 ] ] )
+            ->assertStatus( 201 )
+            ->json( 'member.id' );
+
+        $this->api()->getJson( self::BASE . "/member/{$onboarded}" )->assertOk()->assertJsonPath( 'member.tags', [] );
+
+        $this->assertSame( [], $this->tagsOf( $created ) );
+        $this->assertSame( [], $this->tagsOf( $onboarded ) );
+        $this->assertSame( $before, $this->allLinks() );
+    }
+
     // ------------------------------------------------------------------- races
 
     /**

@@ -561,7 +561,8 @@ request changed nothing.
   same tag on the same member at the same moment. Nothing was changed; read the tags again and
   retry.
 
-Tags cannot be sent with `POST /member` or in the `member` section of `POST /onboarding`: set them
+`POST /member` and the `member` section of `POST /onboarding` take no tags: `tags` sent there is
+ignored, like any other field they do not take, and the member is created without any. Set them
 afterwards with this PATCH, which can be repeated without harm. Offboarding leaves a member's tags
 as they are.
 
