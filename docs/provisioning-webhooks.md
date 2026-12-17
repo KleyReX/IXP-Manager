@@ -529,7 +529,9 @@ Monitor `webhooks:status --check`: dead letters are not sent again by themselves
 `webhooks:prune` deletes them with everything else once they are past the retention period.
 
 Failed attempts are logged as warnings, dead letters and recording failures as errors - with
-the event id, type, endpoint name, host and HTTP status; never the body, a secret or the full
+the event id, type, endpoint name, host and HTTP status. Changes left to `webhooks:deliver`
+because another process was recording events at the time are a warning as well: they are
+recorded a few minutes later, not lost. The log never carries the body, a secret or the full
 URL, nor the statement and values of a database error. The last error kept with a delivery, which
 `webhooks:status` shows, is the start of the receiver's answer or the connection error, with
 every URL cut down to its host and control characters removed. Payloads carry personal data

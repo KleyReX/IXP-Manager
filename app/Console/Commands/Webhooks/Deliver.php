@@ -24,6 +24,7 @@ namespace IXP\Console\Commands\Webhooks;
 
 use Throwable;
 
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Log;
 
 use IXP\Console\Commands\Command;
@@ -76,6 +77,12 @@ class Deliver extends Command
 
         try {
             $swept = $recorder->sweep();
+        } catch( LockTimeoutException $e ) {
+            // another process is recording events: no error, the next run sweeps again
+            $swept = 0;
+
+            Log::warning( 'Webhooks: the flush lock is busy, the events left behind by unfinished units of work '
+                . 'are recorded by the next run: ' . $e->getMessage() );
         } catch( Throwable $e ) {
             // the events already recorded are delivered all the same; the next run sweeps again
             $swept = 0;

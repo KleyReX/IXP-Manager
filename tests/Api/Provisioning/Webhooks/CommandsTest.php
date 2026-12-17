@@ -26,6 +26,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 use IXP\Models\{
     Contact,
@@ -106,7 +107,8 @@ class CommandsTest extends TestCase
 
     /**
      * A sweep that cannot get the flush lock - another process holds it - does not stop
-     * webhooks:deliver from delivering what has been recorded already.
+     * webhooks:deliver from delivering what has been recorded already. The next run sweeps
+     * again, so it is logged as a warning, not as an error.
      */
     public function testDeliverGoesOnWhenTheSweepCannotRun(): void
     {
@@ -116,10 +118,15 @@ class CommandsTest extends TestCase
 
         $this->assertSame( 1, (int)$this->otherConnection()->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ Recorder::flushLock() ] )->l );
 
+        Log::spy();
+
         $this->artisan( 'webhooks:deliver' )->assertSuccessful();
 
         Http::assertSentCount( 1 );
         $this->assertSame( WebhookDelivery::STATUS_DELIVERED, WebhookDelivery::firstOrFail()->status );
+
+        Log::shouldHaveReceived( 'warning' )->once()->withArgs( fn( string $message ) => str_contains( $message, 'the flush lock is busy' ) );
+        Log::shouldNotHaveReceived( 'error' );
 
         $this->closeOtherConnection( Recorder::flushLock() );
     }

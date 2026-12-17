@@ -22,8 +22,9 @@ namespace IXP\Services\Webhooks;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Closure, RuntimeException, Throwable;
+use Closure, Throwable;
 
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -593,6 +594,12 @@ final class Recorder
 
         try {
             return $this->emit( fn( Builder $q ) => $q->where( 'unit_id', $unit ) );
+        } catch( LockTimeoutException $e ) {
+            // another process is recording events: no error, only a delay
+            Log::warning( "Webhooks: the flush lock is busy, the events of unit {$unit} are left to webhooks:deliver: "
+                . $e->getMessage() );
+
+            return 0;
         } catch( Throwable $e ) {
             Log::error( "Webhooks: could not record the events of unit {$unit}; webhooks:deliver will retry: "
                 . self::describe( $e ) );
@@ -610,6 +617,8 @@ final class Recorder
      * @param  int  $olderThanSeconds
      *
      * @return int  the number of events recorded
+     *
+     * @throws LockTimeoutException  when another process is recording events; the next sweep goes on
      */
     public function sweep( int $olderThanSeconds = self::SWEEP_AFTER_SECONDS ): int
     {
@@ -847,6 +856,8 @@ final class Recorder
      * @param  Closure  $callback
      *
      * @return mixed
+     *
+     * @throws LockTimeoutException  when another process holds the lock for longer than LOCK_WAIT
      */
     private function locked( Closure $callback ): mixed
     {
@@ -858,7 +869,7 @@ final class Recorder
         $lock = self::flushLock();
 
         if( (int)( $db->selectOne( 'SELECT GET_LOCK(?, ?) AS l', [ $lock, self::LOCK_WAIT ], false )->l ?? 0 ) !== 1 ) {
-            throw new RuntimeException( 'the webhook flush lock could not be acquired within ' . self::LOCK_WAIT . ' seconds' );
+            throw new LockTimeoutException( 'the webhook flush lock could not be acquired within ' . self::LOCK_WAIT . ' seconds' );
         }
 
         try {

@@ -256,7 +256,8 @@ class RecorderTest extends TestCase
 
     /**
      * The end of a unit of work does not wait long for a flush lock another process holds - a
-     * request would keep its client waiting - but leaves its changes to the sweep.
+     * request would keep its client waiting - but leaves its changes to the sweep. That is a
+     * delay, not an error: it is logged as a warning.
      */
     public function testAUnitDoesNotWaitLongForABusyFlushLock(): void
     {
@@ -266,12 +267,17 @@ class RecorderTest extends TestCase
 
         Contact::findOrFail( 2 )->update( [ 'position' => 'Flushed later' ] );
 
+        Log::spy();
+
         $started = microtime( true );
         app( Recorder::class )->finish();
 
         $this->assertLessThan( 5, microtime( true ) - $started, 'finish() waited too long for the flush lock' );
         $this->assertSame( [], $this->eventTypes() );
         $this->assertSame( 1, DB::table( Recorder::TABLE )->count(), 'left to the sweep' );
+
+        Log::shouldHaveReceived( 'warning' )->once()->withArgs( fn( string $message ) => str_contains( $message, 'the flush lock is busy' ) );
+        Log::shouldNotHaveReceived( 'error' );
 
         $this->closeOtherConnection( Recorder::flushLock() );
         $this->travel( 6 )->minutes();
