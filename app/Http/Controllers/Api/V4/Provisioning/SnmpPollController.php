@@ -75,7 +75,8 @@ class SnmpPollController extends Controller
      * per switch. Without the PHP SNMP extension the answer is 503.
      *
      * The poll then goes as the scheduled one goes, but stops at the first request the switch
-     * did not answer, and after the deadline (BoundedSnmp) - 503. The switch's own details are
+     * did not answer, and after the deadline (BoundedSnmp) - 503 - and goes no further than the
+     * port it was reading, which may be left with empty MAU columns. The switch's own details are
      * read first and saved, then each port is read and saved in turn. That is not one transaction
      * - the switch is not to be waited for under a row lock - so a poll which stops half-way
      * keeps what it had written; repeating it completes it, as the next scheduled poll would.

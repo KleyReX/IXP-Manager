@@ -36,8 +36,8 @@ use IXP\Support\Provisioning\BoundedSnmp;
 use Tests\Api\Provisioning\Concerns\ScriptedSnmp;
 
 /**
- * BoundedSnmp: an SNMP host which stops sending at the first request a switch does not answer,
- * and after its deadline - while OSS_SNMP's cache still serves what was read.
+ * BoundedSnmp: an SNMP host which stops at the first request a switch does not answer, and
+ * after its deadline - every later read fails, also one OSS_SNMP's cache could serve.
  *
  * Against ScriptedSnmp, which answers in place of the network.
  *
@@ -88,7 +88,8 @@ class BoundedSnmpTest extends TestCase
 
     /**
      * A request the switch does not answer stops the host: nothing more is sent, a walk or a get
-     * fails at once - and what is in the cache is still served.
+     * fails at once - what is in the cache as well, so that a poll which goes on without a MIB
+     * cannot go on from the cache.
      */
     public function testTheFirstUnansweredRequestStopsTheHost(): void
     {
@@ -104,7 +105,9 @@ class BoundedSnmpTest extends TestCase
 
         $this->assertSame( BoundedSnmp::NO_RESPONSE, $host->aborted() );
 
-        foreach( [ fn() => $host->useIface()->descriptions(), fn() => $host->useSystem()->uptime(), fn() => $host->useLAG()->isAggregatePorts() ] as $request ) {
+        // the last one is in the cache
+        foreach( [ fn() => $host->useIface()->descriptions(), fn() => $host->useSystem()->uptime(), fn() => $host->useLAG()->isAggregatePorts(),
+                fn() => $host->useIface()->indexes() ] as $request ) {
             try {
                 $request();
                 $this->fail( 'a request after the switch stopped answering should fail' );
@@ -114,8 +117,6 @@ class BoundedSnmpTest extends TestCase
         }
 
         $this->assertSame( [ 'walk ' . Iface::OID_IF_INDEX, 'walk ' . LAG::OID_LAG_AGGREGATE_OR_INDIVIDUAL ], $host->sent );
-
-        $this->assertSame( [ 1 => 1, 2 => 2 ], $host->useIface()->indexes(), 'the cache still serves' );
     }
 
     /**
@@ -159,7 +160,8 @@ class BoundedSnmpTest extends TestCase
     }
 
     /**
-     * Once the deadline has passed nothing more is sent; until then everything is.
+     * Once the deadline has passed nothing more is sent, nor read from the cache; until then
+     * everything is.
      */
     public function testTheDeadlineStopsTheHost(): void
     {
@@ -176,9 +178,14 @@ class BoundedSnmpTest extends TestCase
         } catch( SnmpException ) {
         }
 
+        try {
+            $host->useIface()->indexes();
+            $this->fail( 'what is in the cache should not be read after the deadline' );
+        } catch( SnmpException ) {
+        }
+
         $this->assertSame( BoundedSnmp::DEADLINE, $host->aborted() );
         $this->assertSame( [ 'walk ' . Iface::OID_IF_INDEX ], $host->sent );
-        $this->assertSame( [ 1 => 1, 2 => 2 ], $host->useIface()->indexes(), 'the cache still serves' );
     }
 
     /**

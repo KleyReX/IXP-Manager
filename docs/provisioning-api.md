@@ -2310,6 +2310,11 @@ if set:
 - `503` with `reason` `snmp_error`: the switch answered a request the poll cannot do without with
   an error; the message names the OID.
 
+A poll which stops goes no further than the port it was reading - nothing is read after the
+stop, not even what the poll had read already. That port is saved with what had been read of it:
+the MAU columns whose requests got no answer, or were no longer sent, are left empty until the
+next poll, as the scheduled poll leaves those of a MAU request which fails.
+
 The message says whether anything had been written. What had stays - the next scheduled poll
 would complete it as well - and repeating the request completes it: the poll is idempotent, and
 a repeat reports as `new` only what is still new. The same goes for an answer which never

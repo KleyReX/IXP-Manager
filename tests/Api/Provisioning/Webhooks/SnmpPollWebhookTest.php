@@ -146,12 +146,13 @@ class SnmpPollWebhookTest extends TestCase
 
     /**
      * A poll which stopped after it had written - it is no transaction - tells of what it
-     * wrote: the receiver hears of the port all the same.
+     * wrote: the receiver hears of the port all the same. The switch reports the new interface
+     * first, and stops answering while the poll reads it.
      */
     public function testAPollWhichStoppedTellsOfWhatItWrote(): void
     {
         $this->fakeSnmp( [ LAG::OID_LAG_AGGREGATE_OR_INDIVIDUAL => ScriptedSnmp::TIMEOUT ]
-            + self::ifMib( self::interfaces( [ 3 => [ 'descr' => 'Ethernet3' ] ] ) ) );
+            + self::ifMib( [ 3 => [ 'descr' => 'Ethernet3' ] ] + self::interfaces() ) );
 
         $this->poll( $this->switch )->assertStatus( 503 )->assertJsonPath( 'reason', 'no_response' );
 

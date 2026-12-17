@@ -24,6 +24,8 @@ namespace Tests\Api\Provisioning;
 
 use Carbon\Carbon;
 
+use Closure;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\{
@@ -545,13 +547,16 @@ class SnmpPollTest extends TestCase
     /**
      * A request the switch does not answer stops the poll as well where the poll would go on
      * without its answer - a MIB it takes as unsupported. The poll is not one transaction: what
-     * it wrote before stays, and says so, and is logged.
+     * it wrote before stays, and says so, and is logged. It does not go on to the next port.
      */
     public function testARequestWithoutAnswerDuringThePortsStopsThePoll(): void
     {
         Log::spy();
 
         $this->fakeSnmp( [ LAG::OID_LAG_AGGREGATE_OR_INDIVIDUAL => ScriptedSnmp::TIMEOUT ] + self::ifMib( self::interfaces() ) );
+
+        $two   = $this->storedRow( 'switchport', $this->two->id );
+        $count = SwitchPort::count();
 
         $this->poll( $this->switch )->assertStatus( 503 )
             ->assertJsonPath( 'reason', BoundedSnmp::NO_RESPONSE )
@@ -563,11 +568,108 @@ class SnmpPollTest extends TestCase
         $this->assertCount( 1, array_filter( $this->snmpHosts[ 0 ]->sent,
             fn( string $request ) => $request === 'walk ' . LAG::OID_LAG_AGGREGATE_OR_INDIVIDUAL ), 'asked once, for the first port only' );
 
+        $this->assertSame( 'walk ' . LAG::OID_LAG_AGGREGATE_OR_INDIVIDUAL, end( $this->snmpHosts[ 0 ]->sent ), 'nothing is sent after it' );
+
         $this->assertNotNull( $this->switch->fresh()->lastPolled );
+        $this->assertNotNull( $this->one->fresh()->lastSnmpPoll, 'the port read when the switch stopped answering is written' );
+        $this->assertEquals( $two, $this->storedRow( 'switchport', $this->two->id ), 'the next port is not' );
+        $this->assertSame( $count, SwitchPort::count(), 'nor is the new interface added' );
 
         Log::shouldHaveReceived( 'warning' )->once()->with( "Provisioning API: SNMP poll of switch snmp-test-sw (id {$this->switch->id}) "
             . 'stopped (no_response) after it had begun to write, as travis' );
         Log::shouldNotHaveReceived( 'notice' );
+    }
+
+    /**
+     * Once a switch which supports the MAU MIB leaves a MAU request unanswered, the poll goes no
+     * further than the port it was reading - although OSS_SNMP's cache holds the IF-MIB of every
+     * port, and the poll goes on without a MAU request which fails: it would empty the MAU
+     * columns of every remaining port, and add the new interface, after it stopped.
+     */
+    public function testAMauRequestWithoutAnswerStopsThePollAtThatPort(): void
+    {
+        $this->assertThePollStopsAtTheFirstPort( [ MAU::OID_STATUS => ScriptedSnmp::TIMEOUT ], BoundedSnmp::NO_RESPONSE,
+            'Switch snmp-test-sw (snmp-test-sw.example.net) did not answer an SNMP request within 1000 ms and 5 retries: it '
+                . 'cannot be reached, does not accept the community, or a filter drops the requests. The poll stopped there.' );
+    }
+
+    /**
+     * The same where the deadline passes while a port is read.
+     */
+    public function testADeadlineWhichPassesDuringAPortStopsThePollAtThatPort(): void
+    {
+        config()->set( 'ixp_api.provisioning.snmp_poll.deadline', 30 );
+
+        // the deadline passes while the switch answers the first port's MAU status
+        $this->assertThePollStopsAtTheFirstPort( [], BoundedSnmp::DEADLINE,
+            'The SNMP poll of switch snmp-test-sw stopped after 30 seconds (IXP_API_PROVISIONING_SNMP_POLL_DEADLINE).',
+            function( ScriptedSnmp $host ) {
+                $host->before = function( string $kind, string $oid ) use ( $host ) {
+                    if( $oid === MAU::OID_STATUS ) {
+                        $host->elapsed = 31 * 1_000_000_000;
+                    }
+                };
+            } );
+    }
+
+    /**
+     * Poll the switch, which supports the MAU MIB, and see the poll stop while it reads the
+     * first port: that port is written - the MAU columns whose requests were not answered, or
+     * not sent, emptied, as the scheduled poll empties those of a MAU request which fails - and
+     * nothing after it.
+     *
+     * @param  array<string,mixed>  $script   what the switch answers otherwise
+     * @param  string               $reason
+     * @param  string               $message  the message, but what it says of what was written
+     * @param  Closure|null         $prepare
+     *
+     * @return void
+     */
+    private function assertThePollStopsAtTheFirstPort( array $script, string $reason, string $message, ?Closure $prepare = null ): void
+    {
+        DB::table( 'switchport' )->whereIn( 'id', [ $this->one->id, $this->two->id ] )->update( [
+            'mauType' => '10GbaseLR', 'mauState' => 'operational', 'mauAvailability' => 'available',
+            'lastSnmpPoll' => '2026-01-02 03:04:05',
+        ] );
+
+        $this->fakeSnmp( $script + self::withMau( self::ifMib( self::interfaces() ) ), $prepare );
+
+        $two    = $this->storedRow( 'switchport', $this->two->id );
+        $gone   = $this->storedRow( 'switchport', $this->gone->id );
+        $count  = SwitchPort::count();
+
+        $this->poll( $this->switch )->assertStatus( 503 )->assertExactJson( [
+            'message' => $message . ' What the poll had written by then stays: repeat it once the switch answers, which completes it.',
+            'reason'  => $reason,
+        ] );
+
+        $this->assertSame( 1, (int)$this->switch->fresh()->mauSupported );
+
+        $one = $this->one->fresh();
+        $this->assertNotEquals( '2026-01-02 03:04:05', (string)$one->lastSnmpPoll, 'the port read at the stop is written' );
+        $this->assertNull( $one->mauAvailability );
+
+        $this->assertSame( 'walk ' . MAU::OID_STATUS, end( $this->snmpHosts[ 0 ]->sent ), 'nothing is sent after the stop' );
+        $this->assertEquals( $two, $this->storedRow( 'switchport', $this->two->id ), 'the next port is left as it was' );
+        $this->assertEquals( $gone, $this->storedRow( 'switchport', $this->gone->id ) );
+        $this->assertSame( $count, SwitchPort::count(), 'no port is added after the stop' );
+    }
+
+    /**
+     * A script with the MAU MIB's type, status and media availability of interfaces 1 to 3
+     * added - those of a switch which supports it.
+     *
+     * @param  array<string,mixed>  $script
+     *
+     * @return array<string,mixed>
+     */
+    private static function withMau( array $script ): array
+    {
+        foreach( [ MAU::OID_TYPE => '.1.3.6.1.2.1.26.4.54', MAU::OID_STATUS => 3, MAU::OID_MEDIA_AVAILABLE => 4 ] as $oid => $value ) {
+            $script[ $oid ] = array_fill_keys( [ '1.1', '2.1', '3.1' ], $value );
+        }
+
+        return $script;
     }
 
     /**

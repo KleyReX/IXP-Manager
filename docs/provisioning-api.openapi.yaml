@@ -5825,8 +5825,10 @@ paths:
         **Not one transaction**, as the scheduled poll: the switch is saved first, then each
         port in turn. The poll stops at the first request the switch does not answer - also one
         for a MIB it would go on without - and after `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE`
-        seconds, if set (`503`). What it had written by then stays; a repeat completes it, as
-        the next scheduled poll would - the poll is idempotent.
+        seconds, if set (`503`), and goes no further than the port it was reading; that port
+        is saved with the MAU columns whose requests got no answer, or were not sent, left
+        empty. What it had written by then stays; a repeat completes it, as the next scheduled
+        poll would - the poll is idempotent.
 
         The switch is saved without an entry in the change log - which would hold the SNMP
         community -, as the scheduled poll saves it. The community is in no answer and no log

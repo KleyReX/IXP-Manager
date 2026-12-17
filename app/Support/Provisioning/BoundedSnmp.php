@@ -38,12 +38,20 @@ use OSS_SNMP\SNMP;
  * requests wait for its timeout, every retry included, port after port: the scheduled poll
  * takes as long as it takes, which a request cannot.
  *
- * So this host stops at the first request the switch did not answer: every later request which
- * the cache of OSS_SNMP cannot serve fails at once, with an exception, without being sent - and
- * aborted() says `no_response`. A switch which answers with an error - no such object, a MIB it
- * does not support - has answered: that is not a reason to stop, and the poll handles it as it
- * always has. A deadline, optional, stops it the same way once that many seconds have passed since
- * the host was made (`deadline`); a request sent before it can take its full timeout beyond it.
+ * So this host stops at the first request the switch did not answer: every later request fails
+ * at once, with an exception, without being sent - and aborted() says `no_response`. That
+ * includes what the cache of OSS_SNMP holds, which is no longer read once the host has stopped:
+ * the poll would otherwise go on through the remaining ports from the cache, without the MIBs it
+ * goes on without - emptying their columns of every port, and adding the new ones. As it is, the
+ * next read of the IF-MIB ends the poll; the port being read when the host stopped is saved with
+ * the MAU columns of the requests which failed left empty, as the scheduled poll leaves those of
+ * a MAU request which fails.
+ *
+ * A switch which answers with an error - no such object, a MIB it does not support - has
+ * answered: that is not a reason to stop, and the poll handles it as it always has. A deadline,
+ * optional, stops the host the same way once that many seconds have passed since it was made
+ * (`deadline`), at the next request which would be sent; a request sent before it can take its
+ * full timeout beyond it.
  *
  * What did not answer is told from the warning the PHP SNMP extension raises, which OSS_SNMP
  * suppresses: "No response from <host>". It names the host, never the community.
@@ -133,7 +141,7 @@ class BoundedSnmp extends SNMP
     }
 
     /**
-     * Get a single SNMP value - from the cache, or from the switch unless the host has stopped.
+     * Get a single SNMP value - from the cache, or from the switch - unless the host has stopped.
      *
      * @param  string  $oid
      *
@@ -156,7 +164,8 @@ class BoundedSnmp extends SNMP
     /**
      * Walk an OID on the switch unless the host has stopped.
      *
-     * OSS_SNMP's walks look in the cache themselves, and come here only for what is not in it.
+     * OSS_SNMP's walks look in the cache themselves, and come here only for what is not in it -
+     * or for everything once the host has stopped, which disables the cache.
      *
      * @param  string  $oid
      *
@@ -227,7 +236,7 @@ class BoundedSnmp extends SNMP
     private function mustSend( string $oid ): void
     {
         if( $this->aborted === null && $this->deadlineAt !== null && $this->clock() >= $this->deadlineAt ) {
-            $this->aborted = self::DEADLINE;
+            $this->stop( self::DEADLINE );
         }
 
         if( $this->aborted !== null ) {
@@ -302,7 +311,21 @@ class BoundedSnmp extends SNMP
     private function failed( ?string $warning ): void
     {
         if( $warning !== null && str_contains( $warning, 'No response from' ) ) {
-            $this->aborted ??= self::NO_RESPONSE;
+            $this->stop( self::NO_RESPONSE );
         }
+    }
+
+    /**
+     * Stop sending requests - and reading the cache, so that every later read fails, not only
+     * one the cache cannot serve (see the class comment).
+     *
+     * @param  string  $why  `no_response` or `deadline`
+     *
+     * @return void
+     */
+    private function stop( string $why ): void
+    {
+        $this->aborted ??= $why;
+        $this->disableCache();
     }
 }
