@@ -24,38 +24,32 @@ namespace IXP\Http\Middleware\Provisioning;
 
 use Closure;
 
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
-use IXP\Models\ApiKey;
-
-use IXP\Support\Provisioning\{
-    ApiKeyResolver,
-    SourceAddressAllowList
-};
+use IXP\Support\Provisioning\SourceAddressAllowList;
 
 /**
  * Middleware: RestrictSourceAddress
  *
- * Limits the provisioning endpoints to known source addresses.
+ * Limits the provisioning endpoints to the source addresses in
+ * `ixp_api.provisioning.allowed_ips`. An empty list means no restriction.
  *
- * Two independent layers, either or both of which may be unset:
+ * Runs first of the guards, before RequireApiKey and the `api/v4` group: the decision needs
+ * nothing but the source address, so a caller from elsewhere learns nothing else. Before
+ * SubstituteBindings, it cannot tell an existing id (`401`) from an unknown one (`404`); before
+ * ApiAuthenticate, it cannot tell a valid key from an invalid one, and a valid key used from
+ * the wrong address does not have its `last_seen_at` and `last_seen_from` overwritten.
  *
- *   - `ixp_api.provisioning.allowed_ips` applies to every provisioning request
- *   - `api_keys.allowed_ips` applies to the key presented
+ * The allow-list of the key presented is a second layer, applied once the key is known - see
+ * RestrictKeySourceAddress.
  *
- * The second is worth explaining. That column has existed for years and is exposed in the
- * key management UI, but nothing in IXP Manager ever reads it - a key restricted to one
- * address today works from anywhere. These endpoints honour it, so an operator who has
- * filled it in gets what they expected.
- *
- * This runs after `api/v4`, because the key has to be resolved before its allow-list can be
- * read.
+ * The address checked is $r->ip(), which honours TRUSTED_PROXIES and TRUSTED_HEADERS.
  *
  * A note on where this belongs: the primary place to restrict these endpoints is the web
  * server, which is what the `/admin` prefix introduced in v7.1.0 is for. This is a second
- * lock on the same door - useful when the application sits behind a proxy whose ACL you do
- * not control, and harmless when it does not.
+ * lock on the same door.
  *
  * @author     KleyReX
  * @category   IXP
@@ -73,43 +67,25 @@ class RestrictSourceAddress
      */
     public function handle( Request $r, Closure $next )
     {
-        // request()->ip() honours TrustProxies; the helper ixp_get_client_ip() trusts
-        // caller-supplied headers ahead of REMOTE_ADDR and must not be used for a decision.
         $source = (string)$r->ip();
 
         if( !SourceAddressAllowList::permits( $source, config( 'ixp_api.provisioning.allowed_ips', '' ) ) ) {
-            return $this->refuse( $r, $source, 'the configured allow-list' );
-        }
-
-        if( ( $key = $this->apiKey() ) && !SourceAddressAllowList::permits( $source, $key->allowed_ips ?? '' ) ) {
-            return $this->refuse( $r, $source, 'the allow-list of the API key used' );
+            return self::refuse( $r, $source, 'the configured allow-list' );
         }
 
         return $next( $r );
     }
 
     /**
-     * The API key behind this request, if one was resolved.
+     * The answer to a source address an allow-list does not cover.
      *
-     * Looked up the same two ways ApiAuthenticate accepts a key, so that every key which can
-     * authenticate here also has its allow-list applied - a legacy key included. Skipping
-     * legacy keys would leave exactly the oldest, least rotated credentials unrestricted.
-     *
-     * @return ApiKey|null
-     */
-    private function apiKey(): ?ApiKey
-    {
-        return ApiKeyResolver::fromRequest( request() );
-    }
-
-    /**
      * @param  Request  $r
      * @param  string   $source
      * @param  string   $which
      *
-     * @return \Illuminate\Http\JsonResponse
+     * @return JsonResponse
      */
-    private function refuse( Request $r, string $source, string $which )
+    public static function refuse( Request $r, string $source, string $which ): JsonResponse
     {
         Log::warning( "Provisioning API: refused {$source} - not covered by {$which} ({$r->path()})" );
 

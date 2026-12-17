@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Route;
 use IXP\Http\Middleware\Provisioning\ForceJsonResponse;
 use IXP\Http\Middleware\Provisioning\RecordWebhookOrigin;
 use IXP\Http\Middleware\Provisioning\RequireApiKey;
+use IXP\Http\Middleware\Provisioning\RestrictKeySourceAddress;
 use IXP\Http\Middleware\Provisioning\RestrictSourceAddress;
 use IXP\Models\User;
 
@@ -58,8 +59,8 @@ use IXP\Models\User;
  *      absent, without a CSRF token. Tolerable for the read-only export endpoints this group
  *      is modelled on; not for endpoints which create members.
  *   3. **Source addresses can be restricted**, both globally and per key. The latter honours
- *      `api_keys.allowed_ips`, a column which exists and is exposed in the UI but which
- *      nothing in IXP Manager has ever read.
+ *      `api_keys.allowed_ips`, a column which exists on every key but which nothing in IXP
+ *      Manager sets or reads - it is set in the database.
  *   4. **Rate limited** per user - the owner of the key, so several keys of one user share
  *      the limit - defaulting to 60 requests a minute.
  *
@@ -146,12 +147,17 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
     /**
      * The middleware stack, in the order it has to run.
      *
-     * RequireApiKey comes before `api/v4` so that a browser session is rejected before
-     * ApiAuthenticate has a chance to accept it. RestrictSourceAddress comes after, because
-     * it needs the resolved key to read that key's own allow-list. RecordWebhookOrigin comes
-     * last of the four, so that only an authenticated, permitted request stamps its origin on
-     * the outgoing webhooks - and after `api/v4`'s SubstituteBindings, so that the models of the
-     * route are resolved when it touches them.
+     * RestrictSourceAddress comes first: the global allow-list needs nothing but the source
+     * address, so a caller from elsewhere is refused before its key is looked at or an id of
+     * the path is looked up. RequireApiKey comes before `api/v4` so that a browser session is
+     * rejected before ApiAuthenticate has a chance to accept it. RestrictKeySourceAddress comes
+     * after, because it needs the resolved key to read that key's own allow-list.
+     * RecordWebhookOrigin comes after that, so that only an authenticated, permitted request
+     * stamps its origin on the outgoing webhooks - and after `api/v4`'s SubstituteBindings, so
+     * that the models of the route are resolved when it touches them.
+     *
+     * None of the provisioning middleware is in the kernel's $middlewarePriority, so the order
+     * given here is the order they run in.
      *
      * @return array<int,string>
      */
@@ -159,10 +165,11 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
     {
         $stack = [
             ForceJsonResponse::class,
+            RestrictSourceAddress::class,
             RequireApiKey::class,
             'api/v4',
             'assert.privilege:' . User::AUTH_SUPERUSER,
-            RestrictSourceAddress::class,
+            RestrictKeySourceAddress::class,
             RecordWebhookOrigin::class,
         ];
 

@@ -234,9 +234,11 @@ return [
         |
         | Two independent layers, both optional:
         |
-        |   - this list applies to every provisioning request
+        |   - this list applies to every provisioning request, and is checked
+        |     before the API key is
         |   - api_keys.allowed_ips applies per key (a column which has existed for
-        |     years but was never enforced anywhere; these endpoints honour it)
+        |     years but was never enforced anywhere; these endpoints honour it).
+        |     The key management UI does not show it: set it in the database.
         |
         | Comma-separated addresses or CIDR ranges, IPv4 and IPv6:
         |   IXP_API_PROVISIONING_ALLOWED_IPS="192.0.2.10,198.51.100.0/24,2001:db8::/48"

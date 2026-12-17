@@ -22,9 +22,17 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
+use IXP\Http\Middleware\ApiAuthenticate;
+use IXP\Http\Middleware\Provisioning\{
+    RecordWebhookOrigin,
+    RequireApiKey,
+    RestrictKeySourceAddress,
+    RestrictSourceAddress
+};
 use IXP\Support\Provisioning\SourceAddressAllowList;
 
 use Tests\TestCase;
@@ -52,6 +60,14 @@ class AccessControlTest extends TestCase
     private function permits( string $source, string $list ): bool
     {
         return SourceAddressAllowList::permits( $source, $list );
+    }
+
+    /**
+     * The token identifier of the superuser's test key - the column it is found by.
+     */
+    private function superuserKeyIdentifier(): string
+    {
+        return explode( '_', self::API_KEY_SUPERUSER )[ 1 ];
     }
 
     // ------------------------------------------------------------- the key requirement
@@ -237,6 +253,97 @@ class AccessControlTest extends TestCase
     {
         $this->assertTrue(  $this->permits( '192.0.2.1', 'nonsense, 192.0.2.0/24' ) );
         $this->assertFalse( $this->permits( '203.0.113.1', 'nonsense, 192.0.2.0/24' ) );
+    }
+
+    /**
+     * The global allow-list refuses a source address before anything else is looked at.
+     *
+     * Regression test. It used to run after `api/v4`, so a caller from an address it excludes
+     * could tell an unknown id (404) from an existing one (401) and a valid key from an invalid
+     * one, and a valid key used from there had its last_seen_at and last_seen_from overwritten
+     * before the 403.
+     */
+    public function test_the_global_allow_list_is_applied_before_the_key_and_the_ids(): void
+    {
+        // the test client connects from 127.0.0.1, which this list does not allow:
+        config( [ 'ixp_api.provisioning.allowed_ips' => '192.0.2.1' ] );
+
+        DB::table( 'api_keys' )->where( 'token_identifier', $this->superuserKeyIdentifier() )
+            ->update( [ 'last_seen_at' => '2020-01-01 00:00:00', 'last_seen_from' => '198.51.100.1' ] );
+
+        $this->getJson( self::URL )->assertForbidden();
+
+        foreach( [ 'member/999999', 'member/2' ] as $path ) {
+            $this->getJson( "/admin/api/v4/provisioning/{$path}", [ 'X-IXP-Manager-API-Key' => 'ixpm_x' ] )
+                ->assertForbidden()
+                ->assertJsonPath( 'message', 'This source address is not permitted to use the provisioning API.' );
+        }
+
+        $this->getJson( self::URL, [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )->assertForbidden();
+
+        $key = DB::table( 'api_keys' )->where( 'token_identifier', $this->superuserKeyIdentifier() )->first();
+
+        $this->assertSame( '2020-01-01 00:00:00', (string)$key->last_seen_at, 'a refused request must not touch the key' );
+        $this->assertSame( '198.51.100.1', $key->last_seen_from );
+
+        config( [ 'ixp_api.provisioning.allowed_ips' => '192.0.2.1, 127.0.0.1' ] );
+
+        $this->getJson( self::URL, [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )->assertOk();
+    }
+
+    /**
+     * The allow-list of the key presented is enforced, once the key is known.
+     */
+    public function test_the_allow_list_of_a_key_is_enforced(): void
+    {
+        DB::table( 'api_keys' )->where( 'token_identifier', $this->superuserKeyIdentifier() )
+            ->update( [ 'allowed_ips' => '192.0.2.1' ] );
+
+        $this->getJson( self::URL, [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )->assertForbidden();
+
+        DB::table( 'api_keys' )->where( 'token_identifier', $this->superuserKeyIdentifier() )
+            ->update( [ 'allowed_ips' => '192.0.2.1, 127.0.0.0/8' ] );
+
+        $this->getJson( self::URL, [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )->assertOk();
+    }
+
+    /**
+     * The guards run in the order the provider gives them. None of them may be moved by the
+     * kernel's middleware priority: the global allow-list ahead of the key and the route model
+     * binding, the key's own allow-list behind the authentication.
+     */
+    public function test_the_guards_run_in_order(): void
+    {
+        $order = $this->middlewareOrder( 'api-v4-provisioning@ping' );
+
+        $this->assertTrue( $order( RestrictSourceAddress::class )    < $order( RequireApiKey::class ) );
+        $this->assertTrue( $order( RestrictSourceAddress::class )    < $order( SubstituteBindings::class ) );
+        $this->assertTrue( $order( RequireApiKey::class )            < $order( ApiAuthenticate::class ) );
+        $this->assertTrue( $order( ApiAuthenticate::class )          < $order( RestrictKeySourceAddress::class ) );
+        $this->assertTrue( $order( RestrictKeySourceAddress::class ) < $order( RecordWebhookOrigin::class ) );
+    }
+
+    /**
+     * The position of each middleware of a route in the order it runs - the route's own and its
+     * groups' alike, sorted by the kernel's middleware priority, as the router runs them.
+     *
+     * @return \Closure(string):int
+     */
+    private function middlewareOrder( string $route ): \Closure
+    {
+        // the HTTP kernel hands its groups, aliases and priority to the router when it is made
+        $this->app->make( \Illuminate\Contracts\Http\Kernel::class );
+
+        $stack = array_map(
+            fn( $m ) => is_string( $m ) ? explode( ':', $m )[ 0 ] : get_debug_type( $m ),
+            app( 'router' )->gatherRouteMiddleware( \Route::getRoutes()->getByName( $route ) )
+        );
+
+        return function( string $class ) use ( $stack ): int {
+            $this->assertContains( $class, $stack );
+
+            return (int)array_search( $class, $stack, true );
+        };
     }
 
     /**

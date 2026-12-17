@@ -56,7 +56,7 @@ use IXP\Support\Provisioning\ApiKeyResolver;
  * recorder can see - a contact's roles are detached before it is deleted, say. A touched
  * resource which does not change produces no event.
  *
- * Runs after RestrictSourceAddress: only an authenticated, permitted request gets this far.
+ * Runs after RestrictKeySourceAddress: only an authenticated, permitted request gets this far.
  *
  * @author     KleyReX
  * @category   IXP

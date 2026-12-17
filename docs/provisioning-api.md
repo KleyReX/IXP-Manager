@@ -61,6 +61,17 @@ Three operational points:
   alike — and nowhere else in IXP Manager. The same key used against other API v4 endpoints
   is not restricted by it, so it remains a full-access superuser credential there. Restrict
   `/admin` at the web server or firewall to the address of the calling system as well.
+  The key management UI does not show the column; it is set in the database, in the same
+  format as the global list:
+
+  ```sql
+  UPDATE api_keys SET allowed_ips = '192.0.2.10,2001:db8::/48' WHERE token_identifier = 'ident1234567';
+  ```
+
+  The token identifier is the part of a modern key between the first and the second `_`.
+- **The global `allowed_ips` is checked first**, before the key is looked at or an id in the
+  path is looked up: a caller from an address it excludes gets `403` for every request, and
+  learns nothing about keys or ids. The allow-list of the key is checked once the key is known.
 - **The key cannot lock itself out.** It authenticates as its owner. IXP Manager refuses the
   key of a disabled user or of a user whose default member is not active, and these endpoints
   refuse a user who is not a superuser on that member. A request which would bring one of those
