@@ -1029,6 +1029,43 @@ class PortalUserTest extends TestCase
     }
 
     /**
+     * A user created without the welcome email is sent it later: without a body as the reminder
+     * the web's resend button sends, with `resend: false` as the first one.
+     */
+    public function testAWelcomeEmailLeftOutIsSentLater(): void
+    {
+        Mail::fake();
+
+        $cust = $this->createMember( 'portalskip' );
+
+        $this->api()->postJson( self::BASE . "/member/{$cust->id}/user", [
+            'name'                  => 'Portal Test User',
+            'username'              => 'portalskip-noc',
+            'email'                 => 'portalskip-noc@example.com',
+            'privs'                 => User::AUTH_CUSTUSER,
+            'send_welcome_email'    => false,
+        ] )->assertStatus( 201 )->assertJsonPath( 'welcome_email', 'skipped' );
+
+        Mail::assertNothingSent();
+
+        $user = User::where( 'username', 'portalskip-noc' )->firstOrFail();
+
+        $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email" )
+            ->assertOk()
+            ->assertJsonPath( 'remaining', PortalUserController::WELCOME_EMAIL_LIMIT - 1 );
+
+        Mail::assertSent( UserCreatedMailable::class, fn( UserCreatedMailable $m ) =>
+            $m->hasTo( 'portalskip-noc@example.com' ) && $m->resend );
+
+        $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email", [ 'resend' => false ] )
+            ->assertOk()
+            ->assertJsonPath( 'remaining', PortalUserController::WELCOME_EMAIL_LIMIT - 2 );
+
+        Mail::assertSent( UserCreatedMailable::class, fn( UserCreatedMailable $m ) => !$m->resend );
+        Mail::assertSent( UserCreatedMailable::class, 2 );
+    }
+
+    /**
      * `resend` is a boolean; anything else is refused before anything is sent, and does not
      * count against the limit.
      */
