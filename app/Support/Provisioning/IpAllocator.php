@@ -52,6 +52,12 @@ use IXP\Models\VlanInterface;
  * the unique indexes on vlaninterface.ipv4addressid / ipv6addressid are the backstop if it
  * ever does happen. Callers must therefore run inside a transaction - claim() says so.
  *
+ * The row lock is not enough on its own: whether an address is held is a plain read (the
+ * `whereDoesntHave` of nextFree(), the holder in claim()), which under REPEATABLE READ sees the
+ * snapshot taken at the transaction's first plain read. Every caller therefore locks the VLAN
+ * before its first plain read, so that two allocations in one VLAN queue and the second sees
+ * what the first committed - rather than picking the same address and failing on the index.
+ *
  * @author     KleyReX
  * @category   IXP
  * @package    IXP\Support\Provisioning

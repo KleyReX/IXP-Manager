@@ -148,14 +148,17 @@ class VlanInterfaceController extends Common
                 // commit - a second request for the same VLAN waits here and then sees this one.
                 VirtualInterface::whereKey( $vi->id )->lockForUpdate()->first();
 
+                // The VLAN before the addresses, in the order the other writes take them, and
+                // before the first plain read: under REPEATABLE READ that read fixes the snapshot
+                // every later plain read sees - the free addresses IpAllocator picks from among
+                // them - and it must postdate what a request for the same VLAN committed while
+                // this one waited for the lock.
+                Vlan::whereKey( $vlan->id )->lockForUpdate()->first();
+
                 if( $other = StoreVlanInterface::sameVlanOnConnection( $vi->id, $vlan->id ) ) {
                     throw new ConflictHttpException( 'Another request added a VLAN interface to this connection '
                         . 'while this one was being processed. ' . StoreVlanInterface::sameVlanMessage( $other ) );
                 }
-
-                // the VLAN before the addresses, in the order the other writes take them; the
-                // insert below would otherwise share-lock it only after the address rows
-                Vlan::whereKey( $vlan->id )->lockForUpdate()->first();
 
                 $validated = $r->validated();
                 $resolved  = $validated;
@@ -250,7 +253,11 @@ class VlanInterfaceController extends Common
 
                 $locked = VlanInterface::whereKey( $vli->id )->lockForUpdate()->firstOrFail();
                 $vlanId = array_key_exists( 'vlanid', $sent ) ? (int)$sent[ 'vlanid' ] : (int)$locked->vlanid;
-                $vlan   = Vlan::findOrFail( $vlanId );
+
+                // Locked, the VLAN it stays in or moves to, before any plain read: the checks
+                // of a move and the free addresses read below then see what a request for the
+                // VLAN committed while this one waited - see store().
+                $vlan   = Vlan::whereKey( $vlanId )->lockForUpdate()->firstOrFail();
 
                 if( $vlanId !== (int)$locked->vlanid ) {
                     $this->assertMoveIsPossible( $locked, $vlan );
@@ -373,11 +380,12 @@ class VlanInterfaceController extends Common
      *
      * The same checks UpdateVlanInterface made during validation - one interface per VLAN and
      * connection, a MAC unique within a VLAN - asked again now that nothing can change the
-     * answer: the connection and the interface are locked, and locking the target VLAN makes a
-     * MAC being added there wait (MacAddressController::store() takes the same lock).
+     * answer: the connection, the interface and the target VLAN are locked (update()), which
+     * makes a MAC being added there wait (MacAddressController::store() takes the same lock),
+     * and the reads here come after the locks.
      *
      * @param  VlanInterface  $vli
-     * @param  Vlan           $to
+     * @param  Vlan           $to  locked
      *
      * @return void
      *
@@ -385,8 +393,6 @@ class VlanInterfaceController extends Common
      */
     private function assertMoveIsPossible( VlanInterface $vli, Vlan $to ): void
     {
-        Vlan::whereKey( $to->id )->lockForUpdate()->first();
-
         if( $other = StoreVlanInterface::sameVlanOnConnection( (int)$vli->virtualinterfaceid, $to->id, $vli->id ) ) {
             throw new ConflictHttpException( 'Another request changed this connection while this one was being processed. '
                 . StoreVlanInterface::sameVlanMessage( $other ) );

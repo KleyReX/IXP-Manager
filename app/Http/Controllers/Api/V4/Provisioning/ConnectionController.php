@@ -151,6 +151,12 @@ class ConnectionController extends Common
                 // switchPortRejection() has made sure the port is on this switch.
                 $this->lockSwitches( [ $r->input( 'switch' ) ] );
 
+                // Then the VLAN, still before the first plain read, as the VLAN interface writes
+                // lock it before its addresses: two orders in one VLAN queue here, and the second
+                // allocates from the addresses the first has left free instead of picking the
+                // same one and failing on the unique index.
+                Vlan::whereKey( $vlan->id )->lockForUpdate()->value( 'id' );
+
                 $vi = VirtualInterface::create( array_merge( $r->validated(), [ 'custid' => $cust->id ] ) );
 
                 PhysicalInterface::create( array_merge( $r->validated(), [

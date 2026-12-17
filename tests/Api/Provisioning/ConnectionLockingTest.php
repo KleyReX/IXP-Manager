@@ -87,7 +87,17 @@ class ConnectionLockingTest extends TestCase
     /**
      * The lock on a connection's row, as LagBookkeeping::lockConnection() takes it.
      */
-    private const string CONNECTION_LOCK = '/^select `id` from `virtualinterface` where `virtualinterface`.`id` = \? limit 1 for update$/';
+    private const string CONNECTION_LOCK = '/^select .* from `virtualinterface` where `virtualinterface`.`id` = \? limit 1 for update$/';
+
+    /**
+     * The lock on a VLAN's row.
+     */
+    private const string VLAN_LOCK = '/^select .* from `vlan` where `vlan`.`id` = \? limit 1 for update$/';
+
+    /**
+     * The lock on a VLAN interface's row.
+     */
+    private const string VLAN_INTERFACE_LOCK = '/^select .* from `vlaninterface` where `vlaninterface`.`id` = \? limit 1 for update$/';
 
     /**
      * lagSwitchRejection() for a port which is moving: the other ports' switches.
@@ -373,5 +383,90 @@ class ConnectionLockingTest extends TestCase
         $this->assertNull( PhysicalInterface::find( $added->id ) );
         $this->assertCount( 1, array_filter( $response->json( 'warnings' ),
             fn( $w ) => str_starts_with( $w, "Physical interface {$added->id} of connection {$vi->id} was linked to reseller fanout port" ) ) );
+    }
+
+    // ---- the VLAN, before the first plain read ---------------------------------------------------
+
+    /**
+     * Creating a connection locks the VLAN after the switch and before the first plain read: a
+     * second order in the VLAN then picks its address from a snapshot which has the first one's,
+     * instead of picking the same address and failing on the unique index.
+     */
+    public function testCreatingAConnectionLocksItsVlanBeforeAnyPlainRead(): void
+    {
+        $transactions = $this->transactionQueries(
+            fn() => $this->provisioning( 'POST', 'member/5/connection', $this->lagConnection() )->assertStatus( 201 )
+        );
+
+        $statements = $this->transactionWith( $transactions, '/^insert into `virtualinterface`/' );
+
+        $this->assertLockedBeforeFirstPlainRead( $statements, [ self::SWITCH_LOCK, self::VLAN_LOCK ] );
+        $this->assertLessThan( array_key_first( preg_grep( self::VLAN_LOCK, $statements ) ),
+            array_key_first( preg_grep( self::SWITCH_LOCK, $statements ) ), 'the VLAN was locked before the switch' );
+    }
+
+    /**
+     * The same for the connection of an onboarding.
+     */
+    public function testAnOnboardingLocksTheVlanOfItsConnectionBeforeAnyPlainRead(): void
+    {
+        $transactions = $this->transactionQueries(
+            fn() => $this->provisioning( 'POST', 'onboarding', $this->order( 'locktestvlan', $this->lagConnection() ) )
+                ->assertStatus( 201 )
+        );
+
+        $this->assertLockedBeforeFirstPlainRead(
+            $this->transactionWith( $transactions, '/^insert into `virtualinterface`/' ),
+            [ self::SWITCH_LOCK, self::VLAN_LOCK ]
+        );
+    }
+
+    /**
+     * Adding a VLAN interface locks the connection and the VLAN before the first plain read -
+     * the check for another interface in the VLAN was one, and came before the VLAN's lock.
+     */
+    public function testAddingAVlanInterfaceLocksTheVlanBeforeAnyPlainRead(): void
+    {
+        $vi = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
+
+        $transactions = $this->transactionQueries(
+            fn() => $this->provisioning( 'POST', "connection/{$vi->id}/vlan-interface", [
+                'vlanid'        => 2,
+                'ipv4enabled'   => true,
+                'ipv4address'   => 'auto',
+                'ipv4hostname'  => 'locking-test.example.com',
+                'ipv6enabled'   => false,
+            ] )->assertStatus( 201 )
+        );
+
+        $this->assertLockedBeforeFirstPlainRead(
+            $this->transactionWith( $transactions, '/^insert into `vlaninterface`/' ),
+            [ self::CONNECTION_LOCK, self::VLAN_LOCK ]
+        );
+    }
+
+    /**
+     * Changing a VLAN interface - in its VLAN, and moving it to another - locks the connection,
+     * the interface and the VLAN before the first plain read. The VLAN was read plainly before
+     * a move locked it, so the check for a MAC already in the target VLAN could miss one
+     * committed while the move waited.
+     */
+    public function testChangingAVlanInterfaceLocksTheVlanBeforeAnyPlainRead(): void
+    {
+        $vi  = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
+        $vli = $vi->vlanInterfaces()->firstOrFail();
+
+        foreach( [ [ 'ipv4hostname' => 'renamed.example.com' ], [ 'vlanid' => 2, 'ipv4address' => 'auto' ] ] as $change ) {
+            $transactions = $this->transactionQueries(
+                fn() => $this->provisioning( 'PATCH', "vlan-interface/{$vli->id}", $change )->assertOk()
+            );
+
+            $this->assertLockedBeforeFirstPlainRead(
+                $this->transactionWith( $transactions, '/^update `vlaninterface`/' ),
+                [ self::CONNECTION_LOCK, self::VLAN_INTERFACE_LOCK, self::VLAN_LOCK ]
+            );
+        }
+
+        $this->assertSame( 2, (int)$vli->fresh()->vlanid );
     }
 }

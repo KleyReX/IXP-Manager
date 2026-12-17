@@ -271,11 +271,12 @@ class OnboardingController extends Common
 
         self::discardAlerts();
 
-        // The connection's switch first, before anything else is read or written - see
+        // The connection's switch and VLAN first, before anything else is read or written - see
         // ConnectionController::store(), whose creation of a connection this repeats. Not in
         // createConnection(): by then the member has been created, and a write may read.
         if( isset( $validated[ 'connection' ] ) ) {
             $this->lockSwitches( [ $validated[ 'connection' ][ 'switch' ] ?? null ] );
+            Vlan::whereKey( $validated[ 'connection' ][ 'vlanid' ] ?? null )->lockForUpdate()->value( 'id' );
         }
 
         // `reseller` has no rule for an associate member, so validated() lacks it there;

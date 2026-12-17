@@ -2034,7 +2034,11 @@ another switch than a new port's - a LAG across two switches - the answer is `40
 written: retry the request.
 
 **VLAN interfaces and MAC addresses.** Every write takes its locks in one order — the connection,
-the interface, the VLAN, then the addresses — so that two of them queue rather than deadlock. The
+the interface, the VLAN, then the addresses — so that two of them queue rather than deadlock, and
+takes them before its first plain read: under MySQL's REPEATABLE READ that read fixes the snapshot
+every later check sees, which must include what a request it waited for committed. Creating a
+connection locks the VLAN right after the switch, for the same reason: two orders in one VLAN
+queue, and the second allocates from the addresses the first left free. The
 checks made during validation (one interface per VLAN, a MAC unique within a VLAN) are repeated
 under those locks; a request which lost a race to another one gets `409`, as does one whose change
 another request made impossible in between (an address gone, say), and nothing is written. A MAC's
