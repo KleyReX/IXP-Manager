@@ -72,7 +72,7 @@ class StoreOnboarding extends FormRequest
     private ?bool $linking = null;
 
     /**
-     * The fingerprint of the order, from the body as the caller sent it.
+     * The fingerprint of the order as the caller sent it.
      *
      * Taken before prepareForValidation() changes the input, so that it is the fingerprint
      * ShortCircuitKnownReference took of the same request, and the one a repeat will have.

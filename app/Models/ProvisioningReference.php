@@ -25,6 +25,7 @@ namespace IXP\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 use IXP\Support\Provisioning\ReferenceConflict;
 
@@ -52,6 +53,13 @@ class ProvisioningReference extends Model
      * @var string
      */
     protected $table = 'provisioning_references';
+
+    /**
+     * The sections of an onboarding order.
+     *
+     * @var array<int,string>
+     */
+    private const array SECTIONS = [ 'member', 'user', 'connection' ];
 
     /**
      * The attributes that are mass assignable.
@@ -91,12 +99,15 @@ class ProvisioningReference extends Model
     }
 
     /**
-     * The fingerprint of an onboarding request: fingerprint() of its body.
+     * The fingerprint of an onboarding request: fingerprint() of its order.
      *
-     * The body is the order. input() would add the query string to it, and a parameter which a
-     * client or a proxy adds to each attempt - a cache buster, a trace id - would then make a
-     * repeat a different order. ShortCircuitKnownReference and StoreOnboarding both take the
-     * fingerprint from here, so that they compare the same thing.
+     * The order belongs in the body. A parameter which a client or a proxy adds to the query
+     * string of each attempt - a cache buster, a trace id - must not make a repeat a different
+     * order, so the query string does not count - except for a section of the order missing
+     * from the body: input(), which the request is validated and written from, takes that from
+     * the query string, and it is ordered as much as one in the body. ShortCircuitKnownReference
+     * and StoreOnboarding both take the fingerprint from here, so that they compare the same
+     * thing.
      *
      * @param  Request  $r
      *
@@ -104,7 +115,9 @@ class ProvisioningReference extends Model
      */
     public static function fingerprintOf( Request $r ): string
     {
-        return self::fingerprint( $r->isJson() ? $r->json()->all() : $r->request->all() );
+        $body = $r->isJson() ? $r->json()->all() : $r->request->all();
+
+        return self::fingerprint( $body + Arr::only( $r->query->all(), self::SECTIONS ) );
     }
 
     /**

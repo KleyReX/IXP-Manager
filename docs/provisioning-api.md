@@ -2781,13 +2781,14 @@ member first: a different shortname would create a second member for the same or
 A reference answers only a repeat: the same order, sent with a key of the same user. The body
 without `reference` is compared with the first call's; the order of keys, a number sent as a
 string, a boolean sent as `1` or `0`, a key sent as `null` or left out and `member.duplicate_asn`
-make no difference, anything else does. The query string is not compared, so a parameter which a
-client or a proxy adds to each attempt does not make a repeat another order — the order belongs
-in the body. A known reference with a different order, or from another
-user's key, is refused with `409` and `"reason": "reference_conflict"`, and nothing is created —
-an ordering system which reuses an order number is not told that another order's member is its
-own. References recorded before this
-comparison are compared by user only.
+make no difference, anything else does. The order belongs in the body, and the query string is
+not compared, so a parameter which a client or a proxy adds to each attempt does not make a
+repeat another order. A section of the order is the exception: a `member`, `user` or `connection`
+which the body leaves out is read from the query string, and is then compared as part of the
+order. A known reference with a different order, or from another user's key, is refused with
+`409` and `"reason": "reference_conflict"`, and nothing is created — an ordering system which
+reuses an order number is not told that another order's member is its own. References recorded
+before this comparison are compared by user only.
 
 The `201` answer carries `warnings`, as `POST /member/{cust}/connection` does - a member created
 without an IRRDB source whose connection is a route server client with IRRDB filtering is the

@@ -7381,10 +7381,13 @@ paths:
           sent as a string, a boolean sent as `1` or `0`, a key sent as `null` or left out and
           `member.duplicate_asn` make no difference, anything else does. The query string is not
           compared: a parameter which a client or a proxy adds to each attempt does not make a
-          repeat another order. A known reference with a different order or from another user's
-          key is **`409`** with `reason: reference_conflict` and creates nothing — an ordering
-          system which reuses an order number is not told that another order's member is its
-          own. References recorded before this comparison are compared by user only.
+          repeat another order. A section of the order is the exception: a `member`, `user` or
+          `connection` which the body leaves out is read from the query string, and is then
+          compared as part of the order. A known reference with a different order or from
+          another user's key is **`409`** with `reason: reference_conflict` and creates
+          nothing — an ordering system which reuses an order number is not told that another
+          order's member is its own. References recorded before this comparison are compared by
+          user only.
 
         The check runs twice. `ShortCircuitKnownReference` middleware answers before validation
         even runs, because by the time a caller retries, the `shortname` it asks for exists and

@@ -47,6 +47,8 @@ use IXP\Models\VirtualInterface;
 use IXP\Models\Vlan;
 use IXP\Models\VlanInterface;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+
 use Tests\Api\Provisioning\Concerns\BreaksTheMailServer;
 use Tests\TestCase;
 
@@ -340,18 +342,32 @@ class OnboardingTest extends TestCase
     }
 
     /**
+     * An order is sent as JSON or as a form; its fingerprint is taken from the body either way.
+     *
+     * @return array<string,array{string}>
+     */
+    public static function encodings(): array
+    {
+        return [
+            'json' => [ 'postJson' ],
+            'form' => [ 'post' ],
+        ];
+    }
+
+    /**
      * The body is the order. A query parameter which a client or a proxy adds to each attempt -
      * a cache buster, a trace id - does not make a repeat another order: not for the middleware,
      * and not for the controller's check, which answers a repeat that raced its first call.
      */
-    public function testTheQueryStringIsNoPartOfTheOrder(): void
+    #[DataProvider( 'encodings' )]
+    public function testTheQueryStringIsNoPartOfTheOrder( string $post ): void
     {
         $order = $this->order( 'query' );
         unset( $order[ 'user' ], $order[ 'connection' ] );
 
-        $first = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding?attempt=1', $order )->assertStatus( 201 );
+        $first = $this->key()->{$post}( '/admin/api/v4/provisioning/onboarding?attempt=1', $order )->assertStatus( 201 );
 
-        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding?attempt=2&trace=4f1c', $order )
+        $this->key()->{$post}( '/admin/api/v4/provisioning/onboarding?attempt=2&trace=4f1c', $order )
             ->assertStatus( 200 )
             ->assertJsonPath( 'created', false )
             ->assertJsonPath( 'member.id', $first->json( 'member.id' ) );
@@ -361,7 +377,7 @@ class OnboardingTest extends TestCase
 
         $this->recordBeforeTheTransaction( $raced[ 'reference' ], $first->json( 'member.id' ), $raced );
 
-        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding?attempt=2', $raced )
+        $this->key()->{$post}( '/admin/api/v4/provisioning/onboarding?attempt=2', $raced )
             ->assertStatus( 200 )
             ->assertJsonPath( 'created', false )
             ->assertJsonPath( 'member.id', $first->json( 'member.id' ) );
@@ -378,29 +394,66 @@ class OnboardingTest extends TestCase
      * order's member was its own, and nothing was created. Refused by the middleware and, for
      * the window between two simultaneous requests, by the controller.
      */
-    public function testAKnownReferenceWithADifferentOrderIsRefused(): void
+    #[DataProvider( 'encodings' )]
+    public function testAKnownReferenceWithADifferentOrderIsRefused( string $post ): void
     {
         $order = $this->order( 'o' );
         unset( $order[ 'user' ], $order[ 'connection' ] );
 
-        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
+        $this->key()->{$post}( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
 
         $other = $this->order( 'otwo', [ 'reference' => $order[ 'reference' ] ] );
         unset( $other[ 'user' ], $other[ 'connection' ] );
 
-        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $other )
+        $this->key()->{$post}( '/admin/api/v4/provisioning/onboarding', $other )
             ->assertStatus( 409 )
             ->assertJsonPath( 'reason', 'reference_conflict' )
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
 
         $this->withoutMiddleware( ShortCircuitKnownReference::class );
 
-        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $other )
+        $this->key()->{$post}( '/admin/api/v4/provisioning/onboarding', $other )
             ->assertStatus( 409 )
             ->assertJsonPath( 'reason', 'reference_conflict' )
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
 
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'otwo' )->first() );
+    }
+
+    /**
+     * A section of the order which the body leaves out is read from the query string, and is
+     * then as much a part of the order as one in the body. The same body under a known
+     * reference with a connection in the query string is another order - not a repeat, to be
+     * told that the first call's member, which has no connection, is its result. Refused by
+     * the middleware, and from the controller's catch for a reference recorded meanwhile.
+     */
+    public function testASectionInTheQueryStringIsPartOfTheOrder(): void
+    {
+        $order      = $this->order( 'qsection' );
+        $connection = '?' . http_build_query( [ 'connection' => $order[ 'connection' ] ] );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $id = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 )->json( 'member.id' );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding' . $connection, $order )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'reference_conflict' )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
+
+        $this->assertSame( 0, VirtualInterface::where( 'custid', $id )->count() );
+
+        $raced = $this->order( 'qsectionraced' );
+        unset( $raced[ 'user' ], $raced[ 'connection' ] );
+
+        $this->recordBeforeTheTransaction( $raced[ 'reference' ], $id, $raced );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding' . $connection, $raced )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'reference_conflict' )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
+
+        $this->assertRaced( 'qsectionraced' );
+        $this->assertSame( 0, VirtualInterface::where( 'custid', $id )->count() );
     }
 
     /**
