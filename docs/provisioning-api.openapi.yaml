@@ -3456,10 +3456,10 @@ paths:
                       - id: 688
                         vlan: 1
                         ipv4enabled: true
-                        ipv4address: 193.189.82.101
+                        ipv4address: 198.51.100.101
                         ipv4hostname: examplenet.example.net
                         ipv6enabled: true
-                        ipv6address: '2001:7f8:33::a101:2586:1'
+                        ipv6address: '2001:db8:99::6:5550:1'
                         ipv6hostname: examplenet.example.net
                         rsclient: true
                         irrdbfilter: true
@@ -3562,10 +3562,10 @@ paths:
                   lag_framing: true
                   fastlacp: false
                   ipv4enabled: true
-                  ipv4address: 193.189.82.101
+                  ipv4address: 198.51.100.101
                   ipv4hostname: examplenet.example.net
                   ipv6enabled: true
-                  ipv6address: '2001:7f8:33::a101:2586:1'
+                  ipv6address: '2001:db8:99::6:5550:1'
                   ipv6hostname: examplenet.example.net
                   rsclient: true
                   irrdbfilter: true
@@ -3625,10 +3625,10 @@ paths:
                     - id: 688
                       vlan: 1
                       ipv4enabled: true
-                      ipv4address: 193.189.82.101
+                      ipv4address: 198.51.100.101
                       ipv4hostname: examplenet.example.net
                       ipv6enabled: true
-                      ipv6address: '2001:7f8:33::a101:2586:1'
+                      ipv6address: '2001:db8:99::6:5550:1'
                       ipv6hostname: examplenet.example.net
                       rsclient: true
                       irrdbfilter: true
@@ -3749,11 +3749,11 @@ paths:
                 addressNotInPool:
                   summary: explicit address which is not in this VLAN's pool
                   value:
-                    message: IPv4 address 193.189.82.101 is not in the address pool of VLAN Peering LAN (id 1).
+                    message: IPv4 address 198.51.100.101 is not in the address pool of VLAN Peering LAN (id 1).
                 addressTaken:
                   summary: explicit address already on another VLAN interface
                   value:
-                    message: IPv4 address 193.189.82.101 is already assigned to another VLAN interface.
+                    message: IPv4 address 198.51.100.101 is already assigned to another VLAN interface.
                 poolExhausted:
                   summary: '"auto" with nothing left to allocate'
                   value:
@@ -3872,10 +3872,10 @@ paths:
                       - id: 688
                         vlan: 1
                         ipv4enabled: true
-                        ipv4address: 193.189.82.101
+                        ipv4address: 198.51.100.101
                         ipv4hostname: examplenet.example.net
                         ipv6enabled: true
-                        ipv6address: '2001:7f8:33::a101:2586:1'
+                        ipv6address: '2001:db8:99::6:5550:1'
                         ipv6hostname: examplenet.example.net
                         rsclient: true
                         irrdbfilter: true
@@ -3963,7 +3963,7 @@ paths:
                     - id: 688
                       vlan: 1
                       ipv4enabled: true
-                      ipv4address: 193.189.82.101
+                      ipv4address: 198.51.100.101
                       ipv4hostname: examplenet.example.net
                       ipv6enabled: false
                       ipv6address: null
@@ -6331,12 +6331,12 @@ paths:
                     ipv4:
                       id: 1
                       protocol: 4
-                      network: 193.189.82.0
-                      masklen: 23
+                      network: 198.51.100.0
+                      masklen: 24
                     ipv6:
                       id: 2
                       protocol: 6
-                      network: '2001:7f8:33::'
+                      network: '2001:db8:99::'
                       masklen: 64
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -6443,11 +6443,11 @@ paths:
             maxLength: 255
           examples:
             ipv4:
-              value: 193.189.82.0/26
+              value: 198.51.100.0/26
             ipv6:
-              value: '2001:7f8:33::/120'
+              value: '2001:db8:99::/120'
             single:
-              value: 193.189.82.102
+              value: 198.51.100.102
       responses:
         '200':
           description: |
@@ -6471,11 +6471,11 @@ paths:
                 ipv4:
                   addresses:
                     - id: 341
-                      address: 193.189.82.101
+                      address: 198.51.100.101
                       free: true
                       assigned_to: null
                     - id: 342
-                      address: 193.189.82.102
+                      address: 198.51.100.102
                       free: false
                       assigned_to:
                         custid: 97
@@ -6488,7 +6488,7 @@ paths:
                 ipv6:
                   addresses:
                     - id: 902
-                      address: '2001:7f8:33::a101:2586:1'
+                      address: '2001:db8:99::6:5550:1'
                       free: true
                       assigned_to: null
                   total: 1
@@ -6513,10 +6513,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationError'
               example:
-                message: The network does not start at its first address. Did you mean 193.189.82.0/24?
+                message: The network does not start at its first address. Did you mean 198.51.100.0/24?
                 errors:
                   network:
-                    - The network does not start at its first address. Did you mean 193.189.82.0/24?
+                    - The network does not start at its first address. Did you mean 198.51.100.0/24?
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -7467,7 +7467,7 @@ paths:
                     ipv4address: auto
                     ipv4hostname: examplenet.example.net
                     ipv6enabled: true
-                    ipv6address: '2001:7f8:33::a101:2586:1'
+                    ipv6address: '2001:db8:99::6:5550:1'
                     ipv6hostname: examplenet.example.net
                     rsclient: true
                     irrdbfilter: true
@@ -10451,7 +10451,7 @@ components:
             **Required when `ipv4enabled` is true**, nullable otherwise. An explicit address must
             already exist in this VLAN's pool and be unassigned — unlike the web path, no address
             record is created on the fly.
-          examples: [ auto, 193.189.82.101 ]
+          examples: [ auto, 198.51.100.101 ]
         ipv4hostname:
           type: [ string, 'null' ]
           maxLength: 255
@@ -10486,7 +10486,7 @@ components:
             `2001:0db8:0002:0000::0f0f`) finds the row in whichever notation it is stored, and
             the row keeps that notation. An address stored in several notations is taken when
             any of its rows is assigned.
-          examples: [ auto, '2001:7f8:33::a101:2586:1' ]
+          examples: [ auto, '2001:db8:99::6:5550:1' ]
         ipv6hostname:
           type: [ string, 'null' ]
           maxLength: 255
@@ -11724,10 +11724,10 @@ components:
           enum: [ 4, 6 ]
         network:
           type: [ string, 'null' ]
-          description: The network address, for example `193.189.82.0`.
+          description: The network address, for example `198.51.100.0`.
         masklen:
           type: [ integer, 'null' ]
-          description: The prefix length, for example `23`.
+          description: The prefix length, for example `24`.
 
     Address:
       type: object
@@ -11754,11 +11754,11 @@ components:
             - type: 'null'
       examples:
         - id: 341
-          address: 193.189.82.101
+          address: 198.51.100.101
           free: true
           assigned_to: null
         - id: 342
-          address: 193.189.82.102
+          address: 198.51.100.102
           free: false
           assigned_to:
             custid: 97

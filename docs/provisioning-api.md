@@ -2441,8 +2441,8 @@ Filters, which combine: `?infrastructure=<id>`, `?private=1|0`, `?export_to_ixf=
   "vlan": {
     "id": 1, "name": "Peering LAN", "number": 900, "infrastructure": 1, "...": "...",
     "network_info": {
-      "ipv4": { "id": 1, "protocol": 4, "network": "193.189.82.0", "masklen": 23 },
-      "ipv6": { "id": 2, "protocol": 6, "network": "2001:7f8:33::", "masklen": 64 }
+      "ipv4": { "id": 1, "protocol": 4, "network": "198.51.100.0", "masklen": 24 },
+      "ipv6": { "id": 2, "protocol": 6, "network": "2001:db8:99::", "masklen": 64 }
     }
   }
 }
@@ -2465,7 +2465,7 @@ caller which wants the next free address asks for `"auto"` when it creates the c
 Every address which is not free names who holds it - the columns the web address list shows:
 
 ```json
-{ "id": 342, "address": "193.189.82.102", "free": false,
+{ "id": 342, "address": "198.51.100.102", "free": false,
   "assigned_to": { "custid": 97, "member_name": "Example Networks GmbH",
                    "connection": 501, "vlan_interface": 733,
                    "hostname": "example.peering.example.net" } }
@@ -2483,7 +2483,7 @@ VLAN interface's hostname for that address family.
 - The network has to **start at its first address**: `10.0.0.5/24` is refused, and the message
   names `10.0.0.0/24`. The web UI's delete-by-network form insists on the same, because the
   other reading is far more often a typo than an intention.
-- A bare address names that one address - "who holds 193.189.82.102?" in one call.
+- A bare address names that one address - "who holds 198.51.100.102?" in one call.
 - Unlike the web form, which only takes a /24 or longer (IPv6: /120), any prefix length is
   accepted. A filter enumerates nothing; it compares numerically, so a /16 costs no more than
   a /28. The comparison is on the numeric form, so the notation of a stored IPv6 address does
