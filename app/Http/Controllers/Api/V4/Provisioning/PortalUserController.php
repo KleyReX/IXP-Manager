@@ -636,8 +636,9 @@ class PortalUserController extends Controller
      * count is taken under a lock on the user's row and then on their links, the order in which
      * destroy() takes them, so two requests cannot each remove one of the last two, and a
      * concurrent delete of the user is waited for rather than deadlocked with. What is found
-     * under the locks decides: a user deleted or a link removed meanwhile is a 404, and the
-     * default member moves if it is the default now.
+     * under the locks decides: a user deleted or a link removed meanwhile is a 404, a user who
+     * holds superuser privileges by then is refused (Superusers), the key owner's default member
+     * is the one it is now, and the default member moves if it is the default now.
      *
      * @param  Customer  $cust
      * @param  User      $u
@@ -647,16 +648,6 @@ class PortalUserController extends Controller
     public function destroyLink( Customer $cust, User $u ): JsonResponse
     {
         $link = $this->findLink( $cust, $u );
-
-        if( $refusal = Superusers::userRefusal( $u ) ) {
-            return $this->conflict( $refusal );
-        }
-
-        if( $this->isKeyOwner( $u ) && (int)$cust->id === (int)Auth::user()->custid ) {
-            return $this->conflict( 'This is the link of the API key\'s owner to its default '
-                . config( 'ixp_fe.lang.customer.one' ) . ', from which IXP Manager reads the owner\'s privilege. '
-                . 'Removing it would take the superuser privilege from the key and lock the provisioning API out.' );
-        }
 
         $refusal = DB::transaction( function() use ( $cust, $u, $link ): ?string {
             // the user's row, then the links - the order destroy() takes them in. This writes the
@@ -671,6 +662,17 @@ class PortalUserController extends Controller
             if( !$links->contains( (int)$link->id ) ) {
                 abort( 404, 'This user is not linked to this ' . config( 'ixp_fe.lang.customer.one' ) . ' any more: '
                     . 'the link was removed while this request was being processed.' );
+            }
+
+            // asked of the user as it is now, under the locks - as destroy() asks it
+            if( $refusal = Superusers::userRefusal( $locked ) ) {
+                return $refusal;
+            }
+
+            if( $this->isKeyOwner( $locked ) && (int)$cust->id === (int)$locked->custid ) {
+                return 'This is the link of the API key\'s owner to its default ' . config( 'ixp_fe.lang.customer.one' )
+                    . ', from which IXP Manager reads the owner\'s privilege. Removing it would take the superuser '
+                    . 'privilege from the key and lock the provisioning API out.';
             }
 
             if( $links->count() <= 1 ) {

@@ -3355,8 +3355,9 @@ paths:
         `DELETE /user/{u}`. The count is taken under a lock on the user and then their links,
         the order in which `DELETE /user/{u}` takes them, so two requests cannot each remove one
         of the last two, and a concurrent delete of the user is waited for. What is found under
-        the locks decides: a user deleted or a link removed in the meantime is a `404`, and the
-        default moves if the member is the user's default by then.
+        the locks decides: a user deleted or a link removed in the meantime is a `404`, a user
+        who holds superuser privileges by then is a `409`, and the default moves if the member
+        is the user's default by then.
       responses:
         '200':
           description: The link was removed.
@@ -3386,8 +3387,9 @@ paths:
         '409':
           description: |
             Refused, nothing removed: the user holds superuser privileges on some member and the
-            API does not manage superusers, it is the user's last link, or it is the link of the
-            key owner to its default member.
+            API does not manage superusers - also when another request made the user a superuser
+            while this one waited for its locks -, it is the user's last link, or it is the link of
+            the key owner to its default member.
           content:
             application/json:
               schema:

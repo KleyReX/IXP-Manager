@@ -731,6 +731,30 @@ class MemberUserLinkTest extends TestCase
     }
 
     /**
+     * Whether the user holds superuser privileges is asked under the locks as well. Here
+     * another request - a superuser's web session, say - makes the user a superuser on another
+     * member while this one waits; asked on arrival, the link would be removed all the same.
+     */
+    public function testUnlinkingAUserMadeASuperuserMeanwhileIsRefused(): void
+    {
+        Mail::fake();
+
+        $user = $this->getCustUser();
+
+        $this->link( self::HEANET, $user->id )->assertStatus( 201 );
+
+        $this->meanwhile( fn() => DB::table( 'customer_to_users' )
+            ->where( 'customer_id', self::IMAGINE )->where( 'user_id', $user->id )
+            ->update( [ 'privs' => User::AUTH_SUPERUSER ] ) );
+
+        $this->api()->deleteJson( $this->url( self::HEANET, $user->id ) )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'superuser' ) );
+
+        $this->assertNotNull( $this->c2u( self::HEANET, $user->id ), 'the link of a superuser was removed' );
+    }
+
+    /**
      * Whether the link removed is the default, and so whether the default moves, is read from
      * the user's row under its lock. Here another request has just removed the default member
      * and moved the default onto the very member this request removes; judged by the user as

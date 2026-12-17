@@ -1372,8 +1372,9 @@ always has at least one member.
 The links are counted under a lock on the user and then their links, the order in which
 `DELETE /user/{u}` takes them: two removals cannot each take one of the last two links, and a
 concurrent delete of the user is waited for. What the request finds once it holds the locks
-decides — a user deleted or a link removed in the meantime is a `404`, and the default moves if
-the member is the user's default by then.
+decides — a user deleted or a link removed in the meantime is a `404`, a user who holds
+superuser privileges by then is a `409` (see *Superusers*), and the default moves if the member
+is the user's default by then.
 
 ### Superusers
 
@@ -3146,16 +3147,17 @@ deleted in the web UI after validation found it is a `422` rather than a databas
 UI takes no lock: a tag it sets on the same member at the same moment collides with the one this
 API inserts, which is what a `409` from this endpoint means.
 
-**Users.** Removing a link counts the user's links under a lock on them, so two requests cannot
-each remove one of the last two. A username taken by another request between validation and write
-is a `409` from `POST /member/{cust}/user` and `PATCH /user/{u}`, and nothing is written - the
-uniqueness check cannot see a user which has not been committed yet, so two requests for the same
-username both pass it, and the unique index refuses whichever writes second. A link made by
-another request in the meantime is a `409`
-from `POST /member/{cust}/user/{u}`. An onboarding order which links an existing user locks the
-user's row before it writes the link - after the switch and the VLAN of its connection - so that a
-deletion of that user waits for the order or the order for it; a user deleted in the meantime is a
-`422`, and nothing of the order is created.
+**Users.** Deleting a user and removing a link lock the user's row, then the user's links, and
+decide on what they find under those locks: two requests cannot each remove one of the last two
+links, a second delete of the same user is a `404`, and a user made a superuser in the meantime is
+refused. A username taken by another request between validation and write is a `409` from
+`POST /member/{cust}/user` and `PATCH /user/{u}`, and nothing is written - the uniqueness check
+cannot see a user which has not been committed yet, so two requests for the same username both
+pass it, and the unique index refuses whichever writes second. A link made by another request in
+the meantime is a `409` from `POST /member/{cust}/user/{u}`. An onboarding order which links an
+existing user locks the user's row before it writes the link - after the switch and the VLAN of
+its connection - so that a deletion of that user waits for the order or the order for it; a user
+deleted in the meantime is a `422`, and nothing of the order is created.
 
 **AS numbers.** Where `duplicate_asn` is `allow_if_left` or `refuse`, creating a member -
 `POST /member` and the member of `POST /onboarding` - checks for other members with its AS number
