@@ -390,12 +390,14 @@ class OnboardingTest extends TestCase
 
         $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $other )
             ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'reference_conflict' )
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
 
         $this->withoutMiddleware( ShortCircuitKnownReference::class );
 
         $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $other )
             ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'reference_conflict' )
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
 
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'otwo' )->first() );
@@ -418,6 +420,7 @@ class OnboardingTest extends TestCase
 
         $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
             ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'reference_conflict' )
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'another user' ) );
 
         $this->assertSame( $before, [ DB::table( 'cust' )->count(), DB::table( 'provisioning_references' )->count() ] );
@@ -722,6 +725,7 @@ class OnboardingTest extends TestCase
 
         $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
             ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'reference_conflict' )
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
 
         $this->assertRaced( 'raceorder' );
@@ -742,6 +746,7 @@ class OnboardingTest extends TestCase
 
         $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
             ->assertStatus( 409 )
+            ->assertJsonPath( 'reason', 'reference_conflict' )
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'another user' ) );
 
         $this->assertRaced( 'raceowner' );

@@ -2742,8 +2742,9 @@ string, a boolean sent as `1` or `0`, a key sent as `null` or left out and `memb
 make no difference, anything else does. The query string is not compared, so a parameter which a
 client or a proxy adds to each attempt does not make a repeat another order — the order belongs
 in the body. A known reference with a different order, or from another
-user's key, is refused with `409` and nothing is created — an ordering system which reuses an
-order number is not told that another order's member is its own. References recorded before this
+user's key, is refused with `409` and `"reason": "reference_conflict"`, and nothing is created —
+an ordering system which reuses an order number is not told that another order's member is its
+own. References recorded before this
 comparison are compared by user only.
 
 The `201` answer carries `warnings`, as `POST /member/{cust}/connection` does - a member created
@@ -3345,7 +3346,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 49 paths with 75 operations, 117 schemas, every field derived from the controllers,
+build step. 49 paths with 75 operations, 118 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
@@ -3365,7 +3366,8 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   or which has a refresh through this API queued; an SNMP poll of a switch which another request
   through this API is polling (`reason: poll_in_progress`).
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
-  since been deleted, or which another order or another user's key recorded; a connection of a
+  since been deleted, or which another order or another user's key recorded (`reason:
+  reference_conflict`); a connection of a
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
   rules of a connection; the last physical interface or the
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's

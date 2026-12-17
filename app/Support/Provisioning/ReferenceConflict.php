@@ -28,7 +28,8 @@ use RuntimeException;
  * A known onboarding reference which another order or another user recorded - answered with 409.
  *
  * Replaying it would hand the caller somebody else's result, as if it were its own. The message is
- * shown to the caller as it stands, so it says what to do instead.
+ * shown to the caller as it stands, so it says what to do instead. toArray() is the answer's
+ * body, {message, reason}.
  *
  * @author     KleyReX
  * @category   IXP
@@ -38,4 +39,18 @@ use RuntimeException;
  */
 class ReferenceConflict extends RuntimeException
 {
+    /**
+     * `reason`: the reference was recorded by another order or another user's key.
+     */
+    public const string REASON = 'reference_conflict';
+
+    /**
+     * The body of the 409.
+     *
+     * @return array{message: string, reason: string}
+     */
+    public function toArray(): array
+    {
+        return [ 'message' => $this->getMessage(), 'reason' => self::REASON ];
+    }
 }

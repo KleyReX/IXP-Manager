@@ -7380,9 +7380,9 @@ paths:
           `member.duplicate_asn` make no difference, anything else does. The query string is not
           compared: a parameter which a client or a proxy adds to each attempt does not make a
           repeat another order. A known reference with a different order or from another user's
-          key is **`409`** and creates nothing — an ordering system which reuses an order number
-          is not told that another order's member is its own. References recorded before this
-          comparison are compared by user only.
+          key is **`409`** with `reason: reference_conflict` and creates nothing — an ordering
+          system which reuses an order number is not told that another order's member is its
+          own. References recorded before this comparison are compared by user only.
 
         The check runs twice. `ShortCircuitKnownReference` middleware answers before validation
         even runs, because by the time a caller retries, the `shortname` it asks for exists and
@@ -7540,8 +7540,9 @@ paths:
         '409':
           description: |
             **Nothing was created.** Either the reference is known and belongs to a different
-            order or to another user's key, or a unique index was violated and the reference
-            could not be resolved to an existing member — the whole transaction was rolled back.
+            order or to another user's key (`ReferenceConflict`, `reason` is
+            `reference_conflict`), or a unique index was violated and the reference could not be
+            resolved to an existing member — the whole transaction was rolled back.
 
             Which index was hit matters, and the cases need different responses. The checks
             before the writes cannot see what another request has not committed yet, so two
@@ -7573,6 +7574,7 @@ paths:
               schema:
                 anyOf:
                   - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/ReferenceConflict'
                   - $ref: '#/components/schemas/ExistingEmailConflict'
                   - $ref: '#/components/schemas/SuperuserConflict'
                   - $ref: '#/components/schemas/AsnInUse'
@@ -7614,12 +7616,14 @@ paths:
                       This reference was recorded for a different order. Nothing was created.
                       Repeat the original order unchanged to learn its result, or use a new
                       reference for a new order.
+                    reason: reference_conflict
                 referenceOtherUser:
                   summary: the reference was recorded with another user's key
                   value:
                     message: >-
                       This reference was recorded by another user's API key. Nothing was
                       created. Use a new reference.
+                    reason: reference_conflict
                 memberState:
                   summary: the member is an associate, has left or is suspended
                   value:
@@ -9927,6 +9931,23 @@ components:
           items:
             type: integer
           description: The ids of the users with this address, in ascending order.
+
+    ReferenceConflict:
+      type: object
+      title: ReferenceConflict
+      description: |
+        The `409` for an onboarding order whose `reference` is known, but was recorded by a
+        different order or with another user's API key. Nothing was created. A repeat of the
+        original order, with a key of the same user, is answered with its result instead.
+      required: [ message, reason ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        reason:
+          type: string
+          enum: [ reference_conflict ]
+          description: What to tell this conflict by.
 
     SuperuserConflict:
       type: object

@@ -77,7 +77,7 @@ class ShortCircuitKnownReference
                 $reference, (int)Auth::id(), ProvisioningReference::fingerprintOf( $r )
             );
         } catch( ReferenceConflict $e ) {
-            return response()->json( [ 'message' => $e->getMessage() ], 409 );
+            return response()->json( $e->toArray(), 409 );
         }
 
         if( !$replay ) {
