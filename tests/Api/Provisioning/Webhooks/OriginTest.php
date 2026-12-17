@@ -33,8 +33,11 @@ use IXP\Models\{
     Contact,
     Customer,
     User,
-    WebhookDelivery
+    WebhookDelivery,
+    WebhookEvent
 };
+
+use IXP\Services\Webhooks\Recorder;
 
 use Tests\Api\Provisioning\Concerns\ProvisionsConnections;
 use Tests\Api\Provisioning\Webhooks\Concerns\UsesWebhooks;
@@ -184,6 +187,85 @@ class OriginTest extends TestCase
             ->assertJsonPath( 'created', false );
 
         $this->assertCount( 4, $this->eventTypes(), 'a replay announces nothing' );
+    }
+
+    /**
+     * A dry run writes nothing, not even for the webhooks: no pending row outside the
+     * transaction it rolls back, no event, nothing sent. The real offboarding then announces
+     * what it did, and nothing else.
+     */
+    public function testADryRunRecordsNothing(): void
+    {
+        $this->enableWebhooks();
+
+        $this->provisioning( 'POST', 'member', $this->memberPayload( 'whdryrun' ) )->assertStatus( 201 );
+
+        $cust = Customer::where( 'shortname', 'whdryrun' )->firstOrFail();
+        $vi   = $this->createConnection( $cust->id, $sp = $this->freePort( 1 ) );
+
+        $last    = (int)WebhookEvent::max( 'id' );
+        $sent    = count( Http::recorded() );
+        $dryRun  = true;
+        $written = [];
+
+        DB::listen( function( $query ) use ( &$dryRun, &$written ) {
+            // the dry run's own transaction is the one inside the test's
+            if( $dryRun && str_starts_with( $query->sql, 'insert' ) && str_contains( $query->sql, Recorder::TABLE )
+                    && DB::transactionLevel() < 2 ) {
+                $written[] = $query->sql;
+            }
+        } );
+
+        $this->provisioning( 'POST', "member/{$cust->id}/offboard", [ 'dry_run' => true ] )
+            ->assertOk()
+            ->assertJsonPath( 'dry_run', true );
+
+        $this->assertSame( [], $written, 'the dry run wrote to webhook_pending outside its transaction' );
+        $this->assertSame( $last, (int)WebhookEvent::max( 'id' ), 'the dry run recorded an event' );
+        $this->assertSame( 0, DB::table( Recorder::TABLE )->count() );
+        $this->assertCount( $sent, Http::recorded(), 'the dry run sent something' );
+
+        $dryRun = false;
+
+        $this->provisioningWith( 'POST', "member/{$cust->id}/offboard", [], [ 'X-Correlation-Id' => 'offboard-1' ] )->assertOk();
+
+        $events = WebhookEvent::where( 'id', '>', $last )->orderBy( 'id' )->get();
+
+        $this->assertEqualsCanonicalizing( [ 'member.updated', 'connection.deleted', 'switch_port.updated' ], $events->pluck( 'type' )->all() );
+        $this->assertSame( [ 'offboard-1' ], $events->pluck( 'correlation_id' )->unique()->values()->all() );
+        $this->assertSame( $vi->id, $events->firstWhere( 'type', 'connection.deleted' )->resource_id );
+        $this->assertSame( $sp->id, $events->firstWhere( 'type', 'switch_port.updated' )->resource_id );
+    }
+
+    /**
+     * An onboarding order which fails in its connection section rolls the member and the user
+     * back - and with them everything recorded for them: no event.
+     */
+    public function testAFailedOnboardingOrderRecordsNothing(): void
+    {
+        $this->enableWebhooks();
+
+        $sp = $this->freePort( 2 );
+
+        $this->provisioning( 'POST', 'onboarding', [
+            'reference'  => 'whonb-failed-1',
+            'member'     => $this->memberPayload( 'whonbfail' ),
+            'user'       => [ 'name' => 'Failed Onboarding', 'username' => 'whonbfailuser', 'email' => 'whonbfail@example.com', 'privs' => User::AUTH_CUSTADMIN ],
+            'connection' => [
+                'vlanid'        => \IXP\Models\IPv4Address::whereDoesntHave( 'vlanInterface' )->value( 'vlanid' ),
+                'switch'        => $sp->switchid,
+                'switchportid'  => $sp->id,
+                'speed'         => 10000,
+                'ipv4enabled'   => true,
+                'ipv4address'   => '203.0.113.249',
+                'ipv4hostname'  => 'whonbfail.example.com',
+                'ipv6enabled'   => false,
+            ],
+        ] )->assertStatus( 422 );
+
+        $this->assertNull( Customer::where( 'shortname', 'whonbfail' )->first() );
+        $this->assertNoWebhooks();
+        Http::assertNothingSent();
     }
 
     public function testTheCorrelationIdIsOptional(): void

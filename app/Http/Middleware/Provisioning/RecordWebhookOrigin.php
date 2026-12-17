@@ -54,7 +54,8 @@ use IXP\Support\Provisioning\ApiKeyResolver;
  * are touched before the controller runs, so their "before" state is taken while it is complete.
  * Some controllers strip a resource with query-builder deletes before the first write the
  * recorder can see - a contact's roles are detached before it is deleted, say. A touched
- * resource which does not change produces no event.
+ * resource which does not change produces no event. A dry run (`dry_run`) touches nothing: it
+ * writes nothing, and the touch would be written outside the transaction it rolls back.
  *
  * Runs after RestrictKeySourceAddress: only an authenticated, permitted request gets this far.
  *
@@ -99,7 +100,7 @@ class RecordWebhookOrigin
 
         $recorder->stampProvisioning( ApiKeyResolver::fromRequest( $r )?->id, $correlationId, $r->route()?->getName() );
 
-        if( in_array( $r->method(), [ 'POST', 'PUT', 'PATCH', 'DELETE' ], true ) && Recorder::enabled() ) {
+        if( in_array( $r->method(), [ 'POST', 'PUT', 'PATCH', 'DELETE' ], true ) && Recorder::enabled() && !$r->boolean( 'dry_run' ) ) {
             foreach( $r->route()?->parameters() ?? [] as $parameter ) {
                 if( $parameter instanceof Model ) {
                     $recorder->touchModel( $parameter );
