@@ -5860,13 +5860,13 @@ paths:
                 $ref: '#/components/schemas/SnmpPollResult'
               example:
                 switch:
-                  id: 13
-                  name: vc513
+                  id: 7
+                  name: swi1-fra
                   infrastructure: 1
-                  hostname: vc513.example.net
+                  hostname: swi1-fra.example.net
                   active: true
-                  rack: 7
-                  facility: 4
+                  rack: 3
+                  facility: 2
                   vendor: 12
                 dry_run: false
                 polled_at: '2026-12-17T10:15:04+00:00'
@@ -5874,8 +5874,8 @@ paths:
                 new:
                   - id: 1201
                     name: Ethernet12/1.501
-                    switch: 13
-                    switch_name: vc513
+                    switch: 7
+                    switch_name: swi1-fra
                     infrastructure: 1
                     type: 0
                     active: true
@@ -5888,8 +5888,8 @@ paths:
                 changed:
                   - id: 412
                     name: Ethernet9/1
-                    switch: 13
-                    switch_name: vc513
+                    switch: 7
+                    switch_name: swi1-fra
                     infrastructure: 1
                     type: 1
                     active: true
@@ -5903,8 +5903,8 @@ paths:
                 missing:
                   - id: 398
                     name: Ethernet4/1
-                    switch: 13
-                    switch_name: vc513
+                    switch: 7
+                    switch_name: swi1-fra
                     infrastructure: 1
                     type: 1
                     active: true
@@ -5937,7 +5937,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SnmpPollConflict'
               example:
-                message: Switch vc513 is not active. Only active switches are polled, as by the scheduled switch:snmp-poll. Nothing was changed.
+                message: Switch swi1-fra is not active. Only active switches are polled, as by the scheduled switch:snmp-poll. Nothing was changed.
                 reason: switch_inactive
         '422':
           description: |
@@ -5978,7 +5978,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SnmpPollUnavailable'
               example:
-                message: 'Switch vc513 (vc513.example.net) did not answer an SNMP request within 1000 ms and 5 retries: it cannot be reached, does not accept the community, or a filter drops the requests. The poll stopped there. Nothing was changed.'
+                message: 'Switch swi1-fra (swi1-fra.example.net) did not answer an SNMP request within 1000 ms and 5 retries: it cannot be reached, does not accept the community, or a filter drops the requests. The poll stopped there. Nothing was changed.'
                 reason: no_response
 
   /infrastructure:
@@ -7908,7 +7908,7 @@ components:
       schema:
         type: integer
         minimum: 1
-      example: 13
+      example: 7
 
     PatchPanelId:
       name: pp
