@@ -238,7 +238,9 @@ class OnboardingController extends Common
         // columns with no rule attached - lastupdatedby, channelgroup, notes among them.
         $validated = $r->validated();
 
-        $cust = $this->createCustomer( $validated[ 'member' ] );
+        // `reseller` has no rule for an associate member, so validated() lacks it there;
+        // StoreOnboarding has checked it all the same, as POST member does:
+        $cust = $this->createCustomer( $validated[ 'member' ], $r->input( 'member.reseller' ) );
         $user = isset( $validated[ 'user' ] ) ? $this->createUser( $validated[ 'user' ], $cust ) : null;
         $vi   = isset( $validated[ 'connection' ] ) ? $this->createConnection( $validated[ 'connection' ], $cust ) : null;
 
@@ -264,17 +266,18 @@ class OnboardingController extends Common
     }
 
     /**
-     * @param  array  $member  the validated member section
+     * @param  array  $member    the validated member section
+     * @param  mixed  $reseller  the member section's reseller, checked
      *
      * @return Customer
      */
-    private function createCustomer( array $member ): Customer
+    private function createCustomer( array $member, mixed $reseller ): Customer
     {
         $bdetail = CompanyBillingDetail::create( [ 'purchaseOrderRequired' => 0 ] );
         $rdetail = CompanyRegisteredDetail::create( [ 'registeredName' => $member[ 'name' ] ] );
 
         return Customer::create( array_merge( $member, [
-            'reseller'                     => !empty( $member[ 'isResold' ] ) ? ( $member[ 'reseller' ] ?? null ) : null,
+            'reseller'                     => !empty( $member[ 'isResold' ] ) ? $reseller : null,
             'company_registered_detail_id' => $rdetail->id,
             'company_billing_details_id'   => $bdetail->id,
             'creator'                      => Auth::id(),

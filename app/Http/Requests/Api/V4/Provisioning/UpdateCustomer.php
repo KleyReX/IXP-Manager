@@ -124,6 +124,19 @@ class UpdateCustomer extends StoreCustomer
     }
 
     /**
+     * Whether the caller sent a field, rather than this request completing it.
+     *
+     * @param  string  $field
+     *
+     * @return bool
+     */
+    #[\Override]
+    protected function wasSent( string $field ): bool
+    {
+        return in_array( $field, $this->sent(), true );
+    }
+
+    /**
      * The validated fields the caller sent, keyed by column.
      *
      * `isResold` is no column: sent, or with `reseller`, it decides whether the reseller is

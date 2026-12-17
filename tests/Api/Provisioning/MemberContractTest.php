@@ -113,6 +113,10 @@ class MemberContractTest extends TestCase
         }
 
         DB::table( 'customer_to_users' )->whereIn( 'customer_id', $custs->pluck( 'id' ) )->delete();
+
+        // cust.reseller refers to cust.id, and MySQL checks it row by row: a reseller deleted
+        // before the member it resells fails the whole statement.
+        DB::table( 'cust' )->whereIn( 'id', $custs->pluck( 'id' ) )->update( [ 'reseller' => null ] );
         DB::table( 'cust' )->whereIn( 'id', $custs->pluck( 'id' ) )->delete();
 
         if( ( $ids = $custs->pluck( 'company_registered_detail_id' )->filter() )->isNotEmpty() ) {
@@ -245,6 +249,53 @@ class MemberContractTest extends TestCase
 
         $this->assertSame( '2026-11-24', $row->datejoin );
         $this->assertSame( '2027-01-31', $row->dateleave );
+    }
+
+    /**
+     * The reseller must be a member with isReseller set, and is set only together with
+     * isResold - for every type of member. An associate member has no rule for `reseller` in
+     * the web rules, and an unknown id there ended on the foreign key with a 500.
+     */
+    public function testTheResellerIsChecked(): void
+    {
+        $key = fn() => $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER );
+
+        $key()->post( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( 'provtestrslr' ), [ 'isReseller' => 1 ] ) )
+            ->assertStatus( 201 );
+        $key()->post( '/admin/api/v4/provisioning/member', $this->customerPayload( 'provtestnorslr' ) )
+            ->assertStatus( 201 );
+
+        $reseller    = $this->fetchCustomer( 'provtestrslr' );
+        $notReseller = $this->fetchCustomer( 'provtestnorslr' );
+        $details     = DB::table( 'company_billing_detail' )->count();
+
+        $refused = [
+            'a member which is no reseller'     => [ 'isResold' => true, 'reseller' => $notReseller->id ],
+            'no isResold'                       => [ 'reseller' => $reseller->id ],
+            'isResold false'                    => [ 'isResold' => false, 'reseller' => $reseller->id ],
+            'associate, unknown id'             => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => 99999999 ],
+            'associate, not a number'           => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => 'abc' ],
+            'associate, a number and more'      => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => "{$reseller->id}abc" ],
+            'associate, no reseller'            => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true ],
+            'associate, no isResold'            => [ 'type' => Customer::TYPE_ASSOCIATE, 'reseller' => $reseller->id ],
+        ];
+
+        foreach( $refused as $case => $fields ) {
+            $key()->postJson( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( 'provtestrsld' ), $fields ) )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'reseller' ] );
+
+            $this->assertNull( $this->fetchCustomer( 'provtestrsld' ), "created with {$case}" );
+        }
+
+        $this->assertSame( $details, DB::table( 'company_billing_detail' )->count(), 'a refused member left a detail record behind' );
+
+        foreach( [ Customer::TYPE_FULL => 'provtestrsldf', Customer::TYPE_ASSOCIATE => 'provtestrslda' ] as $type => $shortname ) {
+            $key()->postJson( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( $shortname ),
+                [ 'type' => $type, 'isResold' => true, 'reseller' => $reseller->id ] ) )
+                ->assertStatus( 201 )
+                ->assertJsonPath( 'member.reseller', $reseller->id );
+        }
     }
 
     /**

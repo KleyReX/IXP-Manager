@@ -222,15 +222,16 @@ class StoreOnboarding extends FormRequest
     public function withValidator( $validator ): void
     {
         $validator->after( function( $validator ) {
-            $this->checkMember( $validator );
             $this->checkSuperuserPrivilege( $validator );
             $this->checkReseller( $validator );
+            $this->checkMember( $validator );
             $this->checkConnectionAddresses( $validator );
         } );
     }
 
     /**
-     * The checks StoreCustomer runs after its rules, for the member section.
+     * The checks StoreCustomer runs after its rules, for the member section: the join date's
+     * format and the reseller (see StoreCustomer::fieldErrors() and crossFieldErrors()).
      *
      * @param  \Illuminate\Contracts\Validation\Validator  $validator
      *
@@ -240,7 +241,7 @@ class StoreOnboarding extends FormRequest
     {
         $member = StoreCustomer::create( '/', 'POST', (array)$this->input( 'member', [] ) );
 
-        foreach( $member->fieldErrors() as $field => $message ) {
+        foreach( array_merge( $member->fieldErrors(), $member->crossFieldErrors() ) as $field => $message ) {
             if( !$validator->errors()->has( "member.{$field}" ) ) {
                 $validator->errors()->add( "member.{$field}", $message );
             }

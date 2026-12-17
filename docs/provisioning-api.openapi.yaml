@@ -6155,12 +6155,18 @@ components:
           maxLength: 255
         reseller:
           type: [ integer, 'null' ]
-          description: '`cust.id` of the reseller. Must exist. Only written when `isResold` is true.'
+          description: |
+            `cust.id` of the reseller: a member with `isReseller` set, not the member itself.
+            Accepted only with `isResold` true - sent without it, or with `isResold` false, it is
+            `422`. Checked for every member type, associates included.
         isResold:
           type: boolean
           description: |
-            Not a column. When true, `reseller` is written to the member and must name an
-            existing customer, else `422`. When false or absent, `reseller` is forced to null.
+            Not a column. When true, `reseller` is written to the member and must name a
+            reseller, else `422`. When false, `reseller` is written as null; left out on
+            creation, likewise. Left out on `PATCH /member/{cust}`, it stands for the member's
+            current state: the reseller stays as it is unless `reseller` is sent, and a resold
+            member moves to another reseller with `reseller` alone.
         isReseller:
           type: boolean
           description: Whether this member is itself a reseller.

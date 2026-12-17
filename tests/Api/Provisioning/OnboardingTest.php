@@ -784,6 +784,43 @@ class OnboardingTest extends TestCase
     }
 
     /**
+     * The member section gets the reseller checks of POST member - an associate member included,
+     * whose reseller is stored as at POST member rather than dropped.
+     */
+    public function testOnboardingChecksTheReseller(): void
+    {
+        $reseller = Customer::where( 'shortname', 'heanet' )->firstOrFail();
+        DB::table( 'cust' )->where( 'id', $reseller->id )->update( [ 'isReseller' => 1 ] );
+
+        $notReseller = Customer::where( 'shortname', 'imagine' )->firstOrFail();
+
+        $refused = [
+            'ra' => [ 'isResold' => true, 'reseller' => $notReseller->id ],
+            'rb' => [ 'reseller' => $reseller->id ],
+            'rc' => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => 'abc' ],
+            'rd' => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => 99999999 ],
+        ];
+
+        foreach( $refused as $suffix => $fields ) {
+            $order = $this->order( $suffix, [ 'member' => $fields ] );
+            unset( $order[ 'user' ], $order[ 'connection' ] );
+
+            $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'member.reseller' ] );
+
+            $this->assertNull( Customer::where( 'shortname', self::PREFIX . $suffix )->first() );
+        }
+
+        $order = $this->order( 're', [ 'member' => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => $reseller->id ] ] );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
+
+        $this->assertSame( $reseller->id, (int)Customer::where( 'shortname', self::PREFIX . 're' )->firstOrFail()->reseller );
+    }
+
+    /**
      * Unvalidated fields must not reach the models.
      *
      * Regression test: the onboarding path used the raw request array, so any fillable column

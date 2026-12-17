@@ -367,6 +367,79 @@ class MemberUpdateTest extends TestCase
         $this->assertNull( $cust->fresh()->reseller );
     }
 
+    /**
+     * The reseller checks hold for a change as for a creation: the reseller must be a member
+     * with isReseller set, other than the member itself, and is set only for a resold member.
+     */
+    public function testTheResellerIsChecked(): void
+    {
+        $reseller    = $this->createMember( 'provupdrschk' );
+        $notReseller = $this->createMember( 'provupdrsnot' );
+        $cust        = $this->createMember( 'provupdrsme' );
+        $associate   = $this->createMember( 'provupdrsasc' );
+
+        DB::table( 'cust' )->where( 'id', $reseller->id )->update( [ 'isReseller' => 1 ] );
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [ 'isReseller' => 1 ] );
+        DB::table( 'cust' )->where( 'id', $associate->id )->update( [ 'type' => Customer::TYPE_ASSOCIATE ] );
+
+        $refused = [
+            [ $cust, [ 'isResold' => true, 'reseller' => $cust->id ] ],
+            [ $cust, [ 'isResold' => true, 'reseller' => $notReseller->id ] ],
+            [ $cust, [ 'reseller' => $reseller->id ] ],
+            [ $cust, [ 'isResold' => false, 'reseller' => $reseller->id ] ],
+            [ $associate, [ 'isResold' => true, 'reseller' => 99999999 ] ],
+            [ $associate, [ 'isResold' => true, 'reseller' => 'abc' ] ],
+            [ $associate, [ 'reseller' => $reseller->id ] ],
+        ];
+
+        foreach( $refused as [ $member, $fields ] ) {
+            $before = (array)DB::table( 'cust' )->where( 'id', $member->id )->first();
+
+            $this->patchMember( $member->id, $fields )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'reseller' ] );
+
+            $this->assertEquals( $before, (array)DB::table( 'cust' )->where( 'id', $member->id )->first() );
+        }
+
+        // a resold member may move to another reseller by sending just the reseller:
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [ 'isReseller' => 0 ] );
+
+        $this->patchMember( $cust->id, [ 'isResold' => true, 'reseller' => $reseller->id ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'reseller' ] );
+
+        DB::table( 'cust' )->where( 'id', $notReseller->id )->update( [ 'isReseller' => 1 ] );
+
+        $this->patchMember( $cust->id, [ 'reseller' => $notReseller->id ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'reseller' ] );
+
+        $this->patchMember( $associate->id, [ 'isResold' => true, 'reseller' => $reseller->id ] )
+            ->assertOk()->assertJsonPath( 'member.reseller', $reseller->id );
+    }
+
+    /**
+     * Customer\Store skips its reseller checks for an associate member. A change of type must
+     * not sidestep them: a reseller with resold members would lose the flag.
+     */
+    public function testAChangeOfTypeDoesNotSidestepTheResellerChecks(): void
+    {
+        $reseller = $this->createMember( 'provupdrstype' );
+
+        DB::table( 'cust' )->where( 'id', $reseller->id )->update( [ 'isReseller' => 1 ] );
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->post( '/admin/api/v4/provisioning/member', array_merge( $this->payload( 'provupdrstypr' ),
+                [ 'isResold' => 1, 'reseller' => $reseller->id ] ) )
+            ->assertStatus( 201 );
+
+        $this->patchMember( $reseller->id, [ 'type' => Customer::TYPE_ASSOCIATE, 'isReseller' => false ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'isReseller' ] );
+
+        $this->assertSame( 1, (int)$reseller->fresh()->isReseller );
+        $this->assertSame( Customer::TYPE_FULL, (int)$reseller->fresh()->type );
+    }
+
     public function testUnknownMemberIs404(): void
     {
         $this->patchMember( 99999999, [ 'dateleave' => '2026-11-01' ] )->assertNotFound();

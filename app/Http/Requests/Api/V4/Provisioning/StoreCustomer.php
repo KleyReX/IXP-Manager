@@ -55,6 +55,12 @@ use IXP\Models\Customer;
  * refusing it. `dateleave` has its rule in the delta. `datejoin` is the web's rule, which the
  * delta must not shadow, so it is checked after the rules have run (see fieldErrors()).
  *
+ * The reseller is checked more closely than on the web, where the form offers resellers only
+ * (see crossFieldErrors()): it must be a member with `isReseller` set, other than the member
+ * itself, and it is set together with `isResold` only. Customer\Store's own reseller checks
+ * skip an associate member; here they run for every type, so that a change of type cannot
+ * sidestep them and a reseller sent for an associate member is checked at all.
+ *
  * @author     KleyReX
  * @category   IXP
  * @package    IXP\Http\Requests\Api\V4\Provisioning
@@ -102,8 +108,9 @@ class StoreCustomer extends Store
     /**
      * Configure the validator instance.
      *
-     * The inherited hook - Customer\Store::checkReseller() - stays; the checks this class adds
-     * run before it.
+     * The inherited hook - Customer\Store::checkReseller() for every type but associates -
+     * stays. The checks of single fields this class adds run before it, those across fields
+     * after it.
      *
      * @param  Validator  $validator
      *
@@ -115,6 +122,8 @@ class StoreCustomer extends Store
         $validator->after( fn( Validator $validator ) => $this->checkFields( $validator ) );
 
         parent::withValidator( $validator );
+
+        $validator->after( fn( Validator $validator ) => $this->checkAcrossFields( $validator ) );
     }
 
     /**
@@ -134,6 +143,58 @@ class StoreCustomer extends Store
         }
 
         return $errors;
+    }
+
+    /**
+     * The checks across fields which the inherited ones leave open, as field => message.
+     *
+     * A `reseller` which is sent must be a member with `isReseller` set, other than the member
+     * itself, and needs `isResold`. The inherited rule for it - `exists` - applies to all but
+     * associate members and accepts any member; the web form offers resellers only. For an
+     * associate member it was not checked at all, and an unknown id ended on the foreign key.
+     *
+     * Public for the same reason as fieldErrors().
+     *
+     * @return array<string,string>
+     */
+    public function crossFieldErrors(): array
+    {
+        if( !$this->wasSent( 'reseller' ) || blank( $reseller = $this->input( 'reseller' ) ) ) {
+            return [];
+        }
+
+        if( !$this->boolean( 'isResold' ) ) {
+            return [ 'reseller' => 'A reseller is set for a resold member only: send isResold as true with it.' ];
+        }
+
+        $target = is_int( $reseller ) || ( is_string( $reseller ) && ctype_digit( $reseller ) )
+            ? Customer::find( (int)$reseller ) : null;
+
+        if( !$target ) {
+            return [ 'reseller' => 'The selected reseller is invalid.' ];
+        }
+
+        if( ( $cust = $this->route( 'cust' ) ) instanceof Customer && (int)$target->id === (int)$cust->id ) {
+            return [ 'reseller' => 'A member cannot be its own reseller.' ];
+        }
+
+        if( !$target->isReseller ) {
+            return [ 'reseller' => 'The selected reseller is not a reseller: isReseller is not set for it.' ];
+        }
+
+        return [];
+    }
+
+    /**
+     * Whether the caller sent a field. On creation, whatever the request holds was sent.
+     *
+     * @param  string  $field
+     *
+     * @return bool
+     */
+    protected function wasSent( string $field ): bool
+    {
+        return $this->exists( $field );
     }
 
     /**
@@ -160,6 +221,27 @@ class StoreCustomer extends Store
     protected function checkFields( Validator $validator ): void
     {
         foreach( $this->fieldErrors() as $field => $message ) {
+            if( !$validator->errors()->has( $field ) ) {
+                $validator->errors()->add( $field, $message );
+            }
+        }
+    }
+
+    /**
+     * Run Customer\Store's reseller checks for an associate member too, and add the errors of
+     * crossFieldErrors() for fields nothing has refused already.
+     *
+     * @param  Validator  $validator
+     *
+     * @return void
+     */
+    protected function checkAcrossFields( Validator $validator ): void
+    {
+        if( $this->input( 'type' ) == Customer::TYPE_ASSOCIATE ) {
+            $this->checkReseller( $validator );
+        }
+
+        foreach( $this->crossFieldErrors() as $field => $message ) {
             if( !$validator->errors()->has( $field ) ) {
                 $validator->errors()->add( $field, $message );
             }

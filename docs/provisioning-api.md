@@ -1674,6 +1674,17 @@ left as far as every export is concerned. `dateleave` is checked by its delta ru
 (`date_format:Y-m-d`); `datejoin` keeps the web rule, which the delta must not shadow, and is
 checked after it.
 
+The reseller is checked more closely than on the web, whose rule is `exists:cust,id` and whose
+form offers resellers only. A `reseller` which is sent must be a member with `isReseller` set,
+other than the member itself, and is accepted only with `isResold` true — otherwise `422`. On
+`PATCH /member/{cust}` an `isResold` which is not sent stands for the member's current state, so
+a resold member moves to another reseller with `{"reseller": 42}` alone. The web rules have no
+rule for `reseller` on an associate member, and `Customer\Store` skips its reseller checks for
+one; the API applies both to every type. An unknown reseller of an associate member is therefore
+a `422` rather than a database error, and `{"type": 2, "isReseller": false}` cannot take the flag
+from a reseller which still has resold members. The `member` section of `POST /onboarding` gets
+the same checks, and stores the reseller of a resold associate member as `POST /member` does.
+
 `UpdateBillingRegistration` extends the web's `Customer\BillingInformation`; its delta is
 `purchaseOrderRequired` (boolean), which the web form posts but no web rule validates — the
 web writes `$r->all()`, this API only validated fields. `MemberRulesParityTest` holds it to the
