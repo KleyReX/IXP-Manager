@@ -91,6 +91,18 @@ class UpdateCustomer extends StoreCustomer
     private const array FLAGS = [ 'isReseller', 'activepeeringmatrix', 'peeringdb_oauth' ];
 
     /**
+     * Where the text fields go (RefusesUnstorableText): StoreCustomer's columns of `cust`. A
+     * change of the name leaves the registered name alone.
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return array_merge( parent::storedIn(), [ 'name' => [ 'cust.name' ] ] );
+    }
+
+    /**
      * Complete the request with the member's current values before it is validated.
      *
      * The parent strips `cust` and `id` first: the route member, not the body, is the member

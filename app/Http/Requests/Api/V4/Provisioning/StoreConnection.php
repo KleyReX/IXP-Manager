@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace IXP\Http\Requests\Api\V4\Provisioning;
 
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\RefusesUnstorableText;
 use IXP\Http\Requests\Api\V4\Provisioning\Rules\BgpMd5Secret;
 use IXP\Http\Requests\StoreVirtualInterface;
 use IXP\Http\Requests\StoreVirtualInterfaceWizard;
@@ -54,6 +55,25 @@ use IXP\Models\PhysicalInterface;
  */
 class StoreConnection extends StoreVirtualInterfaceWizard
 {
+    use RefusesUnstorableText;
+
+    /**
+     * Where the text fields go (RefusesUnstorableText): name and description to
+     * `virtualinterface`, the duplex to `physicalinterface`, and the VLAN interface's fields
+     * where StoreVlanInterface's go.
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return array_merge( [
+            'name'        => [ 'virtualinterface.name' ],
+            'description' => [ 'virtualinterface.description' ],
+            'duplex'      => [ 'physicalinterface.duplex' ],
+        ], StoreVlanInterface::storedIn() );
+    }
+
     /**
      * Rules added on top of the inherited wizard rules.
      *

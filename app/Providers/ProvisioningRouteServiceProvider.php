@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace IXP\Providers;
 
+use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Support\Facades\Route;
 
@@ -34,6 +35,7 @@ use IXP\Http\Middleware\Provisioning\RestrictSourceAddress;
 use IXP\Http\Middleware\Provisioning\ThrottleByKeyOwner;
 use IXP\Http\Middleware\Provisioning\UseApplicationUrl;
 use IXP\Models\User;
+use IXP\Support\Provisioning\ColumnCharsets;
 
 /**
  * ProvisioningRouteServiceProvider
@@ -80,6 +82,9 @@ use IXP\Models\User;
  * config/app.php, its settings in config/ixp_api.php and switching it on for the test suite
  * in phpunit.xml are the only changes it needs in pre-existing files.
  *
+ It also registers the character sets of the columns (ColumnCharsets), held for a request and
+ * forgotten after a migration.
+ *
  * Note that $namespace is deliberately left null: it would otherwise be applied globally
  * by setRootControllerNamespace(). The controller namespace is scoped to the route group
  * instead.
@@ -125,6 +130,21 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
         'cn'          => '[0-9]+',
         'switch'      => '[0-9]+',
     ];
+
+    /**
+     * Register the routes and the character sets of the columns.
+     *
+     * @return void
+     */
+    #[\Override]
+    public function register(): void
+    {
+        parent::register();
+
+        $this->app->scoped( ColumnCharsets::class );
+
+        $this->app->make( 'events' )->listen( MigrationsEnded::class, fn() => $this->app->make( ColumnCharsets::class )->forget() );
+    }
 
     /**
      * Define the routes for the provisioning API.

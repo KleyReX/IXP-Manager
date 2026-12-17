@@ -23,7 +23,10 @@ declare(strict_types=1);
 
 namespace IXP\Http\Requests\Api\V4\Provisioning;
 
-use IXP\Http\Requests\Api\V4\Provisioning\Concerns\CompletesPatch;
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\{
+    CompletesPatch,
+    RefusesUnstorableText
+};
 use IXP\Http\Requests\StorePhysicalInterface as WebStorePhysicalInterface;
 
 use IXP\Models\{
@@ -62,6 +65,7 @@ use IXP\Models\{
 class StorePhysicalInterface extends WebStorePhysicalInterface
 {
     use CompletesPatch;
+    use RefusesUnstorableText;
 
     /**
      * The fields of a physical interface this API writes, besides its connection and port.
@@ -76,6 +80,20 @@ class StorePhysicalInterface extends WebStorePhysicalInterface
     public const array UNSUPPORTED = [
         'fanout', 'switch-fanout', 'switch-port-fanout',
     ];
+
+    /**
+     * The text fields go to their columns of `physicalinterface` (RefusesUnstorableText).
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return [
+            'notes'  => [ 'physicalinterface.notes' ],
+            'duplex' => [ 'physicalinterface.duplex' ],
+        ];
+    }
 
     /**
      * Rules added on top of the inherited web form rules.

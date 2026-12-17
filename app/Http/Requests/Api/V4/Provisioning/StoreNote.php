@@ -27,6 +27,7 @@ use Auth;
 
 use Illuminate\Foundation\Http\FormRequest;
 
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\RefusesUnstorableText;
 use IXP\Models\User;
 
 /**
@@ -61,6 +62,8 @@ use IXP\Models\User;
  */
 class StoreNote extends FormRequest
 {
+    use RefusesUnstorableText;
+
     /**
      * Determine if the user is authorized to make this request.
      *
@@ -89,6 +92,21 @@ class StoreNote extends FormRequest
             'title'     => 'required|string|max:255',
             'note'      => 'required|string',
             'private'   => 'boolean',
+        ];
+    }
+
+    /**
+     * Title and text go to their columns of cust_notes - utf8mb3 in the v5 schema, so that an
+     * emoji is refused (RefusesUnstorableText).
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return [
+            'title' => [ 'cust_notes.title' ],
+            'note'  => [ 'cust_notes.note' ],
         ];
     }
 

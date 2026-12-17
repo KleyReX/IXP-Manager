@@ -27,7 +27,10 @@ use DateTime;
 
 use Illuminate\Validation\Validator;
 
-use IXP\Http\Requests\Api\V4\Provisioning\Concerns\StripsInputKeys;
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\{
+    RefusesUnstorableText,
+    StripsInputKeys
+};
 use IXP\Http\Requests\Customer\Store;
 use IXP\Models\Customer;
 
@@ -81,7 +84,35 @@ use IXP\Support\Provisioning\DuplicateAsn;
  */
 class StoreCustomer extends Store
 {
+    use RefusesUnstorableText;
     use StripsInputKeys;
+
+    /**
+     * The text fields of a member, each written to the column of `cust` of its name.
+     */
+    public const array TEXT_FIELDS = [
+        'name', 'shortname', 'abbreviatedName', 'corpwww', 'MD5Support', 'peeringemail', 'peeringmacro',
+        'peeringmacrov6', 'peeringpolicy', 'nocphone', 'noc24hphone', 'nocemail', 'nochours', 'nocwww',
+    ];
+
+    /**
+     * Where the text fields go (RefusesUnstorableText): their columns of `cust` - the web rule's
+     * `md5support` as well, MD5Support under another case - and the name also to
+     * company_registration_detail.registeredName, which a new member's registration details
+     * start with. That column is latin1 in the v5 schema: a name such as "Łódź IX" does not fit.
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        $stored = array_combine( self::TEXT_FIELDS, array_map( fn( string $field ): array => [ "cust.{$field}" ], self::TEXT_FIELDS ) );
+
+        $stored[ 'md5support' ] = [ 'cust.MD5Support' ];
+        $stored[ 'name' ][]     = 'company_registration_detail.registeredName';
+
+        return $stored;
+    }
 
     /**
      * Rules added on top of the inherited web form rules.

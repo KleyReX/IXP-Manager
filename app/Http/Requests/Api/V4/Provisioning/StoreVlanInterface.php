@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace IXP\Http\Requests\Api\V4\Provisioning;
 
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\RefusesUnstorableText;
 use IXP\Http\Requests\Api\V4\Provisioning\Rules\BgpMd5Secret;
 use IXP\Http\Requests\StoreVlanInterface as WebStoreVlanInterface;
 
@@ -78,6 +79,8 @@ use IXP\Models\{
  */
 class StoreVlanInterface extends WebStoreVlanInterface
 {
+    use RefusesUnstorableText;
+
     /**
      * Route parameters whose names a body key could shadow.
      *
@@ -86,6 +89,25 @@ class StoreVlanInterface extends WebStoreVlanInterface
      * anyway, so that one added later cannot be fooled.
      */
     protected const array ROUTE_PARAMETERS = [ 'vi', 'vli' ];
+
+    /**
+     * Where the text fields go (RefusesUnstorableText): the host names and BGP MD5 secrets to
+     * their columns of `vlaninterface`; an address is looked up in its table.
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return [
+            'ipv4address'      => [ 'ipv4address.address' ],
+            'ipv6address'      => [ 'ipv6address.address' ],
+            'ipv4hostname'     => [ 'vlaninterface.ipv4hostname' ],
+            'ipv6hostname'     => [ 'vlaninterface.ipv6hostname' ],
+            'ipv4bgpmd5secret' => [ 'vlaninterface.ipv4bgpmd5secret' ],
+            'ipv6bgpmd5secret' => [ 'vlaninterface.ipv6bgpmd5secret' ],
+        ];
+    }
 
     /**
      * Rules added on top of the inherited web form rules: none - see the class comment.

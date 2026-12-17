@@ -73,6 +73,9 @@ use IXP\Support\Provisioning\SideEffect;
  * points produce. Where the web path is unsafe for a machine caller, this one differs on purpose:
  *
  *   - Title and text are validated (StoreNote); the web checks them only in the browser.
+ *   - Title and text the columns cannot store - an emoji, for a cust_notes in the v5 schema's
+ *     utf8mb3 - are refused with 422 before anything is written (RefusesUnstorableText). The
+ *     web's dialog fails on them with MySQL and stores `?` for them with MariaDB.
  *   - A PATCH changes only the fields it sends. The web update always writes title, text and
  *     visibility, and turns a missing `public` into a private note.
  *   - The visibility is `private`, as the column and the representation name it, not the web

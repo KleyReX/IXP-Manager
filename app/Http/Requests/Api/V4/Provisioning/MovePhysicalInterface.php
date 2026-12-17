@@ -44,6 +44,17 @@ use IXP\Models\PhysicalInterface;
 class MovePhysicalInterface extends UpdatePhysicalInterface
 {
     /**
+     * A move is a change, sent with POST.
+     *
+     * @return string
+     */
+    #[\Override]
+    protected function unchanged(): string
+    {
+        return 'Nothing was changed.';
+    }
+
+    /**
      * Only the connection is fixed; the switch and the port are what the caller asks for.
      *
      * @param  PhysicalInterface  $pi

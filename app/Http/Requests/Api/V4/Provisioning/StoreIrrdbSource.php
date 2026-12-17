@@ -27,6 +27,7 @@ use Auth;
 
 use Illuminate\Foundation\Http\FormRequest;
 
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\RefusesUnstorableText;
 use IXP\Models\User;
 
 use IXP\Rules\IdnValidate;
@@ -63,6 +64,8 @@ use IXP\Rules\IdnValidate;
  */
 class StoreIrrdbSource extends FormRequest
 {
+    use RefusesUnstorableText;
+
     /**
      * The route group already insists on a superuser key; this is the second lock, as the
      * request classes this API extends elsewhere have it.
@@ -75,6 +78,22 @@ class StoreIrrdbSource extends FormRequest
         $us = Auth::user();
 
         return $us !== null && $us->isSuperUser();
+    }
+
+    /**
+     * The fields go to their columns of `irrdbconfig` (RefusesUnstorableText) - host and source
+     * are compared with them first, to find a source which exists.
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return [
+            'host'   => [ 'irrdbconfig.host' ],
+            'source' => [ 'irrdbconfig.source' ],
+            'notes'  => [ 'irrdbconfig.notes' ],
+        ];
     }
 
     /**

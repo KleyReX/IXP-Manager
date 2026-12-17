@@ -47,6 +47,7 @@ use IXP\Models\{
 
 use Tests\Api\Provisioning\Concerns\{
     BreaksTheMailServer,
+    ProbesTextStorage,
     RecordsTransactionQueries
 };
 use Tests\TestCase;
@@ -70,6 +71,7 @@ use Tests\TestCase;
 class NoteTest extends TestCase
 {
     use BreaksTheMailServer;
+    use ProbesTextStorage;
     use RecordsTransactionQueries;
 
     private const string BASE = '/admin/api/v4/provisioning';
@@ -417,25 +419,8 @@ class NoteTest extends TestCase
     }
 
     /**
-     * Whether a column of cust_notes stores characters outside the Basic Multilingual Plane, such
-     * as emoji: whether its character set is utf8mb4.
-     *
-     * The v5 schema creates the table in `utf8`, and no migration converts it. MySQL - the CI's
-     * MySQL 8 as much as an installation which dates from that schema - reads `utf8` as the
-     * three-byte utf8mb3; MariaDB without UTF8_IS_UTF8MB3 in its old_mode reads it as utf8mb4.
-     */
-    private function storesCharactersOutsideTheBmp( string $column ): bool
-    {
-        return DB::table( 'information_schema.COLUMNS' )
-            ->whereRaw( 'TABLE_SCHEMA = database()' )
-            ->where( 'TABLE_NAME', 'cust_notes' )
-            ->where( 'COLUMN_NAME', $column )
-            ->value( 'CHARACTER_SET_NAME' ) === 'utf8mb4';
-    }
-
-    /**
-     * Assert that the note of an answer has the title and text of its row - and, where the
-     * column stores them, those which were sent.
+     * Assert that the note of an answer has the title and text of its row, and those which were
+     * sent.
      */
     private function assertTheAnswerIsWhatWasStored( array $answer, array $sent ): void
     {
@@ -443,26 +428,54 @@ class NoteTest extends TestCase
 
         foreach( [ 'title', 'note' ] as $column ) {
             $this->assertSame( $row[ $column ], $answer[ $column ], "{$column}: the answer is what was stored" );
-
-            if( $this->storesCharactersOutsideTheBmp( $column ) ) {
-                $this->assertSame( $sent[ $column ], $answer[ $column ], "{$column}: utf8mb4 stores an emoji as sent" );
-            } else {
-                $this->assertNotSame( $sent[ $column ], $answer[ $column ], "{$column}: utf8mb3 cannot store an emoji" );
-            }
+            $this->assertSame( $sent[ $column ], $answer[ $column ], "{$column}: what was stored is what was sent" );
         }
     }
 
     /**
-     * The answers of POST and PATCH are read back from the database: they show what was stored,
-     * whatever the column's character set made of what was sent. Where cust_notes has the
-     * three-byte `utf8` (utf8mb3), a character outside the Basic Multilingual Plane is not stored
-     * as sent, and the answer must not pretend it was; utf8mb4 stores it unchanged.
+     * The answers of POST and PATCH are read back from the database, and what they show is what
+     * was sent: text the columns cannot store is refused before anything is written.
+     *
+     * Which that is depends on the database. The v5 schema creates cust_notes in `utf8`: MySQL -
+     * the CI's MySQL 8 as much as an installation which dates from that schema - reads it as the
+     * three-byte utf8mb3, which holds no emoji; MariaDB with an empty old_mode reads it as
+     * utf8mb4. So the database is asked first. Where it stores an emoji as sent, POST and PATCH
+     * do; where it does not - MySQL refuses the statement, MariaDB with utf8mb3 stores `?` - both
+     * are a 422 with `reason: unsupported_characters`, and nothing is written or notified.
+     *
+     * UnstorableTextTest converts the columns to either character set, for both cases on both
+     * databases.
      */
     public function testTheAnswerIsWhatWasStored(): void
     {
         Mail::fake();
 
-        $sent    = [ 'title' => 'Emoji 🚀', 'note' => "Launched\n\n🚀 at noon" ];
+        $id     = $this->addNote( 2, 'Before' );
+        $stores = $this->probeText( 'cust_notes', 'title', $id, 'Emoji 🚀' ) === self::STORED
+            && $this->probeText( 'cust_notes', 'note', $id, "Landed\n\n🛰 at night" ) === self::STORED;
+
+        $sent = [ 'title' => 'Emoji 🚀', 'note' => "Launched\n\n🚀 at noon" ];
+
+        if( !$stores ) {
+            $before = $this->allNotes();
+
+            $this->postNote( 2, $sent )
+                ->assertStatus( 422 )
+                ->assertJsonPath( 'reason', 'unsupported_characters' )
+                ->assertJsonPath( 'message', 'The database of this installation cannot store characters sent in title, note. Nothing was created.' )
+                ->assertJsonStructure( [ 'errors' => [ 'title', 'note' ] ] );
+
+            $this->patchNote( $id, [ 'title' => 'Emoji 🛰 again' ] )
+                ->assertStatus( 422 )
+                ->assertJsonPath( 'reason', 'unsupported_characters' )
+                ->assertJsonPath( 'message', 'The database of this installation cannot store characters sent in title. Nothing was changed.' );
+
+            $this->assertSame( $before, $this->allNotes() );
+            Mail::assertNothingSent();
+
+            return;
+        }
+
         $created = $this->postNote( 2, $sent )->assertCreated()->json( 'note' );
 
         $this->assertTheAnswerIsWhatWasStored( $created, $sent );

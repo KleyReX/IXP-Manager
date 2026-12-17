@@ -23,7 +23,10 @@ declare(strict_types=1);
 
 namespace IXP\Http\Requests\Api\V4\Provisioning;
 
-use IXP\Http\Requests\Api\V4\Provisioning\Concerns\CompletesPatch;
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\{
+    CompletesPatch,
+    RefusesUnstorableText
+};
 use IXP\Http\Requests\StoreVirtualInterface;
 use IXP\Models\VirtualInterface;
 
@@ -54,6 +57,7 @@ use IXP\Models\VirtualInterface;
 class UpdateConnection extends StoreVirtualInterface
 {
     use CompletesPatch;
+    use RefusesUnstorableText;
 
     /**
      * The fields a PATCH may change, under the names the edit form and the database use.
@@ -63,6 +67,20 @@ class UpdateConnection extends StoreVirtualInterface
     public const array FIELDS = [
         'name', 'description', 'mtu', 'trunk', 'channelgroup', 'lag_framing', 'fastlacp',
     ];
+
+    /**
+     * Name and description go to their columns of `virtualinterface` (RefusesUnstorableText).
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return [
+            'name'        => [ 'virtualinterface.name' ],
+            'description' => [ 'virtualinterface.description' ],
+        ];
+    }
 
     /**
      * Rules added on top of the inherited web form rules.

@@ -27,6 +27,7 @@ use Auth;
 
 use Illuminate\Foundation\Http\FormRequest;
 
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\RefusesUnstorableText;
 use IXP\Models\Customer;
 use IXP\Models\PhysicalInterface;
 use IXP\Models\ProvisioningReference;
@@ -58,6 +59,8 @@ use IXP\Support\Provisioning\Superusers;
  */
 class StoreOnboarding extends FormRequest
 {
+    use RefusesUnstorableText;
+
     /**
      * The fingerprint of the order as the caller sent it - see ProvisioningReference::fingerprintOf().
      *
@@ -113,6 +116,26 @@ class StoreOnboarding extends FormRequest
 
         // the route middleware already asserts superuser, so this can only agree with it:
         return $us->isSuperUser();
+    }
+
+    /**
+     * Where the text fields go (RefusesUnstorableText): each section's where those of its own
+     * endpoint go, and the reference to `provisioning_references`.
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        $stored = [ 'reference' => [ 'provisioning_references.reference' ] ];
+
+        foreach( [ 'member' => StoreCustomer::storedIn(), 'user' => StoreUser::storedIn(), 'connection' => StoreConnection::storedIn() ] as $section => $fields ) {
+            foreach( $fields as $field => $columns ) {
+                $stored[ "{$section}.{$field}" ] = $columns;
+            }
+        }
+
+        return $stored;
     }
 
     /**

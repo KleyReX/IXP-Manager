@@ -23,7 +23,10 @@ declare(strict_types=1);
 
 namespace IXP\Http\Requests\Api\V4\Provisioning;
 
-use IXP\Http\Requests\Api\V4\Provisioning\Concerns\ShieldsRouteParameters;
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\{
+    RefusesUnstorableText,
+    ShieldsRouteParameters
+};
 use IXP\Http\Requests\User\Update;
 
 /**
@@ -65,6 +68,7 @@ use IXP\Http\Requests\User\Update;
  */
 class UpdateUser extends Update
 {
+    use RefusesUnstorableText;
     use ShieldsRouteParameters;
 
     /**
@@ -75,6 +79,17 @@ class UpdateUser extends Update
      * only sent fields are validated.
      */
     public const array FIELDS = [ 'name', 'username', 'email', 'authorisedMobile', 'enabled' ];
+
+    /**
+     * The text fields go where StoreUser's go (RefusesUnstorableText).
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return StoreUser::storedIn();
+    }
 
     /**
      * Rules added on top of the inherited web form rules.

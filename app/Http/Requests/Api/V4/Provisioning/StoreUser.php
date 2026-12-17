@@ -25,7 +25,10 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
 
 use Illuminate\Validation\Validator;
 
-use IXP\Http\Requests\Api\V4\Provisioning\Concerns\StripsInputKeys;
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\{
+    RefusesUnstorableText,
+    StripsInputKeys
+};
 use IXP\Http\Requests\User\Store;
 use IXP\Models\Customer;
 use IXP\Support\Provisioning\{
@@ -65,6 +68,7 @@ use IXP\Support\Provisioning\{
  */
 class StoreUser extends Store
 {
+    use RefusesUnstorableText;
     use StripsInputKeys;
 
     /**
@@ -78,6 +82,23 @@ class StoreUser extends Store
             'enabled'            => 'boolean',
             'existing_email'     => UsersByEmail::RULE,
             'send_welcome_email' => WelcomeEmail::RULE,
+        ];
+    }
+
+    /**
+     * The text fields go to their columns of `user` (RefusesUnstorableText) - the username and
+     * the address are compared with them as well, by the `unique` rule and UsersByEmail.
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return [
+            'name'             => [ 'user.name' ],
+            'username'         => [ 'user.username' ],
+            'email'            => [ 'user.email' ],
+            'authorisedMobile' => [ 'user.authorisedMobile' ],
         ];
     }
 

@@ -27,6 +27,7 @@ use Illuminate\Validation\Validator;
 
 use IXP\Http\Requests\Api\V4\Provisioning\Concerns\{
     CompletesPatch,
+    RefusesUnstorableText,
     StripsInputKeys
 };
 use IXP\Http\Requests\Customer\BillingInformation;
@@ -74,6 +75,7 @@ use IXP\Support\Provisioning\Presenters\BillingRegistrationPresenter;
 class UpdateBillingRegistration extends BillingInformation
 {
     use CompletesPatch;
+    use RefusesUnstorableText;
     use StripsInputKeys;
 
     /**
@@ -116,6 +118,29 @@ class UpdateBillingRegistration extends BillingInformation
         'vatNumber'             => 'vatNumber',
         'billingNotes'          => 'notes',
     ];
+
+    /**
+     * Each text field goes to its column (RefusesUnstorableText) - all but the flag
+     * `purchaseOrderRequired`. Both tables are latin1 in the v5 schema: besides emoji, they
+     * cannot store "Ł", Cyrillic or CJK, for instance.
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        $stored = [];
+
+        foreach( self::REGISTRATION_FIELDS as $field => $column ) {
+            $stored[ $field ] = [ "company_registration_detail.{$column}" ];
+        }
+
+        foreach( array_diff_key( self::BILLING_FIELDS, [ 'purchaseOrderRequired' => true ] ) as $field => $column ) {
+            $stored[ $field ] = [ "company_billing_detail.{$column}" ];
+        }
+
+        return $stored;
+    }
 
     /**
      * Rules added on top of the inherited web form rules.

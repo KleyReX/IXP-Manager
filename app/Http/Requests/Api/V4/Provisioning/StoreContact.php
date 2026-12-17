@@ -28,6 +28,7 @@ use Auth;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
 
+use IXP\Http\Requests\Api\V4\Provisioning\Concerns\RefusesUnstorableText;
 use IXP\Models\Customer;
 use IXP\Models\User;
 use IXP\Rules\IsPhone;
@@ -66,6 +67,8 @@ use IXP\Rules\IsPhone;
  */
 class StoreContact extends FormRequest
 {
+    use RefusesUnstorableText;
+
     /**
      * The contact columns a request writes - checkForm()'s fields apart from `custid`, which is
      * not mass assignable and is set explicitly.
@@ -133,6 +136,17 @@ class StoreContact extends FormRequest
     public function rules(): array
     {
         return array_merge( self::webRules(), self::delta() );
+    }
+
+    /**
+     * Each text field goes to its column of `contact` (RefusesUnstorableText).
+     *
+     * @return array<string,array<int,string>>
+     */
+    #[\Override]
+    public static function storedIn(): array
+    {
+        return array_combine( self::COLUMNS, array_map( fn( string $column ): array => [ "contact.{$column}" ], self::COLUMNS ) );
     }
 
     /**
