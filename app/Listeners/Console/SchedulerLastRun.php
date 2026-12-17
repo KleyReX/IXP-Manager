@@ -31,7 +31,7 @@ final class SchedulerLastRun
 {
     public function handle( CommandStarting $e ): void
     {
-        if ($e->command !== 'scheduler:run' ) {
+        if ($e->command !== 'schedule:run' ) {
             return;
         }
 

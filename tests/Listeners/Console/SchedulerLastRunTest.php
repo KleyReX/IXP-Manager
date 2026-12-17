@@ -26,6 +26,7 @@ namespace Tests\Listeners\Console;
 
 use Carbon\Carbon;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Support\Facades\Artisan;
 use IXP\Listeners\Console\SchedulerLastRun;
 use IXP\Models\TaskLastRun;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -42,17 +43,31 @@ class SchedulerLastRunTest extends TestCase
         $this->assertDatabaseMissing(TaskLastRun::class, [
             'task_key' => TaskLastRun::SCHEDULER_CRON_JOB,
         ]);
-        new SchedulerLastRun()->handle(new CommandStarting("another-command", new ArrayInput([]), new BufferedOutput()));
+
+        // the scheduler's command is schedule:run - no command is called scheduler:run
+        foreach (["another-command", "scheduler:run"] as $command) {
+            new SchedulerLastRun()->handle(new CommandStarting($command, new ArrayInput([]), new BufferedOutput()));
+        }
 
         $this->assertDatabaseMissing(TaskLastRun::class, [
             'task_key' => TaskLastRun::SCHEDULER_CRON_JOB,
         ]);
 
-        new SchedulerLastRun()->handle(new CommandStarting("scheduler:run", new ArrayInput([]), new BufferedOutput()));
+        new SchedulerLastRun()->handle(new CommandStarting("schedule:run", new ArrayInput([]), new BufferedOutput()));
 
         $this->assertDatabaseHas(TaskLastRun::class, [
             'task_key' => TaskLastRun::SCHEDULER_CRON_JOB,
             'last_run_at' => $now,
         ]);
+    }
+
+    /**
+     * The listener is given the name of the command which starts. The scheduler's is the one
+     * the cron entry runs, schedule:run.
+     */
+    public function testTheSchedulersCommandIsScheduleRun()
+    {
+        $this->assertArrayHasKey('schedule:run', Artisan::all());
+        $this->assertArrayNotHasKey('scheduler:run', Artisan::all());
     }
 }
