@@ -8433,11 +8433,16 @@ components:
         datejoin:
           type: [ string, 'null' ]
           format: date
-          description: Normalised to `Y-m-d`.
+          description: |
+            Normalised to `Y-m-d`. `null` where the column holds no calendar date: MySQL without
+            strict mode stores a date it cannot read as `0000-00-00`.
         dateleave:
           type: [ string, 'null' ]
           format: date
-          description: Normalised to `Y-m-d`. Note the column is `dateleave`, not `dateleft`.
+          description: |
+            Normalised to `Y-m-d`. Note the column is `dateleave`, not `dateleft`. `null` where
+            the column holds no calendar date, as for `datejoin` - IXP Manager counts such a leave
+            date as set and passed: `has_left` is true and `is_current` false.
         reseller:
           type: [ integer, 'null' ]
           description: '`cust.id` of the reseller, or null when the member is not resold.'

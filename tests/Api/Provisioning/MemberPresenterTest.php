@@ -173,6 +173,37 @@ class MemberPresenterTest extends TestCase
     }
 
     /**
+     * MySQL without strict mode - IXP Manager's setting - stores a date it cannot read as
+     * 0000-00-00. That is no date, and is reported as null rather than as the -0001-11-30 Carbon
+     * makes of it. IXP Manager counts such a leave date as set, and as passed.
+     */
+    public function testADateWhichIsNoCalendarDateIsNull(): void
+    {
+        $id = $this->create( 'provpreszero' )->json( 'member.id' );
+
+        DB::table( 'cust' )->where( 'id', $id )->update( [ 'datejoin' => '0000-00-00', 'dateleave' => '0000-00-00' ] );
+
+        $member = $this->show( $id )->json( 'member' );
+
+        $this->assertNull( $member[ 'datejoin' ] );
+        $this->assertNull( $member[ 'dateleave' ] );
+        $this->assertTrue( $member[ 'has_left' ] );
+        $this->assertFalse( $member[ 'is_current' ] );
+
+        $this->assertSame( [ null, null ], array_values( array_intersect_key( $this->key()
+            ->getJson( '/admin/api/v4/provisioning/member?shortname=provpreszero' )->assertOk()
+            ->json( 'members.0' ), array_flip( [ 'datejoin', 'dateleave' ] ) ) ) );
+
+        foreach( [ '0000-00-00', '0000-00-00 00:00:00', '2026-00-15', '2026-11-00', '0000-11-30', null, '' ] as $value ) {
+            $this->assertNull( MemberPresenter::date( $value ), var_export( $value, true ) );
+        }
+
+        foreach( [ '2026-11-30', '2026-11-30 13:45:00', Carbon::parse( '2026-11-30 13:45:00' ) ] as $value ) {
+            $this->assertSame( '2026-11-30', MemberPresenter::date( $value ) );
+        }
+    }
+
+    /**
      * `tags` lists the member's tags as GET member/{cust}/tag does - ordered by id, internal ones
      * included and flagged - and is an empty list for a member without any.
      */

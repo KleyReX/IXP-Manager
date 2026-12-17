@@ -173,6 +173,10 @@ final class MemberPresenter
      * attributes therefore arrive as raw strings, not Carbon instances. Accept either, so that
      * this keeps working if upstream moves them to $casts.
      *
+     * A stored date which is no calendar date is null. MySQL without strict mode - IXP Manager's
+     * setting - stores a date it cannot read as 0000-00-00 instead of refusing it, and Carbon
+     * would make -0001-11-30 of that.
+     *
      * @param  mixed  $value
      *
      * @return string|null
@@ -180,6 +184,11 @@ final class MemberPresenter
     public static function date( mixed $value ): ?string
     {
         if( $value === null || $value === '' ) {
+            return null;
+        }
+
+        if( is_string( $value ) && preg_match( '/^(\d{4})-(\d{2})-(\d{2})/', $value, $ymd )
+                && !checkdate( (int)$ymd[ 2 ], (int)$ymd[ 3 ], (int)$ymd[ 1 ] ) ) {
             return null;
         }
 

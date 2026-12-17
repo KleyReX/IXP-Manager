@@ -318,12 +318,18 @@ can be diffed against the caller's records whichever way it was fetched. The fie
 | `tags` | The member's tags, `[{id, tag, display_as, internal_only}]` ordered by `id`, internal ones included; `[]` for none. Set with `PATCH /member/{cust}/tag` - see *Member tags*. |
 | `creator` | Who created the member, as a string: the user id for members created through the web UI or this API, a username on older rows. |
 | `lastupdatedby` | User id of the last save of the web edit form, or of the last `PATCH /member/{cust}` or `PATCH /member/{cust}/tag` which changed something; `null` if there was none. |
-| `created_at`, `updated_at` | ISO 8601 with offset. `datejoin` and `dateleave` are `Y-m-d`. |
+| `created_at`, `updated_at` | ISO 8601 with offset. `datejoin` and `dateleave` are `Y-m-d`, or `null` (below). |
 
 `is_current` and `has_left` disagree for a member whose leave date is today or in the future:
 it has left in the sense of `has_left` and is still current. Ask the question you mean.
 `is_current` is evaluated by MySQL with `CURRENT_DATE()`, exactly as the exports evaluate it — so
 around midnight it follows the database's clock, which need not be in `app.timezone`.
+
+`datejoin` and `dateleave` are `null` where the column holds no calendar date. MySQL, which IXP
+Manager runs without strict mode, stores a date it cannot read as `0000-00-00` instead of refusing
+it — a value the web rule `date` passes, such as `24.11.2026`, ends up so (see *Validation*). IXP
+Manager counts a leave date like that as set and passed: `has_left` is true and `is_current` false
+although `dateleave` is `null`.
 
 The response to `POST /member` is the member as stored. Earlier versions of this API echoed the
 request, so a field left to its database default came back wrong — `peeringdb_oauth` as `false`
