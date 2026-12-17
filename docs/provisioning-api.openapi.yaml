@@ -2989,15 +2989,15 @@ paths:
       description: |
         Mirrors `UserController@store`, in one transaction, and then fires `UserCreated`.
 
-        **The password is random and is never returned.** The account is activated by the
-        welcome email, which carries a password reset token. `send_welcome_email: false` leaves
-        it out - the event is then not fired, as `user:create` does not fire it without
+        **The password is random and is never returned.** The account is activated by the welcome
+        email, which carries a password reset token. `send_welcome_email: false` leaves it out -
+        the event is then not fired, as `user:create` does not fire it without
         `--send-welcome-email`. The account is not lost without the mail: the user sets a
         password with "Forgot password" on the login page, giving their username. The event is
-        fired only after the transaction has committed, so a later failure cannot leave a welcome email sent for a
-        user which was rolled back. A mail which fails then - the mail server is down, say - is
-        logged and reported as `welcome_email: failed` in the `201`: the user exists all the
-        same, and a `500` would have the caller retry into a taken username.
+        fired only after the transaction has committed, so a later failure cannot leave a welcome
+        email sent for a user which was rolled back. A mail which fails then - the mail server is
+        down, say - is logged and reported as `welcome_email: failed` in the `201`: the user
+        exists all the same, and a `500` would have the caller retry into a taken username.
 
         The customer comes from the route: `StoreUser::prepareForValidation()` overwrites any
         `custid` in the body with the route's customer, and removes any `id` from the body - a

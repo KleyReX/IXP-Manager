@@ -1138,11 +1138,10 @@ it: the user sets a password with *Forgot password* on the login page, giving th
 is sent the welcome email later with `POST /user/{u}/welcome-email` and `{"resend": false}` (see
 *Resending the welcome email*). The customer comes from the route, so a `custid` in the body is
 ignored. The API takes `enabled` (boolean, default true); the web form's inverted `disabled`
-field is not reproduced.
-`privs` 3 (superuser) is accepted only on an internal member, as in the web, and only where the
-API manages superusers (see *Superusers*). `existing_email` (`allow`, the default, or `refuse`)
-decides whether a user may be created for an address which has an account already — see the next
-section.
+field is not reproduced. `privs` 3 (superuser) is accepted only on an internal member, as in the
+web, and only where the API manages superusers (see *Superusers*). `existing_email` (`allow`, the
+default, or `refuse`) decides whether a user may be created for an address which has an account
+already — see the next section.
 
 The answer is `201` with the member's view of the user, as `GET /member/{cust}/user/{u}` returns
 it, and `welcome_email`, what became of the welcome email:
@@ -1314,10 +1313,10 @@ same moment: the second waits for the first one's lock on the user and then find
 
 ### Resending the welcome email
 
-`POST /user/{u}/welcome-email` sends the welcome email again — the mail user creation sends, in its
-"resent" wording, carrying a fresh link to set a password. Welcome links expire after 7 days, which
-makes this the everyday remedy for "I never set my password". Building the mail issues a new token,
-so the link of any earlier welcome email stops working.
+`POST /user/{u}/welcome-email` sends the welcome email again — the mail user creation sends, in
+its "resent" wording, carrying a fresh link to set a password. Welcome links expire after 7 days,
+which makes this the everyday remedy for "I never set my password". Building the mail issues a
+new token, so the link of any earlier welcome email stops working.
 
 ```json
 { "sent": true, "email": "noc@example.net", "remaining": 4 }
@@ -1329,15 +1328,15 @@ than that of a reminder — for a user whose first welcome email this is: create
 `resend` is a boolean (default `true`); anything else is a `422`, and nothing is sent.
 
 Every call mails a third party, so it is limited to **5 sends per user per hour**. The sixth is a
-`429` with `Retry-After`; `remaining` counts down to it. Only mails which actually went out count.
-A disabled user (whose link would lead to an account that cannot log in), a user without an
-address or with one the mailer would refuse, and — unless the API manages superusers — a superuser
-get `409`, before a new token is issued. An address the mailer refuses is not an RFC 5322 address,
-stored by an older version or written to the database directly; no retry sends the mail until it
-is corrected with `PATCH /user/{u}`. A mail which cannot be
-sent — the mail server refuses it, say, or the mailer is misconfigured — is a `503`: nothing was
-sent, but the earlier link may be gone all the same, so retry once the cause, which the IXP
-Manager log names, is fixed.
+`429` with `Retry-After`; `remaining` counts down to it. Only mails which actually went out
+count. A disabled user (whose link would lead to an account that cannot log in), a user without
+an address or with one the mailer would refuse, and — unless the API manages superusers — a
+superuser get `409`, before a new token is issued. An address the mailer refuses is not an RFC
+5322 address, stored by an older version or written to the database directly; no retry sends the
+mail until it is corrected with `PATCH /user/{u}`. A mail which cannot be sent — the mail server
+refuses it, say, or the mailer is misconfigured — is a `503`: nothing was sent, but the earlier
+link may be gone all the same, so retry once the cause, which the IXP Manager log names, is
+fixed.
 
 ### A member's users
 
@@ -1372,9 +1371,9 @@ already is one is not linked either (`409`, see *Superusers*). A link which alre
 
 ### Changing the privilege
 
-`PATCH /member/{cust}/user/{u}` with `{"privs": 2}`. The response carries `changed`: `["privs"]`, or
-`[]` when the privilege was already that. A body without `privs` keeps it. `404` when the user is not
-linked to the member.
+`PATCH /member/{cust}/user/{u}` with `{"privs": 2}`. The response carries `changed`: `["privs"]`,
+or `[]` when the privilege was already that. A body without `privs` keeps it. `404` when the user
+is not linked to the member.
 
 The web changes privileges through an AJAX endpoint which answers HTTP 200 with `success: false`
 when it refuses; the API reproduces its checks and answers `422` instead. Unless the API manages
@@ -1389,12 +1388,12 @@ is active and has not left — and only when there is none, to that of the oldes
 IXP Manager refuses every API key of a user whose default member is inactive or has left, and
 only a web login would move the default on; the web takes whichever link comes first.
 
-**A user's last link is not removed.** A user without a member cannot log in, has no privilege and
-serves no purpose; the web UI never offers this, and crashes when it is done anyway — after deleting
-the link, leaving the user pointing at a member they no longer belong to. The API answers `409`,
-naming the member, and the alternative: to remove the person — login, API keys and app passwords
-included — `DELETE /user/{u}`. Through this API a user therefore
-always has at least one member.
+**A user's last link is not removed.** A user without a member cannot log in, has no privilege
+and serves no purpose; the web UI never offers this, and crashes when it is done anyway — after
+deleting the link, leaving the user pointing at a member they no longer belong to. The API
+answers `409`, naming the member, and the alternative: to remove the person — login, API keys and
+app passwords included — `DELETE /user/{u}`. Through this API a user therefore always has at
+least one member.
 
 The links are counted under a lock on the user and then their links, the order in which
 `DELETE /user/{u}` takes them: two removals cannot each take one of the last two links, and a
@@ -1405,9 +1404,9 @@ is the user's default by then.
 
 ### Superusers
 
-A superuser can do everything in IXP Manager — settings, API keys, every member and user — and the
-account does not go away when an API key is revoked. So by default this API leaves superusers to
-the web UI. Only where the operator sets
+A superuser can do everything in IXP Manager — settings, API keys, every member and user — and
+the account does not go away when an API key is revoked. So by default this API leaves superusers
+to the web UI. Only where the operator sets
 
 ```dotenv
 IXP_API_PROVISIONING_MANAGE_SUPERUSERS=true
@@ -1415,9 +1414,10 @@ IXP_API_PROVISIONING_MANAGE_SUPERUSERS=true
 
 (`ixp_api.provisioning.manage_superusers`) does it handle them like any other user. Until then:
 
-- **Privilege 3 is not granted.** `POST /member/{cust}/user`, `POST` and `PATCH
-  /member/{cust}/user/{u}` and the `user` section of `POST /onboarding` refuse `"privs": 3` with
-  `422` on `privs` (`user.privs`) — on an internal member too, where the web rule would allow it.
+- **Privilege 3 is not granted.** `POST /member/{cust}/user`, `POST` and
+  `PATCH /member/{cust}/user/{u}` and the `user` section of `POST /onboarding` refuse
+  `"privs": 3` with `422` on `privs` (`user.privs`) — on an internal member too, where the web
+  rule would allow it.
 - **A user who holds privilege 3 on any member is left alone.** `PATCH` and `DELETE /user/{u}`,
   `POST /user/{u}/welcome-email`, and `POST`, `PATCH` and `DELETE /member/{cust}/user/{u}` answer
   `409`, whichever member the request names, as does `POST /onboarding` whose `user` section links
@@ -1711,9 +1711,9 @@ further member of a LAG:
 
 - **The port passes the gate every member port passes**: it exists, belongs to `switch` and is
   one `GET /port/free` offers - or one cabled to a patch panel port allocated to the connection's
-  member - on the infrastructure of the connection's VLANs - otherwise
-  `422`, or `409` if a request this one waited for gave the connection - one without a VLAN
-  interface until then - a VLAN of another infrastructure. The web checks none of this.
+  member - on the infrastructure of the connection's VLANs - otherwise `422`, or `409` if a
+  request this one waited for gave the connection - one without a VLAN interface until then - a
+  VLAN of another infrastructure. The web checks none of this.
 - **A LAG stays on one switch.** A port on another switch than the connection's other ports is a
   `422`; the web only warns. IXP Manager assumes no multi-chassis LAGs, and the switch
   configuration export would name ports a switch does not have.
@@ -1765,8 +1765,8 @@ POST /physical-interface/733/move
 `switch` and `switchportid` are required. Any field `PATCH` takes may be changed in the same
 step - moving to a port of another speed is the usual reason to move at all, and doing both at
 once means no configuration is ever generated for a 10G setting on a 100G port. `changed` lists
-`switchportid` and whatever else changed; `warnings` is there as for every write (`PATCH
-/physical-interface/{pi}` answers it too, always empty).
+`switchportid` and whatever else changed; `warnings` is there as for every write
+(`PATCH /physical-interface/{pi}` answers it too, always empty).
 
 On the web a move is a side effect of the edit form, which checks nothing about the target: a
 taken port ends in a `500`. Here the target passes the same gate as a new port (`422`) - a port
@@ -1915,8 +1915,8 @@ an MD5 secret is set — are all here.
 ### Changing a VLAN interface
 
 `PATCH /vlan-interface/{vli}` takes any subset of the edit form's fields: `vlanid`,
-`irrdbfilter`, `mcastenabled`, `rsclient`, `rsmorespecifics`, `as112client`, `busyhost`, and
-per family `…enabled`, `…address`, `…hostname`, `…bgpmd5secret`, `…canping`, `…monitorrcbgp`,
+`irrdbfilter`, `mcastenabled`, `rsclient`, `rsmorespecifics`, `as112client`, `busyhost`, and per
+family `…enabled`, `…address`, `…hostname`, `…bgpmd5secret`, `…canping`, `…monitorrcbgp`,
 `…maxbgpprefix`. A field left out keeps its value; a field sent as `null` is cleared (the flags
 are true or false — null is refused). Rotating a secret is just:
 
@@ -2167,12 +2167,12 @@ A queue which refuses the job - `QUEUE_CONNECTION=database` without the `jobs` t
 IXP Manager does not create - is a `500` as well, and nothing was started.
 
 **Large members.** Run in the request, a refresh takes as long as the update takes from the
-scheduler - for an AS-SET with hundreds of thousands of prefixes, minutes, and as much memory.
-A web server's time and memory limits are usually tighter than the command line's: the request
-can fail where the scheduled update succeeds. Such a refresh is recorded as `failed`, and its
-locks are released. An installation which refreshes very large members through this endpoint
-runs a queue worker. If the caller gives up waiting, the refresh still runs to its end; `GET
-/member/{cust}/irrdb` reports it.
+scheduler - for an AS-SET with hundreds of thousands of prefixes, minutes, and as much memory. A
+web server's time and memory limits are usually tighter than the command line's: the request can
+fail where the scheduled update succeeds. Such a refresh is recorded as `failed`, and its locks
+are released. An installation which refreshes very large members through this endpoint runs a
+queue worker. If the caller gives up waiting, the refresh still runs to its end;
+`GET /member/{cust}/irrdb` reports it.
 
 **In a queue worker** the job is tried once - a failed refresh is reported, not repeated
 against the IRRDB - and may run for an hour from when it starts instead of the worker's default
@@ -2729,11 +2729,11 @@ Sections are nested because `name` means something different for a member, a use
 interface. `user` and `connection` are optional; sent as `null`, they count as left out. Each
 section is validated with the rules of its own endpoint, and, as there, a `cust` or `id` key in a
 section is ignored - except the `id` of a user section which links an existing user, below.
-`user.existing_email: refuse` refuses the whole order with `409` when the
-address has an account already (see *Finding a user before creating one*), and
-`member.duplicate_asn` refuses it when another member holds the AS number (see *An AS number in
-use*); a replay is answered before either check. `user.send_welcome_email: false` leaves the welcome email out; a user created
-with `user.enabled: false` is not sent it either.
+`user.existing_email: refuse` refuses the whole order with `409` when the address has an account
+already (see *Finding a user before creating one*), and `member.duplicate_asn` refuses it when
+another member holds the AS number (see *An AS number in use*); a replay is answered before
+either check. `user.send_welcome_email: false` leaves the welcome email out; a user created with
+`user.enabled: false` is not sent it either.
 
 **Linking an existing user.** Instead of creating a user, the order can give one who exists
 access to the member it creates, as `POST /member/{cust}/user/{u}` does — in the same
@@ -3058,19 +3058,18 @@ web endpoints and through this API and compares the rows and the events.
 ### Users
 
 `POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled`, `existing_email`
-and `send_welcome_email`; its refusal of
-superuser privileges (see *Superusers*) is an after-hook next to the web's, not a changed rule, as
-in the link requests and the onboarding order. `PATCH /user/{u}` extends the web edit request
-(`User\Update`) and adds `enabled` as well. `DELETE /user/{u}` extends the web delete request and
-adds `all_members`. The web request for linking a user
-(`User\CustomerToUser\Store`) is `final`, so the API delegates to it rather than extending it:
-its rules are evaluated against the API request, with `privs` declared as an override and
-`send_welcome_email` as its delta. An onboarding order which links a user takes the same rules,
-with `user.id` for the route's user. The web
-validates privilege changes inline in the controller, so the API reproduces those checks and
-`UserRulesParityTest` sends the same values to the web route and to the API and compares what each
-refuses. The same test compares the rules of the edit, delete and link requests with the web's,
-as `RulesParityTest` does for user creation, members and connections.
+and `send_welcome_email`; its refusal of superuser privileges (see *Superusers*) is an after-hook
+next to the web's, not a changed rule, as in the link requests and the onboarding order.
+`PATCH /user/{u}` extends the web edit request (`User\Update`) and adds `enabled` as well.
+`DELETE /user/{u}` extends the web delete request and adds `all_members`. The web request for
+linking a user (`User\CustomerToUser\Store`) is `final`, so the API delegates to it rather than
+extending it: its rules are evaluated against the API request, with `privs` declared as an
+override and `send_welcome_email` as its delta. An onboarding order which links a user takes the
+same rules, with `user.id` for the route's user. The web validates privilege changes inline in
+the controller, so the API reproduces those checks and `UserRulesParityTest` sends the same
+values to the web route and to the API and compares what each refuses. The same test compares the
+rules of the edit, delete and link requests with the web's, as `RulesParityTest` does for user
+creation, members and connections.
 
 ### Connections and physical interfaces
 
@@ -3225,16 +3224,15 @@ deleted in the meantime is a `422`, and nothing of the order is created.
 `POST /member` and the member of `POST /onboarding` - checks for other members with its AS number
 and creates it under a named database lock per AS number (`GET_LOCK`,
 `ixpm_provisioning_asn_<asn>`); so does `PATCH /member/{cust}` for another AS number or a member
-coming back.
-The lock is taken before the transaction begins and released after it has committed, so the
-second of two requests for one AS number waits and then sees the first one's member. A row lock
-would not do: `cust.autsys` has no index, so a locking read would lock every member and wait for
-every transaction which holds one, the IRRDB updates among them. A request which waits longer
-than five seconds is refused with `409` (`asn_locked`). Two repeats of one onboarding order
-which race each other are told apart by their reference: the second finds the first's member,
-and is answered with the first one's result. The web UI does not take the lock, and a named lock
-holds on one database server: on a cluster with several writing nodes, requests on different
-nodes do not wait for each other.
+coming back. The lock is taken before the transaction begins and released after it has committed,
+so the second of two requests for one AS number waits and then sees the first one's member. A row
+lock would not do: `cust.autsys` has no index, so a locking read would lock every member and wait
+for every transaction which holds one, the IRRDB updates among them. A request which waits longer
+than five seconds is refused with `409` (`asn_locked`). Two repeats of one onboarding order which
+race each other are told apart by their reference: the second finds the first's member, and is
+answered with the first one's result. The web UI does not take the lock, and a named lock holds
+on one database server: on a cluster with several writing nodes, requests on different nodes do
+not wait for each other.
 
 **Address pools.** `POST /vlan/{vlan}/address` locks the VLAN row before it reads the pool, as
 every request which allocates `"auto"` in the VLAN does, so the two queue. An address the web UI
@@ -3269,11 +3267,12 @@ at the same moment, both write the same ports from what the switch answered each
 interface new to both can be added twice; the next poll through this API reports the second port
 among `duplicates`.
 
-**Offboarding.** An offboarding locks the member's row first, then its connections in id order. A second
-offboarding of the same member waits, and then finds nothing left to do. A connection ordered for
-the member at the same moment waits for the offboarding as well - its insert takes a shared lock
-on the member's row for the foreign key - and is created after it: it is not torn down, and the
-member then has a connection again. A deadlock is retried, from a fresh read of everything.
+**Offboarding.** An offboarding locks the member's row first, then its connections in id order. A
+second offboarding of the same member waits, and then finds nothing left to do. A connection
+ordered for the member at the same moment waits for the offboarding as well - its insert takes a
+shared lock on the member's row for the foreign key - and is created after it: it is not torn
+down, and the member then has a connection again. A deadlock is retried, from a fresh read of
+everything.
 
 The teardown - the offboarding's and `DELETE /connection/{vi}`'s, and the removal of a single port
 with `DELETE /physical-interface/{pi}` - also writes rows of another member when a reseller fanout
@@ -3378,8 +3377,8 @@ than deadlocks.
 
 ## Webhooks
 
-The other direction - IXP Manager telling the ordering system about changes, whoever made them, including
-staff and member users in the web UI - is described in
+The other direction - IXP Manager telling the ordering system about changes, whoever made them,
+including staff and member users in the web UI - is described in
 [provisioning-webhooks.md](provisioning-webhooks.md). It is off by default
 (`IXP_WEBHOOKS_ENABLED`) and needs `php artisan migrate` for its three tables.
 
