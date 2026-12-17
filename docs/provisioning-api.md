@@ -1959,9 +1959,9 @@ and raise the same events.
   valid e-mail address: that is a `503` (the web answers `401`, but the key is not what is
   wrong), and the error log says so. The mail is sent synchronously once the change has
   committed; if it fails then — the mail server is down — the change stands, the failure is
-  logged, and the answer is the usual `201` / `200` with a line in `warnings`. Retrying would
-  find the MAC added, or gone, and not send the notification either: whoever is to be notified
-  has to be told some other way.
+  logged with its exception, as every side effect's, and the answer is the usual `201` / `200`
+  with a line in `warnings`. Retrying would find the MAC added, or gone, and not send the
+  notification either: whoever is to be notified has to be told some other way.
 - **No customer limits.** `ixp_fe.layer2-addresses.customer_params` (minimum and maximum number of
   MACs) applies to members editing their own MACs, not to superusers — so not here. A caller
   acting on a member's behalf enforces them itself.

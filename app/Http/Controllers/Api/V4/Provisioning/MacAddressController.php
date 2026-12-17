@@ -22,7 +22,7 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Auth, Closure, Log, Throwable;
+use Auth, Closure, Log;
 
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -47,6 +47,7 @@ use IXP\Models\{
 };
 
 use IXP\Support\Provisioning\Presenters\MacAddressPresenter;
+use IXP\Support\Provisioning\SideEffect;
 
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -301,8 +302,9 @@ class MacAddressController extends Controller
      * Fire a Layer2Address event once the change it reports has been committed.
      *
      * The listener sends its email synchronously, so a mail server which is down throws here -
-     * after the change was made. That is logged and returned as a warning instead: a 500 would
-     * tell the caller the change failed, and its retry would then find the MAC added, or gone.
+     * after the change was made. Fired through SideEffect, which logs the failure with its
+     * exception; the caller gets a warning instead: a 500 would tell it the change failed, and
+     * its retry would then find the MAC added, or gone.
      *
      * @param  Layer2AddressAddedEvent|Layer2AddressDeletedEvent  $event
      *
@@ -310,19 +312,16 @@ class MacAddressController extends Controller
      */
     private static function notify( Layer2AddressAddedEvent|Layer2AddressDeletedEvent $event ): ?string
     {
-        $what = ( $event instanceof Layer2AddressAddedEvent ? 'Added' : 'Deleted' ) . ' MAC address '
-            . wordwrap( str_replace( ':', '', $event->mac ), 2, ':', true ) . " of VLAN interface {$event->vli->id}";
+        $added = $event instanceof Layer2AddressAddedEvent;
+        $mac   = wordwrap( str_replace( ':', '', $event->mac ), 2, ':', true );
 
-        try {
-            event( $event );
-        } catch( Throwable $e ) {
-            Log::error( "Provisioning API: {$what}, but notifying the change failed: " . get_class( $e ) . ': ' . $e->getMessage() );
-
-            return "{$what}, but the notification of the change failed - see the IXP Manager log. Whoever is to be "
-                . 'notified has not been.';
+        if( SideEffect::event( 'notifying the ' . ( $added ? 'addition' : 'deletion' ) . " of MAC address {$mac} of VLAN "
+                . "interface {$event->vli->id}", $event ) ) {
+            return null;
         }
 
-        return null;
+        return ( $added ? 'Added' : 'Deleted' ) . " MAC address {$mac} of VLAN interface {$event->vli->id}, but the "
+            . 'notification of the change failed - see the IXP Manager log. Whoever is to be notified has not been.';
     }
 
     /**

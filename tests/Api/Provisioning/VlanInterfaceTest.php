@@ -24,6 +24,7 @@ namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 use IXP\Events\Layer2Address\Deleted as Layer2AddressDeletedEvent;
@@ -1138,7 +1139,7 @@ class VlanInterfaceTest extends TestCase
     /**
      * A notification which fails once the interface and its MACs are gone - the mail server is
      * down - does not undo the deletion or make it a 500: it is a warning, one per MAC, and
-     * each MAC's notification is attempted.
+     * each MAC's notification is attempted. Each failure is logged with its exception.
      */
     public function testAFailedNotificationOfTheDeletedMacsIsAWarning(): void
     {
@@ -1154,6 +1155,7 @@ class VlanInterfaceTest extends TestCase
         ] );
 
         Mail::shouldReceive( 'to' )->twice()->andThrow( new TransportException( 'Connection refused' ) );
+        Log::spy();
 
         $warnings = $this->withKey()->deleteJson( self::BASE . "/vlan-interface/{$vli->id}" )
             ->assertOk()
@@ -1165,6 +1167,12 @@ class VlanInterfaceTest extends TestCase
         $this->assertStringContainsString( '02:00:5e:10:00:2b', $warnings[ 1 ] );
         $this->assertNull( VlanInterface::find( $vli->id ) );
         $this->assertSame( 0, Layer2Address::where( 'vlan_interface_id', $vli->id )->count() );
+
+        foreach( [ '02:00:5e:10:00:2a', '02:00:5e:10:00:2b' ] as $mac ) {
+            Log::shouldHaveReceived( 'error' )->withArgs( fn( string $message, array $context = [] ) =>
+                str_contains( $message, "notifying the deletion of MAC address {$mac} of VLAN interface {$vli->id} failed" )
+                && ( $context[ 'exception' ] ?? null ) instanceof TransportException )->once();
+        }
     }
 
     /**

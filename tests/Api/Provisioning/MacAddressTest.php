@@ -24,6 +24,7 @@ namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 use IXP\Events\Layer2Address\{
@@ -361,7 +362,8 @@ class MacAddressTest extends TestCase
     /**
      * A notification which fails after the change has been committed - the mail server is
      * down - leaves the change made and answers success with a warning, rather than a 500
-     * whose retry then finds the MAC already added, or gone.
+     * whose retry then finds the MAC already added, or gone. The failure is logged with its
+     * exception, as every side effect's is.
      */
     public function testANotificationWhichFailsAfterTheChangeIsAWarning(): void
     {
@@ -373,6 +375,7 @@ class MacAddressTest extends TestCase
         ] );
 
         Mail::shouldReceive( 'to' )->twice()->andThrow( new TransportException( 'Connection refused' ) );
+        Log::spy();
 
         $id = $this->addMac( $vli, '02:00:5e:ab:cd:31' )
             ->assertStatus( 201 )
@@ -390,5 +393,11 @@ class MacAddressTest extends TestCase
             ->assertJsonPath( 'warnings.0', fn( $w ) => str_contains( $w, 'Deleted MAC address 02:00:5e:ab:cd:31' ) );
 
         $this->assertNull( Layer2Address::find( $id ) );
+
+        foreach( [ 'addition', 'deletion' ] as $change ) {
+            Log::shouldHaveReceived( 'error' )->withArgs( fn( string $message, array $context = [] ) =>
+                str_contains( $message, "notifying the {$change} of MAC address 02:00:5e:ab:cd:31 of VLAN interface {$vli->id} failed" )
+                && ( $context[ 'exception' ] ?? null ) instanceof TransportException )->once();
+        }
     }
 }
