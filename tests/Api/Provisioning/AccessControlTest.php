@@ -280,6 +280,31 @@ class AccessControlTest extends TestCase
     }
 
     /**
+     * `0` is a malformed entry like any other, not a blank one. Regression test: blank entries
+     * used to be dropped by truthiness, which dropped `0` as well, so a list of `0` was taken
+     * for an empty list and admitted everybody, without anything being logged.
+     */
+    public function test_a_zero_entry_is_malformed_not_blank(): void
+    {
+        Log::spy();
+
+        $this->assertFalse( $this->permits( '203.0.113.1', '0' ) );
+        $this->assertFalse( $this->permits( '2001:db8::1', '0, 0' ) );
+        $this->assertFalse( $this->permits( '203.0.113.1', ' 0 ,' ) );
+
+        Log::shouldHaveReceived( 'error' )->times( 4 )->withArgs( fn( $message ) => str_contains( $message, "'0'" ) );
+    }
+
+    /**
+     * Separators alone leave nothing to check: such a list is empty, not malformed.
+     */
+    public function test_a_list_of_separators_only_is_empty(): void
+    {
+        $this->assertTrue( $this->permits( '203.0.113.1', ',' ) );
+        $this->assertTrue( $this->permits( '203.0.113.1', ' , ,' ) );
+    }
+
+    /**
      * Whoever wrote a malformed entry is told: it is logged as an error.
      */
     public function test_a_malformed_entry_is_logged(): void

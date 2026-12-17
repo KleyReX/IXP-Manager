@@ -30,7 +30,7 @@ use IXP\Utils\CidrParser;
  * A comma separated list of addresses and CIDR ranges, IPv4 and IPv6, which a source address
  * is checked against - `ixp_api.provisioning.allowed_ips` and `api_keys.allowed_ips`.
  *
- * An empty list means no restriction - not "deny everything".
+ * An empty list - nothing but blanks and commas - means no restriction, not "deny everything".
  *
  * An entry which is not an address or a CIDR range matches nothing and is logged as an error.
  * In particular a prefix length which is not a plain number - `192.0.2.10/`, `10.0.0.0/x`,
@@ -57,7 +57,12 @@ final class SourceAddressAllowList
      */
     public static function permits( string $source, string $list ): bool
     {
-        $entries = array_filter( array_map( 'trim', explode( ',', $list ) ) );
+        // only blank entries are dropped - not by truthiness, which would drop `0` as well and
+        // turn a list of nothing but `0` into an empty list, admitting everybody
+        $entries = array_filter(
+            array_map( 'trim', explode( ',', $list ) ),
+            fn( string $entry ): bool => $entry !== ''
+        );
 
         if( $entries === [] ) {
             return true;
