@@ -95,6 +95,12 @@ class UpdateCustomer extends StoreCustomer
      * The parent strips `cust` and `id` first: the route member, not the body, is the member
      * being changed - and the completion below must not be fed a value which is about to go.
      *
+     * A join or leave date stored as no calendar date - 0000-00-00 - is shown as null, so null
+     * sent for it is the stored value sent back: it counts as not sent, and is neither
+     * validated, written nor reported as changed. Otherwise a member read with GET and sent
+     * back would lose such a leave date and silently become current again. Only a real date
+     * replaces the value.
+     *
      * @return void
      */
     #[\Override]
@@ -106,6 +112,15 @@ class UpdateCustomer extends StoreCustomer
 
         if( !$cust instanceof Customer ) {
             return;
+        }
+
+        foreach( [ 'datejoin', 'dateleave' ] as $field ) {
+            $stored = $cust->getRawOriginal( $field );
+
+            if( $this->exists( $field ) && $this->input( $field ) === null
+                    && !blank( $stored ) && MemberPresenter::date( $stored ) === null ) {
+                $this->forget( [ $field ] );
+            }
         }
 
         $this->complete( self::FIELDS, fn( string $field ) => $this->currentValue( $cust, $field ) );

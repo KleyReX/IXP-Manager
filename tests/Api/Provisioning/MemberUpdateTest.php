@@ -275,8 +275,8 @@ class MemberUpdateTest extends TestCase
 
     /**
      * Dates MySQL stored as 0000-00-00 read as null, and do not block a change to another
-     * field. A join date sent as null is refused - the field is required - and `null` for the
-     * leave date clears it.
+     * field. `null` sent for one is what GET shows, and changes nothing - as `false` against
+     * a flag stored as NULL; only a real date replaces it.
      */
     public function testDatesStoredAsZeroDoNotBlockAChange(): void
     {
@@ -291,21 +291,57 @@ class MemberUpdateTest extends TestCase
             ->assertJsonPath( 'member.dateleave', null )
             ->assertJsonPath( 'member.has_left', true );
 
-        $this->patchMember( $cust->id, [ 'datejoin' => null ] )
-            ->assertStatus( 422 )
-            ->assertJsonValidationErrors( [ 'datejoin' ] );
+        $this->patchMember( $cust->id, [ 'datejoin' => null, 'dateleave' => null, 'name' => 'Zero Dates Again' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'name' ] )
+            ->assertJsonPath( 'member.has_left', true )
+            ->assertJsonPath( 'member.is_current', false );
+
+        $this->patchMember( $cust->id, [ 'datejoin' => null, 'dateleave' => null ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [] );
 
         $row = DB::table( 'cust' )->where( 'id', $cust->id )->first();
 
         $this->assertSame( [ '0000-00-00', '0000-00-00' ], [ $row->datejoin, $row->dateleave ] );
 
-        $this->patchMember( $cust->id, [ 'datejoin' => '2020-01-01', 'dateleave' => null ] )
+        $this->patchMember( $cust->id, [ 'datejoin' => '2020-01-01', 'dateleave' => '2020-02-01' ] )
             ->assertOk()
             ->assertJsonPath( 'changed', [ 'datejoin', 'dateleave' ] )
             ->assertJsonPath( 'member.datejoin', '2020-01-01' )
-            ->assertJsonPath( 'member.dateleave', null )
+            ->assertJsonPath( 'member.dateleave', '2020-02-01' )
+            ->assertJsonPath( 'member.has_left', true );
+
+        $this->patchMember( $cust->id, [ 'dateleave' => null ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'dateleave' ] )
             ->assertJsonPath( 'member.has_left', false )
             ->assertJsonPath( 'member.is_current', true );
+    }
+
+    /**
+     * A member whose leave date is stored as 0000-00-00 has left, and GET shows the date as
+     * null. Sent back as a whole with another name, it must stay a member which has left.
+     */
+    public function testAMemberReadAndSentBackKeepsALeaveDateStoredAsZero(): void
+    {
+        $cust = $this->createMember( 'provupdzerort' );
+
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [ 'peeringpolicy' => 'open', 'dateleave' => '0000-00-00' ] );
+
+        $member = $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->getJson( "/admin/api/v4/provisioning/member/{$cust->id}" )
+            ->assertJsonPath( 'member.dateleave', null )
+            ->assertJsonPath( 'member.is_current', false )
+            ->json( 'member' );
+
+        $this->patchMember( $cust->id, array_merge( $member, [ 'name' => 'Zero Leave Date Sent Back' ] ) )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'name' ] )
+            ->assertJsonPath( 'member.has_left', true )
+            ->assertJsonPath( 'member.is_current', false );
+
+        $this->assertSame( '0000-00-00', DB::table( 'cust' )->where( 'id', $cust->id )->value( 'dateleave' ) );
     }
 
     /**

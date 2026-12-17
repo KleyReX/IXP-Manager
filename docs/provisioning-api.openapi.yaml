@@ -788,7 +788,9 @@ paths:
         before validation, as at `POST /member`. A change is attributed to the key's owner
         (`lastupdatedby`). A PATCH which changes nothing writes nothing - neither
         `lastupdatedby` nor `updated_at` - and `true` / `false` match a stored `1` / `0`; `false`
-        also matches an `activepeeringmatrix` stored as `NULL`, which `GET` shows as `false`.
+        also matches an `activepeeringmatrix` stored as `NULL`, which `GET` shows as `false`, and
+        `null` a join or leave date stored as `0000-00-00`, which `GET` shows as `null`: such a
+        date stays as it is - a member which has left stays one - until a real date replaces it.
 
         **The member of the key's own user cannot be deactivated here.** `ApiAuthenticate`
         refuses the key of a user whose default member is suspended or has left, so a change
@@ -8737,8 +8739,10 @@ components:
         The body of `PATCH /member/{cust}`: any subset of `MemberInput`'s fields. Nothing is
         required. A field left out keeps its value, and its stored value is not held against
         the change; a field sent as `null` is cleared - but for an associate member, `null`
-        against a stored value of a field which does not apply to one is `422`. The definitions
-        are `MemberInput`'s - see there for each rule.
+        against a stored value of a field which does not apply to one is `422`, and `null` for a
+        `datejoin` or `dateleave` stored as `0000-00-00`, which `GET` shows as `null`, changes
+        nothing: only a real date replaces such a value. The definitions are `MemberInput`'s -
+        see there for each rule.
       properties:
         name:
           $ref: '#/components/schemas/MemberInput/properties/name'

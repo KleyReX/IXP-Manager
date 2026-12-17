@@ -412,10 +412,11 @@ is not filled in at all. The reseller checks across fields still see the complet
 `{"isReseller": false}` is refused while the member has resold members.
 
 A join or leave date stored as `0000-00-00`, which `GET` shows as `null` (see *The member
-representation*), is such a value too: it stays as it is unless the date is sent. Sent as `null`,
-the join date is refused — it is required — and the leave date is cleared, which makes a member
-that IXP Manager counted as left current again. A member read with `GET` and sent back as a
-whole clears it as well; `changed` names `dateleave` then.
+representation*), is such a value too: it stays as it is unless a date is sent. `null` sent for it
+is what `GET` showed sent back, and changes nothing — the date is neither validated nor written,
+nor named in `changed`. A member read with `GET` and sent back as a whole therefore remains one
+which has left. Only a real date replaces such a value; to clear a leave date like that, send a
+date first and `null` after it.
 
 A value that is sent is validated in full, also when it is the stored value sent back. The one
 exception is the web form's own: the shortname's format is checked only when the shortname is
@@ -432,12 +433,12 @@ with `GET` can be sent back as a whole.
 
 The response is the member as `GET /member/{cust}` returns it, plus `changed`: the attributes
 which actually changed, empty if the PATCH matched what was stored. `true` and `false` match a
-stored `1` and `0`, and `false` matches an `activepeeringmatrix` stored as `NULL`, which `GET`
-shows as `false`. A PATCH which changes nothing writes nothing — `lastupdatedby` and
-`updated_at` stay as they are, so a replayed request does not put the member into
-`updated_since`. Fields outside the edit form (`id`, `creator`, the company detail ids, `tags`,
-...) are ignored: a member read with `GET` can be sent back with its `tags`, and they stay as they
-are. Tags are set with `PATCH /member/{cust}/tag`.
+stored `1` and `0`, `false` matches an `activepeeringmatrix` stored as `NULL`, which `GET` shows
+as `false`, and `null` a date stored as `0000-00-00` (above). A PATCH which changes nothing
+writes nothing — `lastupdatedby` and `updated_at` stay as they are, so a replayed request does
+not put the member into `updated_since`. Fields outside the edit form (`id`, `creator`, the
+company detail ids, `tags`, ...) are ignored: a member read with `GET` can be sent back with its
+`tags`, and they stay as they are. Tags are set with `PATCH /member/{cust}/tag`.
 
 **The member of the key's own user cannot be deactivated here.** IXP Manager refuses the key of
 a user whose default member is suspended or has left, so a PATCH of that member which sets
