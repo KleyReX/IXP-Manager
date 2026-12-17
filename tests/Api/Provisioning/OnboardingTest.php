@@ -798,6 +798,25 @@ class OnboardingTest extends TestCase
 
         $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
         $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 200 )->assertJsonPath( 'created', false );
+
+        // That retry was answered by ShortCircuitKnownReference. One which raced the first
+        // request got past it - and past validation - before the first committed, and reaches
+        // the controller, which must replay it before it looks at the address. Once the first
+        // order exists, validation refuses the identical payload for its taken shortname and
+        // username, so a retry which differs in those two stands in for it here:
+        $this->withoutMiddleware( ShortCircuitKnownReference::class );
+
+        $raced = array_replace_recursive( $order, [
+            'member' => [ 'shortname' => self::PREFIX . 'dup3', 'abbreviatedName' => self::PREFIX . 'dup3' ],
+            'user'   => [ 'username' => self::PREFIX . 'dup3user' ],
+        ] );
+
+        $this->key()->post( '/admin/api/v4/provisioning/onboarding', $raced )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'member.shortname', self::PREFIX . 'dup2' );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'dup3' )->first() );
     }
 
     /**
