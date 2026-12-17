@@ -303,6 +303,23 @@ return [
         | never orderable, whatever their type.
         */
         'orderable_port_types' => (string) env( 'IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES', '0,1' ),
+
+        /*
+        | What creating a member does with an AS number another member holds:
+        |
+        |   allow          create it all the same - what IXP Manager has always
+        |                  done, and the default
+        |   allow_if_left  refuse it (409) while another member with the AS
+        |                  number has not left - a leave date of today or
+        |                  earlier means it has
+        |   refuse         refuse it while any other member has the AS number,
+        |                  one which has left included
+        |
+        | A request's own `duplicate_asn` wins over this, in both directions.
+        | A value which is none of the three is read as refuse, and logged as an
+        | error. The web UI is not affected: it creates duplicates as before.
+        */
+        'duplicate_asn' => env( 'IXP_API_PROVISIONING_DUPLICATE_ASN', 'allow' ),
     ],
 
     /*

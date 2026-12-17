@@ -55,6 +55,8 @@ use IXP\Support\Provisioning\Presenters\{
 };
 
 use IXP\Support\Provisioning\{
+    AsnConflict,
+    AsnGuard,
     SelfLockout,
     UniqueIndex,
     UsersByEmail,
@@ -154,23 +156,31 @@ class MemberController extends Controller
      * that model holds only what was sent, so a column the caller left to its database default
      * - peeringdb_oauth, which defaults to 1 - would be reported as false.
      *
+     * An AS number another member holds is refused with 409 where `duplicate_asn` - or the
+     * installation's default - says so; the check and the transaction run under the AS number's
+     * lock (AsnGuard).
+     *
      * @param  StoreCustomer  $r
      *
      * @return JsonResponse
      */
     public function storeCustomer( StoreCustomer $r ): JsonResponse
     {
-        $cust = DB::transaction( function() use ( $r ) {
-            $bdetail = CompanyBillingDetail::create( [ 'purchaseOrderRequired' => 0 ] );
-            $rdetail = CompanyRegisteredDetail::create( [ 'registeredName' => $r->input( 'name' ) ] );
+        try {
+            $cust = AsnGuard::create( $r->validated(), fn() => DB::transaction( function() use ( $r ) {
+                $bdetail = CompanyBillingDetail::create( [ 'purchaseOrderRequired' => 0 ] );
+                $rdetail = CompanyRegisteredDetail::create( [ 'registeredName' => $r->input( 'name' ) ] );
 
-            return Customer::create( array_merge( $r->validated(), [
-                'reseller'                     => $r->boolean( 'isResold' ) ? $r->input( 'reseller' ) : null,
-                'company_registered_detail_id' => $rdetail->id,
-                'company_billing_details_id'   => $bdetail->id,
-                'creator'                      => Auth::id(),
-            ] ) );
-        } );
+                return Customer::create( array_merge( $r->validated(), [
+                    'reseller'                     => $r->boolean( 'isResold' ) ? $r->input( 'reseller' ) : null,
+                    'company_registered_detail_id' => $rdetail->id,
+                    'company_billing_details_id'   => $bdetail->id,
+                    'creator'                      => Auth::id(),
+                ] ) );
+            } ) );
+        } catch( AsnConflict $e ) {
+            return response()->json( $e->toArray(), 409 );
+        }
 
         Cache::forget( 'admin_home_customers' );
 

@@ -99,6 +99,11 @@ class ProvisioningReference extends Model
      * sent as 1 or 0, and a key sent as null or left out. Any other difference is a different
      * order.
      *
+     * The member section's `duplicate_asn` does not count either: it says what to do about an
+     * AS number in use, not what is ordered. A repeat sent with another value - after the
+     * first call's answer was lost, by a caller which then decided to allow a duplicate - is
+     * the same order, and learns what the first call created.
+     *
      * @param  array  $input
      *
      * @return string
@@ -106,6 +111,10 @@ class ProvisioningReference extends Model
     public static function fingerprint( array $input ): string
     {
         unset( $input[ 'reference' ] );
+
+        if( is_array( $input[ 'member' ] ?? null ) ) {
+            unset( $input[ 'member' ][ 'duplicate_asn' ] );
+        }
 
         return hash( 'sha256', serialize( self::normalise( $input ) ) );
     }

@@ -53,6 +53,8 @@ use IXP\Models\{
     VlanInterface
 };
 
+use IXP\Support\Provisioning\AsnConflict;
+use IXP\Support\Provisioning\AsnGuard;
 use IXP\Support\Provisioning\ConnectionConflict;
 use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
@@ -148,6 +150,10 @@ class OnboardingController extends Common
      * superusers - a 409 with `reason: superuser`, and nothing is created - as POST
      * member/{cust}/user/{u} refuses them.
      *
+     * An AS number another member holds is a 409 where `member.duplicate_asn`, or the
+     * installation's default, says so - as at POST member. The check and the transaction run
+     * under the AS number's lock (AsnGuard); a replay is answered before either.
+     *
      * @param  StoreOnboarding  $r
      *
      * @return JsonResponse
@@ -175,7 +181,17 @@ class OnboardingController extends Common
         }
 
         try {
-            $result = DB::transaction( fn() => $this->provision( $r, $reference ) , attempts: 3 );
+            $result = AsnGuard::create( (array)$r->validated()[ 'member' ],
+                fn() => DB::transaction( fn() => $this->provision( $r, $reference ), attempts: 3 ), 'member.duplicate_asn' );
+        } catch( AsnConflict $e ) {
+            // A repeat of this order which raced the first call waited for that call's lock on
+            // the AS number, and then found the member it created. That call's result is the
+            // answer, not a conflict with the caller's own member.
+            if( $repeat = $this->answerRepeat( $r, $reference ) ) {
+                return $repeat;
+            }
+
+            return response()->json( $e->toArray(), 409 );
         } catch( IpAllocationException $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 422 );
         } catch( ConnectionConflict $e ) {

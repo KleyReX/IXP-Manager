@@ -30,14 +30,16 @@ Further keys under `ixp_api.provisioning`: `require_api_key` (default true), `al
 such as `192.0.2.0/` or `10.0.0.0/x`, matches nothing and is logged as an error), `rate_limit`
 (default 60 a minute per user — the owner of the key, so several keys of one user share it —
 zero disables), `manage_superusers` (default false: superusers are left to the web UI, see
-*Superusers*) and `orderable_port_types` (`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`, default
+*Superusers*), `orderable_port_types` (`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`, default
 `0,1`: the switch port types which can be ordered - see *Switches, infrastructures and free
-ports*). The rate limit counts only requests which passed everything in front of it — the
-allow-lists, the key and its privilege, the ids in the path and `X-Correlation-Id` — so callers
-sharing an address do not share it and requests with an invalid key do not use it up. A request
-over the limit gets `429` with `Retry-After`. Every answer to a request which counted carries
-`X-RateLimit-Limit` and `X-RateLimit-Remaining`, an error of the endpoint included; a request
-refused before the limit gets neither, and with a zero limit no answer does.
+ports*) and `duplicate_asn` (`IXP_API_PROVISIONING_DUPLICATE_ASN`, default `allow`: whether a
+new member may have an AS number another member holds - see *An AS number in use*). The rate
+limit counts only requests which passed everything in front of it — the allow-lists, the key and
+its privilege, the ids in the path and `X-Correlation-Id` — so callers sharing an address do not
+share it and requests with an invalid key do not use it up. A request over the limit gets `429`
+with `Retry-After`. Every answer to a request which counted carries `X-RateLimit-Limit` and
+`X-RateLimit-Remaining`, an error of the endpoint included; a request refused before the limit
+gets neither, and with a zero limit no answer does.
 
 `allowed_ips` - the global list and the list of a key - is checked against the address Laravel
 reports for the request, which honours `TRUSTED_PROXIES` and `TRUSTED_HEADERS` (see
@@ -148,7 +150,8 @@ Four operational points:
   id, `409` for a conflict which is not a validation problem: the state a record is in refuses
   the change, with a `message` saying why (a billing change for a member whose billing its
   reseller manages, the last port of a connection), or another request won a race. A refused
-  request writes nothing.
+  request writes nothing. A `409` which a caller has to tell apart from the others carries a
+  `reason` as well (`asn_in_use`, `asn_locked`).
 - Booleans in a query string are `1` or `0`: Laravel's `boolean` rule refuses the words `true`
   and `false` there. `current` on `GET /member` takes both forms; `active` on `GET /switch` also
   takes `all`.
@@ -201,8 +204,80 @@ accepted on creation as well as on change. Left out, it takes the database defau
 `PeeringDB` lookup remains available at the existing endpoint
 `GET /admin/api/v4/customer/query-peeringdb/asn/{asn}` and is a useful way to pre-fill this.
 
+`duplicate_asn` (`allow`, `allow_if_left` or `refuse`) says what to do when another member holds
+the AS number already - see *An AS number in use*. It is not stored.
+
 A member's portal users are created with `POST /member/{cust}/user` and its connections with
 `POST /member/{cust}/connection`; both are described under *Users* and *Connections*.
+
+### An AS number in use
+
+IXP Manager does not require an AS number to be unique, and neither does this API by default:
+`POST /member` creates a member whose AS number another member holds, as the web form does. Some
+duplicates are wanted - a network connected directly and through a reseller - but each one costs
+something: the route server configuration builds one import filter per AS number, the peering
+matrix keys by it, and the PeeringDB login has to choose one member for it. A caller, or the
+installation, can therefore have such a member refused:
+
+| `duplicate_asn` | an AS number another member holds is |
+| --- | --- |
+| `allow` | accepted — the default |
+| `allow_if_left` | refused while one of those members has not left |
+| `refuse` | refused, whether those members have left or not |
+
+A member **has left** when its leave date is today or earlier — the definition IXP Manager uses
+to decide who may log in (`Customer::scopeNotDeleted()`), so a member offboarded today can be
+followed by a new one today. Neither the status nor a leave date in the future counts: a
+suspended member, one not connected yet, one which has not joined yet and one with a leave date
+next month all hold their AS number. A member's type does not matter either — an associate member
+with an AS number in the column holds it like any other. A member without an AS number, an
+associate member being the usual one, is not checked.
+
+`duplicate_asn` in the request wins; without it — or with `null` — the setting
+`ixp_api.provisioning.duplicate_asn` (`IXP_API_PROVISIONING_DUPLICATE_ASN`) applies, in either
+direction. A caller refused under `refuse` can therefore decide that the second member is wanted
+and send `allow`. A setting which is none of the three values — a typo such as `refuze`, or
+`allow-if-left` — is read as `refuse` and logged as an error every time it is used: a mistake must
+not let in the duplicates the setting was meant to keep out, and it refuses only what would be a
+duplicate. Case and surrounding spaces do not matter; empty is `allow`. Before switching the
+setting, look for the duplicates that exist already (in the database:
+`SELECT autsys, COUNT(*) FROM cust WHERE autsys IS NOT NULL GROUP BY autsys HAVING COUNT(*) > 1`),
+and tell the callers which do not send the field.
+
+A refusal is `409`, and nothing is created:
+
+```json
+{
+  "message": "AS64500 is used by Example Networks (id 42, left on 2026-03-31) already. Nothing was created. To create the member with this AS number all the same, send duplicate_asn: allow.",
+  "reason": "asn_in_use",
+  "autsys": 64500,
+  "duplicate_asn": "refuse",
+  "members": [
+    { "id": 42, "name": "Example Networks", "shortname": "example", "type": 1, "status": 1,
+      "autsys": 64500, "datejoin": "2019-05-01", "dateleave": "2026-03-31", "left": true }
+  ]
+}
+```
+
+`duplicate_asn` is the rule which was applied, and `members` the members it counted, in `id`
+order: under `allow_if_left` those which have not left, under `refuse` all of them. `left` is
+"has left" as defined above; `GET /member/{cust}` has everything else.
+
+Validation comes first: a `shortname` which is taken is a `422` before the AS number is looked at.
+A member returning under its old shortname therefore gets the `422`, not this list. Under
+`refuse`, the same request with a shortname of its own gets the list, which names the old record,
+and creates nothing.
+
+The check and the creation run under a lock on the AS number (see *Concurrency*), so of two
+requests for one AS number the second sees the member the first one created. Another request
+which holds that lock for more than five seconds makes this one give up with `409` and
+`{"message": ..., "reason": "asn_locked"}`, having checked and created nothing: send it again.
+Under `allow`, and for a member without an AS number, there is no check and no lock.
+
+The rule is this API's. The web UI neither checks nor takes the lock, and creates duplicates as
+before. AS numbers above 2147483647 do not fit `cust.autsys`: MySQL, which IXP Manager runs
+without strict mode, stores 2147483647 instead, and the check does not find a duplicate among
+such members.
 
 ### The member representation
 
@@ -1872,8 +1947,9 @@ interface. `user` and `connection` are optional; sent as `null`, they count as l
 section is validated with the rules of its own endpoint, and, as there, a `cust` or `id` key in a
 section is ignored - except the `id` of a user section which links an existing user, below.
 `user.existing_email: refuse` refuses the whole order with `409` when the
-address has an account already (see *Finding a user before creating one*); a replay is answered
-before that check. `user.send_welcome_email: false` leaves the welcome email out; a user created
+address has an account already (see *Finding a user before creating one*), and
+`member.duplicate_asn` refuses it when another member holds the AS number (see *An AS number in
+use*); a replay is answered before either check. `user.send_welcome_email: false` leaves the welcome email out; a user created
 with `user.enabled: false` is not sent it either.
 
 **Linking an existing user.** Instead of creating a user, the order can give one who exists
@@ -1918,11 +1994,11 @@ and does not learn what the first call created.
 
 A reference answers only a repeat: the same order, sent with a key of the same user. The body
 without `reference` is compared with the first call's; the order of keys, a number sent as a
-string, a boolean sent as `1` or `0` and a key sent as `null` or left out make no difference,
-anything else does. A known reference with a different order, or from another user's key, is
-refused with `409` and nothing is created — an ordering system which reuses an order number is
-not told that another order's member is its own. References recorded before this comparison
-are compared by user only.
+string, a boolean sent as `1` or `0`, a key sent as `null` or left out and `member.duplicate_asn`
+make no difference, anything else does. A known reference with a different order, or from another
+user's key, is refused with `409` and nothing is created — an ordering system which reuses an
+order number is not told that another order's member is its own. References recorded before this
+comparison are compared by user only.
 
 The `201` answer carries `warnings`, as `POST /member/{cust}/connection` does - a member created
 without an IRRDB source whose connection is a route server client with IRRDB filtering is the
@@ -1963,8 +2039,9 @@ reach `Customer::create()` unvalidated. The web rules are left alone; the API va
 names the schema actually uses.
 
 `peeringdb_oauth` joined the customer delta: the web create and edit forms post it and the
-column is fillable, but no web rule names it, so `validated()` dropped it. `UpdateCustomer` adds
-nothing of its own — its rules and delta are `StoreCustomer`'s.
+column is fillable, but no web rule names it, so `validated()` dropped it. `duplicate_asn` is in
+the delta too; like `isResold` it is no column and is never written (see *An AS number in use*).
+`UpdateCustomer` adds nothing of its own — its rules and delta are `StoreCustomer`'s.
 
 `datejoin` and `dateleave` are taken as `Y-m-d` only — in `POST /member`, `PATCH /member/{cust}`
 and the `member` section of `POST /onboarding`. The web rule `date` also passes `24.11.2026` or
@@ -2174,6 +2251,20 @@ user's row before it writes the link - after the switch and the VLAN of its conn
 deletion of that user waits for the order or the order for it; a user deleted in the meantime is a
 `422`, and nothing of the order is created.
 
+**AS numbers.** Where `duplicate_asn` is `allow_if_left` or `refuse`, creating a member -
+`POST /member` and the member of `POST /onboarding` - checks for other members with its AS number
+and creates it under a named database lock per AS number (`GET_LOCK`,
+`ixpm_provisioning_asn_<asn>`).
+The lock is taken before the transaction begins and released after it has committed, so the
+second of two requests for one AS number waits and then sees the first one's member. A row lock
+would not do: `cust.autsys` has no index, so a locking read would lock every member and wait for
+every transaction which holds one, the IRRDB updates among them. A request which waits longer
+than five seconds is refused with `409` (`asn_locked`). Two repeats of one onboarding order
+which race each other are told apart by their reference: the second finds the first's member,
+and is answered with the first one's result. The web UI does not take the lock, and a named lock
+holds on one database server: on a cluster with several writing nodes, requests on different
+nodes do not wait for each other.
+
 **IRRDB sources.** `POST /irrdb-source` looks the source up with a locking read in the same
 transaction as the insert, so under MySQL's default isolation level (REPEATABLE READ) the second
 of two simultaneous requests for the same new source waits for the first and then finds its row.
@@ -2216,6 +2307,9 @@ the same moment queues rather than deadlocks.
   with `send_welcome_email: false` and sends it with `POST /user/{u}/welcome-email` and
   `{"resend": false}`. Neither is there a setting which leaves the mail out for
   every user: that is decided per request.
+- **No unique AS number.** `duplicate_asn` refuses a duplicate on request; nothing in the
+  schema does. Upstream allows duplicates, installations hold some, and the web UI creates them
+  without asking.
 - **Reference data is not changed here.** No endpoint changes a VLAN, a switch, a facility, a
   rack or a vendor, and an IRRDB source can be found or created but not changed or deleted;
   those remain web UI operations.
@@ -2230,7 +2324,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 38 paths with 59 operations, 81 schemas, every field derived from the controllers,
+build step. 38 paths with 59 operations, 83 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
@@ -2243,12 +2337,15 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   shortname and the username can be taken too, and the message names which), adding or moving a
   physical interface and the VLAN interface endpoints; a duplicate VLAN interface or MAC; a
   contact group link written by the web UI at the same moment; a username or a member link taken
-  in the meantime.
+  in the meantime; another request for the same AS number which held its lock for too long
+  (`reason: asn_locked`, at `POST /member` and `/onboarding`).
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
   since been deleted, or which another order or another user's key recorded; a connection of a
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
   rules of a connection; the last physical interface or the
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
   last member link, or a link which exists already; a superuser linked by an onboarding order
-  while the API does not manage superusers; billing managed by a reseller; a welcome email
+  while the API does not manage superusers; an AS number which other members hold, under
+  `duplicate_asn` (`reason: asn_in_use`, at `POST /member` and `/onboarding`); billing managed by
+  a reseller; a welcome email
   to a disabled user or one without an address, or with an address no mail can be sent to; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; and anything which would lock the API key out.

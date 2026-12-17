@@ -30,6 +30,8 @@ use IXP\Http\Requests\Api\V4\Provisioning\Concerns\StripsInputKeys;
 use IXP\Http\Requests\Customer\Store;
 use IXP\Models\Customer;
 
+use IXP\Support\Provisioning\DuplicateAsn;
+
 /**
  * Provisioning API - StoreCustomer request
  *
@@ -65,6 +67,11 @@ use IXP\Models\Customer;
  * the AS number, the peering and the NOC fields of one without a word. A value for one of
  * them is refused instead (see notForAssociates()).
  *
+ * `duplicate_asn` is no column either: like `isResold` it is validated, not fillable, and never
+ * written. It says how to treat an AS number another member holds (see DuplicateAsn); the
+ * check itself is AsnGuard's, under a lock, not a rule's - a rule could not see a member which
+ * another request is creating at the same moment.
+ *
  * @author     KleyReX
  * @category   IXP
  * @package    IXP\Http\Requests\Api\V4\Provisioning
@@ -91,6 +98,7 @@ class StoreCustomer extends Store
             'isResold'              => 'boolean',
             'activepeeringmatrix'   => 'boolean',
             'peeringdb_oauth'       => 'boolean',
+            'duplicate_asn'         => DuplicateAsn::rule(),
         ];
     }
 

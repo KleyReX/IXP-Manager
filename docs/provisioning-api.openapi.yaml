@@ -79,6 +79,7 @@ info:
     | `IXP_API_PROVISIONING_RATE_LIMIT` | `60` | requests per minute per user (the key's owner); `0` disables |
     | `IXP_API_PROVISIONING_MANAGE_SUPERUSERS` | `false` | let the API grant superuser privileges and change superusers (see below) |
     | `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` | `0,1` | switch port types which can be ordered: `0` unset, `1` peering; nothing else counts, and a value with neither means `1` |
+    | `IXP_API_PROVISIONING_DUPLICATE_ASN` | `allow` | what creating a member does with an AS number another member holds, where the request does not say (`duplicate_asn`): `allow`, `allow_if_left` or `refuse`; any other value is read as `refuse` and logged as an error |
 
     ## Conventions
 
@@ -133,6 +134,11 @@ info:
       a known reference is a `409`. Without a reference a retry creates no second member: it is
       refused - with `422` for the shortname the first call took, or with `409` while that call
       is still being processed - and does not learn what the first call created.
+    - **Duplicate AS numbers on request.** IXP Manager allows two members with one AS number,
+      and so does this API by default. `duplicate_asn` - or the installation's default,
+      `ixp_api.provisioning.duplicate_asn` - refuses one with `409` (`reason: asn_in_use`) while
+      another member holds the AS number and has not left (`allow_if_left`), or at all
+      (`refuse`). The check and the creation run under a named lock on the AS number.
     - **No address reservation endpoint.** An address held by nothing but a promise leaks when
       the caller then fails. Allocation happens inside the connection transaction, where it
       either sticks or is rolled back with everything else.
@@ -451,6 +457,15 @@ paths:
 
         The response is the member as stored, read back after the insert, so a field left to
         its database default is reported with that default - `peeringdb_oauth` as `true`.
+
+        **An AS number another member holds** is accepted by default, as on the web. With
+        `duplicate_asn: allow_if_left` it is refused while one of those members has not left -
+        a leave date of today or earlier means it has - and with `refuse` in any case: `409`,
+        with the members counted, and nothing is created. Without `duplicate_asn` the setting
+        `ixp_api.provisioning.duplicate_asn` applies. The check and the creation run under a
+        named lock on the AS number, taken before the transaction and released after its commit,
+        so the second of two requests for one AS number sees the first one's member. Validation
+        comes first: a taken `shortname` is a `422` before the AS number is looked at.
       requestBody:
         required: true
         content:
@@ -555,6 +570,48 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            **Nothing was created.** Under `duplicate_asn` - sent, or the installation's default -
+            other members hold the AS number (`AsnInUse`): `members` lists those the rule counted.
+            Send `duplicate_asn: allow` to create the member all the same.
+
+            Or another request for the same AS number held its lock for more than five seconds
+            (`AsnLocked`): send the request again.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AsnInUse'
+                  - $ref: '#/components/schemas/AsnLocked'
+              examples:
+                asnInUse:
+                  summary: the AS number is held by a member which has left, under refuse
+                  value:
+                    message: >-
+                      AS12586 is used by Example Networks GmbH (id 42, left on 2026-03-31)
+                      already. Nothing was created. To create the member with this AS number all
+                      the same, send duplicate_asn: allow.
+                    reason: asn_in_use
+                    autsys: 12586
+                    duplicate_asn: refuse
+                    members:
+                      - id: 42
+                        name: Example Networks GmbH
+                        shortname: examplenetold
+                        type: 1
+                        status: 1
+                        autsys: 12586
+                        datejoin: '2019-05-01'
+                        dateleave: '2026-03-31'
+                        left: true
+                asnLocked:
+                  summary: another request for the AS number did not finish in time
+                  value:
+                    message: >-
+                      Another request for AS12586 is being processed. Nothing was created. Retry
+                      the request.
+                    reason: asn_locked
         '422':
           description: |
             The payload failed validation — most commonly a `shortname` which is already taken
@@ -5802,8 +5859,10 @@ paths:
         user.
 
         `user.existing_email: refuse` refuses the whole order with `409` when a user with the
-        address exists already, as `existing_email` does at `POST /member/{cust}/user`. A replay
-        of a known reference is answered before that check.
+        address exists already, as `existing_email` does at `POST /member/{cust}/user`, and
+        `member.duplicate_asn` refuses it when another member holds the AS number, as
+        `duplicate_asn` does at `POST /member`. A replay of a known reference is answered before
+        either check.
 
         ## Linking an existing user
 
@@ -5851,10 +5910,11 @@ paths:
           versions of this API carry the member only.
         - A repeat has to be one: the same order, sent with a key of the same user. The body
           without `reference` is compared with the first call's; the order of keys, a number
-          sent as a string, a boolean sent as `1` or `0` and a key sent as `null` or left out
-          make no difference, anything else does. A known reference with a different order or
-          from another user's key is **`409`** and creates nothing — an ordering system which
-          reuses an order number is not told that another order's member is its own.
+          sent as a string, a boolean sent as `1` or `0`, a key sent as `null` or left out and
+          `member.duplicate_asn` make no difference, anything else does. A known reference with a
+          different order or from another user's key is **`409`** and creates nothing — an
+          ordering system which reuses an order number is not told that another order's member is
+          its own.
           References recorded before this comparison are compared by user only.
 
         The check runs twice. `ShortCircuitKnownReference` middleware answers before validation
@@ -5862,7 +5922,8 @@ paths:
         validation would otherwise reject the retry with "that name is taken" — technically true
         and useless in practice. A different order under a known reference is refused there
         too, so that the answer does not depend on what the two orders have in common. The controller keeps its own check for the window between two
-        simultaneous retries, where both pass the middleware before either commits.
+        simultaneous retries, where both pass the middleware before either commits - also when
+        the second one waited for the first's lock on the AS number and then found its member.
 
         **Without a reference, a retry creates no second member.** It is refused - with `422` for
         the `shortname`, which is unique and which the member the first call created has, or with
@@ -6031,6 +6092,10 @@ paths:
             API does not manage superusers: nothing was created, and `reason` is `superuser`
             (`SuperuserConflict`).
 
+            Or `member.duplicate_asn` - sent, or the installation's default - and other members
+            hold the AS number (`AsnInUse`), or another request for the AS number held its lock
+            for too long (`AsnLocked`) - as at `POST /member`.
+
             Also a `409`, with nothing created: a LAG connection (`connection.lag_framing`) for
             which no channel group is left in the configured range on its switch, and a
             connection for a member which is an associate, has left or is suspended, unless
@@ -6042,6 +6107,8 @@ paths:
                   - $ref: '#/components/schemas/Error'
                   - $ref: '#/components/schemas/ExistingEmailConflict'
                   - $ref: '#/components/schemas/SuperuserConflict'
+                  - $ref: '#/components/schemas/AsnInUse'
+                  - $ref: '#/components/schemas/AsnLocked'
               examples:
                 superuserLinked:
                   summary: the user to link holds superuser privileges
@@ -6052,6 +6119,26 @@ paths:
                       this API to with ixp_api.provisioning.manage_superusers). Nothing was
                       created.
                     reason: superuser
+                asnInUse:
+                  summary: a current member holds the AS number, under allow_if_left
+                  value:
+                    message: >-
+                      AS12586 is used by Example Networks GmbH (id 42) already. Nothing was
+                      created. To create the member with this AS number all the same, send
+                      member.duplicate_asn: allow.
+                    reason: asn_in_use
+                    autsys: 12586
+                    duplicate_asn: allow_if_left
+                    members:
+                      - id: 42
+                        name: Example Networks GmbH
+                        shortname: examplenetold
+                        type: 1
+                        status: 3
+                        autsys: 12586
+                        datejoin: '2019-05-01'
+                        dateleave: null
+                        left: false
                 referenceOtherOrder:
                   summary: the reference was recorded for a different order
                   value:
@@ -6760,8 +6847,8 @@ components:
         The body of `POST /member`, and the `member` section of `POST /onboarding`.
 
         Validated by `StoreCustomer`, which is `IXP\Http\Requests\Customer\Store` plus a delta
-        of `dateleave`, `MD5Support`, `isReseller`, `isResold`, `activepeeringmatrix` and
-        `peeringdb_oauth`.
+        of `dateleave`, `MD5Support`, `isReseller`, `isResold`, `activepeeringmatrix`,
+        `peeringdb_oauth` and `duplicate_asn`.
 
         **When `type` is `2` (Associate), `autsys` through `nocwww` do not apply.** The web
         rules do not validate them for such a member, and the API does not store them: sent
@@ -6918,6 +7005,16 @@ components:
             Whether the member's users may log in with their PeeringDB account. Left out on
             creation, the database default applies, which is `true` - as on the web create
             form, where the box comes ticked.
+        duplicate_asn:
+          type: [ string, 'null' ]
+          enum: [ allow, allow_if_left, refuse, null ]
+          description: |
+            Not a column. What to do when another member holds `autsys` already: `allow` creates
+            the member all the same; `allow_if_left` refuses it (`409`) while one of those
+            members has not left - a leave date of today or earlier means it has, the status
+            does not count; `refuse` refuses it in any case. Left out or `null`, the setting
+            `ixp_api.provisioning.duplicate_asn` applies - `allow` unless the installation says
+            otherwise. A member without an AS number is not checked.
 
     MemberUpdate:
       type: object
@@ -7927,6 +8024,76 @@ components:
           type: string
           enum: [ superuser ]
           description: What to tell this conflict by.
+
+    AsnInUse:
+      type: object
+      title: AsnInUse
+      description: |
+        The `409` for a member refused by `duplicate_asn` - at `POST /member`, or
+        `member.duplicate_asn` in an onboarding order: other members hold its AS number.
+      required: [ message, reason, autsys, duplicate_asn, members ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        reason:
+          type: string
+          enum: [ asn_in_use ]
+        autsys:
+          type: integer
+          description: The AS number.
+        duplicate_asn:
+          type: string
+          enum: [ allow_if_left, refuse ]
+          description: The rule which was applied - the request's, or the installation's default.
+        members:
+          type: array
+          description: |
+            The members the rule counted, in `id` order: under `allow_if_left` those which have
+            not left, under `refuse` all which hold the AS number. `GET /member/{cust}` has the
+            rest of each.
+          items:
+            type: object
+            required: [ id, name, shortname, type, status, autsys, datejoin, dateleave, left ]
+            properties:
+              id:
+                type: integer
+              name:
+                type: [ string, 'null' ]
+              shortname:
+                type: [ string, 'null' ]
+              type:
+                type: [ integer, 'null' ]
+              status:
+                type: [ integer, 'null' ]
+              autsys:
+                type: integer
+              datejoin:
+                type: [ string, 'null' ]
+                format: date
+              dateleave:
+                type: [ string, 'null' ]
+                format: date
+              left:
+                type: boolean
+                description: |
+                  The leave date is today or earlier - the definition IXP Manager uses for who
+                  may log in.
+
+    AsnLocked:
+      type: object
+      title: AsnLocked
+      description: |
+        The `409` for a member whose AS number another request was working on for longer than
+        five seconds. Nothing was checked or created: send the request again.
+      required: [ message, reason ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        reason:
+          type: string
+          enum: [ asn_locked ]
 
     PortalUserUpdate:
       type: object

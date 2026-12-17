@@ -1,0 +1,191 @@
+<?php
+
+namespace IXP\Support\Provisioning;
+
+/*
+ * Copyright (C) 2026 KleyReX. All Rights Reserved.
+ *
+ * This file is part of IXP Manager.
+ *
+ * IXP Manager is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation, version v2.0 of the License.
+ *
+ * IXP Manager is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License v2.0
+ * along with IXP Manager.  If not, see:
+ *
+ * http://www.gnu.org/licenses/gpl-2.0.html
+ */
+
+use Closure, DateTimeInterface;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+
+use IXP\Models\Customer;
+
+use IXP\Support\DatabaseLock;
+use IXP\Support\DatabaseLockTimeout;
+
+/**
+ * The rule for duplicate AS numbers (DuplicateAsn), applied where a member is created.
+ *
+ * The check and the write it allows run under a named database lock per AS number, taken before
+ * the write's transaction begins and released after its commit (DatabaseLock). Of two requests
+ * for one AS number the second waits, and its check sees the member the first one created. A
+ * row lock cannot do this: there is no row yet for a member about to be created, and
+ * `cust.autsys` has no index, so a locking read would lock every member - and wait for every
+ * transaction which holds one, the IRRDB updates among them.
+ *
+ * Under `allow`, and for a member without an AS number - an associate member, which has none -
+ * there is no check, no lock and no reading of the configuration. The web UI neither checks nor
+ * takes the lock: a member it creates is seen once it has been committed, not before.
+ *
+ * @author     KleyReX
+ * @category   IXP
+ * @package    IXP\Support\Provisioning
+ * @copyright  Copyright (C) 2026 KleyReX
+ * @license    http://www.gnu.org/licenses/gpl-2.0.html GNU GPL V2.0
+ */
+final class AsnGuard
+{
+    /**
+     * The name of the lock of an AS number, without the number (see DatabaseLock).
+     */
+    public const string LOCK = 'ixpm_provisioning_asn_';
+
+    /**
+     * Seconds to wait for another request for the same AS number. Creating a member takes a
+     * fraction of that; a request which waits longer is told to retry.
+     */
+    public const int LOCK_SECONDS = 5;
+
+    /**
+     * Create a member under the rule in force.
+     *
+     * @param  array    $member  the validated member: its `autsys` and `duplicate_asn` are read
+     * @param  Closure  $write   creates the member, in a transaction of its own
+     * @param  string   $field   the name of `duplicate_asn` in the request, for the advice
+     *
+     * @return mixed  what the write returns
+     *
+     * @throws AsnConflict  when the rule refuses the AS number, or another request held it too long
+     */
+    public static function create( array $member, Closure $write, string $field = 'duplicate_asn' ): mixed
+    {
+        $asn = self::asn( $member[ 'autsys' ] ?? null );
+
+        if( $asn === null || ( $rule = DuplicateAsn::resolve( $member[ 'duplicate_asn' ] ?? null ) ) === DuplicateAsn::Allow ) {
+            return $write();
+        }
+
+        return self::guarded( $asn, $rule, $field, $write );
+    }
+
+    /**
+     * The check and the write, under the AS number's lock.
+     *
+     * @param  int           $asn
+     * @param  DuplicateAsn  $rule
+     * @param  string        $field
+     * @param  Closure       $write
+     *
+     * @return mixed
+     *
+     * @throws AsnConflict
+     */
+    private static function guarded( int $asn, DuplicateAsn $rule, string $field, Closure $write ): mixed
+    {
+        $locked = false;
+
+        try {
+            return DatabaseLock::hold( self::LOCK . $asn, self::LOCK_SECONDS, function() use ( $asn, $rule, $field, $write, &$locked ) {
+                $locked  = true;
+                $holders = self::holders( $asn, $rule === DuplicateAsn::AllowIfLeft );
+
+                if( $holders->isNotEmpty() ) {
+                    throw AsnConflict::inUse( $asn, $rule, $holders, $field );
+                }
+
+                return $write();
+            } );
+        } catch( DatabaseLockTimeout $e ) {
+            // a lock the write itself waited for is not this one
+            if( $locked ) {
+                throw $e;
+            }
+
+            throw AsnConflict::locked( $asn );
+        }
+    }
+
+    /**
+     * The members with the AS number, in id order - only those which have not left, if asked.
+     *
+     * Read from the writing connection: a member another request has just committed may not
+     * have reached a read replica yet.
+     *
+     * @param  int   $asn
+     * @param  bool  $notLeft
+     *
+     * @return Collection<int,Customer>
+     */
+    private static function holders( int $asn, bool $notLeft ): Collection
+    {
+        return Customer::query()->useWritePdo()
+            ->where( 'cust.autsys', $asn )
+            ->when( $notLeft, fn( Builder $q ) => $q->notDeleted() )
+            ->orderBy( 'cust.id' )
+            ->get();
+    }
+
+    /**
+     * An AS number as validated, or null for none. Read the way the `int` rule read it, so that
+     * "64500", " 64500" and "+64500" are the AS number MySQL stores for them.
+     *
+     * @param  mixed  $value
+     *
+     * @return int|null
+     */
+    public static function asn( mixed $value ): ?int
+    {
+        $asn = filter_var( $value, FILTER_VALIDATE_INT );
+
+        return is_int( $asn ) && $asn > 0 ? $asn : null;
+    }
+
+    /**
+     * Whether a leave date means that the member has left: Customer::scopeNotDeleted()'s
+     * definition - a leave date of today or earlier, in app.timezone - for a value which need
+     * not be stored yet.
+     *
+     * @param  mixed  $dateleave
+     *
+     * @return bool
+     */
+    public static function hasLeft( mixed $dateleave ): bool
+    {
+        return ( $date = self::date( $dateleave ) ) !== null && $date <= now()->format( 'Y-m-d' );
+    }
+
+    /**
+     * A date column's value as `Y-m-d`, or null.
+     *
+     * @param  mixed  $value
+     *
+     * @return string|null
+     */
+    public static function date( mixed $value ): ?string
+    {
+        if( $value instanceof DateTimeInterface ) {
+            return $value->format( 'Y-m-d' );
+        }
+
+        return is_string( $value ) && $value !== '' ? substr( $value, 0, 10 ) : null;
+    }
+}
