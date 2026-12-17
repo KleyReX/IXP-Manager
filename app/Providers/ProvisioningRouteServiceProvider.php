@@ -121,6 +121,7 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
         'cabinet'     => '[0-9]+',
         'pp'          => '[0-9]+',
         'cn'          => '[0-9]+',
+        'switch'      => '[0-9]+',
     ];
 
     /**

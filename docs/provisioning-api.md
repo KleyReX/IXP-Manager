@@ -33,15 +33,17 @@ zero disables), `manage_superusers` (default false: superusers are left to the w
 *Superusers*), `orderable_port_types` (`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`, default
 `0,1`: the switch port types which can be ordered - see *Switches, infrastructures and free
 ports*), `duplicate_asn` (`IXP_API_PROVISIONING_DUPLICATE_ASN`, default `allow`: whether a
-new member may have an AS number another member holds - see *An AS number in use*) and
+new member may have an AS number another member holds - see *An AS number in use*),
 `auto_ip.exclude` (`IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, default empty: addresses and networks
-`"auto"` never hands out - see *Creating a connection*). The rate limit counts only requests
-which passed everything in front of it — the allow-lists, the key and its privilege, the ids in
-the path and `X-Correlation-Id` — so callers sharing an address do not share it and requests
-with an invalid key do not use it up. A request over the limit gets `429` with `Retry-After`.
-Every answer to a request which counted carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`,
-an error of the endpoint included; a request refused before the limit gets neither, and with a
-zero limit no answer does.
+`"auto"` never hands out - see *Creating a connection*) and `snmp_poll.timeout_ms`, `.retries` and
+`.deadline` (`IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS`, `_RETRIES`, `_DEADLINE`, defaults 1000,
+5 and 0 for none: the bounds of an SNMP poll of a switch - see *Discovering switch ports*). The
+rate limit counts only requests which passed everything in front of it — the allow-lists, the
+key and its privilege, the ids in the path and `X-Correlation-Id` — so callers sharing an
+address do not share it and requests with an invalid key do not use it up. A request over the
+limit gets `429` with `Retry-After`. Every answer to a request which counted carries
+`X-RateLimit-Limit` and `X-RateLimit-Remaining`, an error of the endpoint included; a request
+refused before the limit gets neither, and with a zero limit no answer does.
 
 `allowed_ips` - the global list and the list of a key - is checked against the address Laravel
 reports for the request, which honours `TRUSTED_PROXIES` and `TRUSTED_HEADERS` (see
@@ -156,7 +158,8 @@ Four operational points:
 - `202` for a request which queued a job rather than doing the work itself, with `Location`
   where to follow it (`POST /member/{cust}/irrdb/refresh` on an installation with a queue
   worker). `503` when the installation, or a service it relies on - the mail server, bgpq3 /
-  bgpq4 and the IRRDB - cannot do what was asked; `500` only for the unexpected.
+  bgpq4 and the IRRDB, a switch polled by SNMP - cannot do what was asked; `500` only for the
+  unexpected.
 - Where a caller has to tell several `409` or `503` of an endpoint apart, the body carries
   `reason` next to `message`: a fixed snake_case word, listed with the endpoint.
 - Booleans in a query string are `1` or `0`: Laravel's `boolean` rule refuses the words `true`
@@ -2119,6 +2122,7 @@ and nothing in the member's representation changes.
 ```http
 GET  /admin/api/v4/provisioning/ping
 GET  /admin/api/v4/provisioning/switch
+POST /admin/api/v4/provisioning/switch/{switch}/snmp-poll
 GET  /admin/api/v4/provisioning/infrastructure
 GET  /admin/api/v4/provisioning/port/free
 GET  /admin/api/v4/provisioning/vlan
@@ -2139,8 +2143,8 @@ GET  /admin/api/v4/provisioning/patch-panel-port
 ```
 
 What an ordering system needs to place an order and to keep its own records in step with
-IXP Manager's. Everything here reads, except the IRRDB source find-or-create and adding
-addresses to a pool.
+IXP Manager's. Everything here reads, except the IRRDB source find-or-create, adding
+addresses to a pool and the SNMP poll of a switch's ports.
 
 `switch`, `infrastructure` and `vlan/{vlan}/address` had callers before they were extended.
 **Every such change is additive:** the existing fields keep their names and formats, a request
@@ -2224,6 +2228,110 @@ GET /port/free?infrastructure=1&limit=50
   "truncated": false
 }
 ```
+
+### Discovering switch ports (SNMP)
+
+```http
+POST /admin/api/v4/provisioning/switch/{switch}/snmp-poll
+```
+
+Reads a switch and its ports by SNMP, as the scheduled `switch:snmp-poll` - every five minutes -
+and the web UI's poll of a switch's ports do, with the same code, unchanged. An interface found
+for the first time becomes an active port of type *unset*, which `GET /port/free` offers and an
+order accepts at once (unless `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` leaves *unset* out).
+The ports found again have their name, ifName and the other columns the poll maintains updated,
+the switch its platform details and `lastPolled`. Which interfaces count is
+`IXP_SNMP_ALLOWED_INTERFACE_TYPES`, as for the scheduled poll.
+
+What it is for: an interface just added on a switch - a subinterface for a reseller's member,
+say - is polled in here rather than at the next scheduled poll, and the new port is then given
+to the member with `POST /member/{cust}/connection`.
+
+The body is optional: `dry_run: true` reads the switch the same way and answers alike, but writes
+nothing - it is the poll's own `nosave` - so a port the poll would add has `id: null`. As on
+`POST /member/{cust}/offboard`, a key the endpoint does not know is a `422`, so that a misspelt
+`dry_run` cannot turn into the real poll.
+
+```json
+{ "switch": { "id": 7, "name": "swi1-fra", "infrastructure": 1, "hostname": "swi1-fra.example.net",
+              "active": true, "rack": 3, "facility": 2, "vendor": 12 },
+  "dry_run": false,
+  "polled_at": "2026-12-17T10:15:04+00:00",
+  "counts": { "seen": 52, "new": 1, "changed": 1, "missing": 1, "duplicates": 0, "manual": 0 },
+  "new": [ { "id": 1201, "name": "Ethernet12/1.501", "switch": 7, "switch_name": "swi1-fra",
+             "infrastructure": 1, "type": 0, "active": true, "physical_interface": null,
+             "connection": null, "custid": null, "free": true,
+             "if_index": 1000501, "if_name": "Et12/1.501" } ],
+  "changed": [ { "id": 412, "name": "Ethernet9/1", "...": "...", "if_index": 9001, "if_name": "Et9/1",
+                 "previous": { "name": "Ethernet9", "if_name": "Et9" } } ],
+  "missing": [ { "id": 398, "name": "Ethernet4/1", "...": "...", "if_index": 4001, "if_name": "Et4/1" } ],
+  "warnings": [ "Not reported by the switch, and left as they are (see missing): 1 port." ] }
+```
+
+- `switch` as `GET /switch` shows it - never the SNMP community. `polled_at` is the switch's
+  `lastPolled`.
+- A port is what the `switch_port` webhooks carry (see
+  [provisioning-webhooks.md](provisioning-webhooks.md)), plus `if_index` and `if_name`, by which
+  the switch knows it. The other columns the poll maintains - states, speed, MTU, MAU, ifAlias -
+  are left out.
+- `new`: the interfaces added as ports. `changed`: ports whose `name` (ifDescr) or `if_name`
+  changed, with what they were in `previous`. `missing`: ports with an ifIndex the switch did not
+  report - left as they are: the poll neither deletes nor deactivates a port, the scheduled one
+  does not either. `counts` adds `seen`, the interfaces of the types polled, `duplicates` and
+  `manual`: ports without an ifIndex, added by hand, which no poll touches.
+- `warnings`, one line each, name what is worth a look but stops nothing: the missing ports and
+  how many of them are assigned to a connection; a port with the ifIndex of another one, which
+  the poll updated in its stead; a new interface with the name of a missing port - the switch
+  may have renumbered its interfaces, and a connection on the old port is to be moved to the new
+  one (`POST /physical-interface/{pi}/move`); a new interface with the name of a port added by
+  hand; and a switch which reported no interface at all.
+
+Refused before anything is sent to the switch, and nothing is changed:
+
+- `409` with `reason` `switch_inactive` (`active` is not set), `polling_disabled` (`poll` is
+  off), `no_hostname` or `no_community`: the scheduled poll leaves such a switch out, or skips it.
+- `503` with `reason` `snmp_unavailable`: the PHP SNMP extension is not installed.
+- `409` with `reason` `poll_in_progress`: another request through this API is polling the switch
+  right now (see *Concurrency*).
+
+**Not one transaction, and bounded.** The switch's own details are read and saved first, then
+each port is read and saved in turn - as the scheduled poll does it, and not in one transaction:
+a switch is not to be waited for while rows are locked. The poll stops at the first request the
+switch does not answer, and once `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE` seconds have passed,
+if set:
+
+- `503` with `reason` `no_response`: the switch did not answer a request within the timeout and
+  its retries - it cannot be reached, does not accept the community, or a filter drops the
+  requests. That includes a request the scheduled poll would go on without, for a MIB it takes
+  as unsupported (MAU, LAG): a switch which answers those with an error is polled as before, one
+  which leaves them unanswered cannot be polled here.
+- `503` with `reason` `deadline`: the deadline passed. A request sent before it can take its
+  timeouts beyond it.
+- `503` with `reason` `snmp_error`: the switch answered a request the poll cannot do without with
+  an error; the message names the OID.
+
+The message says whether anything had been written. What had stays - the next scheduled poll
+would complete it as well - and repeating the request completes it: the poll is idempotent, and
+a repeat reports as `new` only what is still new. The same goes for an answer which never
+reaches the caller, a proxy which gave up waiting, say: the poll runs to its end all the same,
+and the ports it added are found with `GET /port/free?switch={switch}` or by their
+`switch_port.created` webhooks.
+
+How long a poll may take is set under `ixp_api.provisioning.snmp_poll`:
+`IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS` (default 1000) and
+`IXP_API_PROVISIONING_SNMP_POLL_RETRIES` (default 5) - those of the scheduled poll, so a switch
+which does not answer costs six seconds - and `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE` (default
+0: none, as for the scheduled poll). Set the deadline below the time the web server and any
+proxy in front of it wait for an answer.
+
+A poll is logged (`Provisioning API: SNMP poll of switch ... as <user>`), as is one which stopped
+after it had written; the community never is. The switch is saved without an entry in IXP
+Manager's change log, as the scheduled poll saves it: made by a request, that entry would hold
+the whole row, the community included. A dry run logs nothing.
+
+Webhooks: a port added is a `switch_port.created`, a changed name a `switch_port.updated` - as for
+the scheduled poll, but stamped with the request's origin and correlation id. A dry run raises
+none; a poll which stopped with `503` after it had begun to write raises those of what it wrote.
 
 ### VLANs
 
@@ -2907,6 +3015,16 @@ hour should the process holding them die. That needs a cache which can lock acro
 `file` cache works on one server (the web server and the scheduler both need to write to its
 directory), `redis` or `memcached` across several; without one the refresh is a `503`.
 
+**SNMP polls.** `POST /switch/{switch}/snmp-poll` holds a named database lock per switch
+(`GET_LOCK`, `ixpm_snmp_poll_<id>`) while it polls: a second poll of the same switch through
+this API is refused at once with `409` (`reason: poll_in_progress`) rather than kept waiting for
+the switch; polls of different switches run side by side. It holds no row lock: each port is
+saved in turn, outside a transaction, so that nothing waits for the switch. The scheduled
+`switch:snmp-poll` and the web UI's poll take no lock. Where one of them polls the same switch
+at the same moment, both write the same ports from what the switch answered each - and an
+interface new to both can be added twice; the next poll through this API reports the second port
+among `duplicates`.
+
 **Offboarding.** An offboarding locks the member's row first, then its connections in id order. A second
 offboarding of the same member waits, and then finds nothing left to do. A connection ordered for
 the member at the same moment waits for the offboarding as well - its insert takes a shared lock
@@ -2961,7 +3079,10 @@ the same moment queues rather than deadlocks.
   rack, a vendor, a member tag or a patch panel, and an IRRDB source can be found or created but
   not changed or deleted; those remain web UI operations. Tags are set on members, never created
   on the way. A VLAN's address pool can be extended (`POST /vlan/{vlan}/address`); removing
-  addresses from it stays in the web UI.
+  addresses from it stays in the web UI. The SNMP poll of a switch
+  (`POST /switch/{switch}/snmp-poll`) writes what the scheduled poll writes - the switch's
+  platform details and its ports, new ones included - and nothing else: a port's type and state
+  and the switch's settings stay with the web UI.
 - **No tags in `POST /member` or `POST /onboarding`.** A new member's tags are set afterwards
   with `PATCH /member/{cust}/tag`, which can be repeated without harm.
 - **No cross-connect is allocated, changed or ceased, and no LoA is issued.** The patch panel
@@ -2988,6 +3109,16 @@ the same moment queues rather than deadlocks.
 - **No watching and no read status of notes, and no way to leave the email out.** Which notes a
   user watches and has read are that person's preferences, kept in the web UI. The emails go
   out as the installation's settings say, whoever writes the note.
+- **No SNMP poll of every switch, nor of an inactive one, and no removal of a port the switch no
+  longer reports.** The scheduled `switch:snmp-poll` polls every active switch every five
+  minutes; `POST /switch/{switch}/snmp-poll` is for the one which has just been given a new
+  interface. A switch which is not active, or not to be polled, is refused, as the scheduled
+  poll leaves it out. A port the switch no longer reports is listed in `missing` and left in the
+  database, as by every poll; taking it out of service, or deleting it, is the web UI's.
+- **No rules on what a poll may write.** A poll which finds the interfaces renumbered, or no
+  interface at all, writes what it found - as the scheduled poll would five minutes later all
+  the same. It names such findings in `warnings` rather than refusing; whether a connection has
+  to move to another port is decided by somebody who has looked.
 
 ## Webhooks
 
@@ -2999,7 +3130,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 47 paths with 73 operations, 109 schemas, every field derived from the controllers,
+build step. 48 paths with 74 operations, 114 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
@@ -3016,7 +3147,8 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   number which held its lock for too long (`reason: asn_locked`, at `POST /member`, `/onboarding`
   and `PATCH /member/{cust}`); an address added to a pool by the web UI at the same moment
   (`reason: concurrent_insert`); an IRRDB refresh of a member whose data is being updated already,
-  or which has a refresh through this API queued.
+  or which has a refresh through this API queued; an SNMP poll of a switch which another request
+  through this API is polling (`reason: poll_in_progress`).
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
   since been deleted, or which another order or another user's key recorded; a connection of a
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
@@ -3026,4 +3158,4 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   while the API does not manage superusers; an AS number which other members hold, under
   `duplicate_asn` (`reason: asn_in_use`, at `POST /member`, `/onboarding` and
   `PATCH /member/{cust}`); billing managed by a reseller; a welcome email
-  to a disabled user or one without an address, or with an address no mail can be sent to; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; addresses a pool holds already, without `skip` (`reason: addresses_exist`); a member without an IRRDB source or IRRDB filtering at `POST /member/{cust}/irrdb/refresh`; and anything which would lock the API key out.
+  to a disabled user or one without an address, or with an address no mail can be sent to; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; addresses a pool holds already, without `skip` (`reason: addresses_exist`); a member without an IRRDB source or IRRDB filtering at `POST /member/{cust}/irrdb/refresh`; a switch which is not active, not to be polled, or without hostname or SNMP community at `POST /switch/{switch}/snmp-poll`; and anything which would lock the API key out.

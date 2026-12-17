@@ -80,6 +80,9 @@ info:
     | `IXP_API_PROVISIONING_MANAGE_SUPERUSERS` | `false` | let the API grant superuser privileges and change superusers (see below) |
     | `IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES` | `0,1` | switch port types which can be ordered: `0` unset, `1` peering; nothing else counts, and a value with neither means `1` |
     | `IXP_API_PROVISIONING_DUPLICATE_ASN` | `allow` | what creating a member does with an AS number another member holds, where the request does not say (`duplicate_asn`): `allow`, `allow_if_left` or `refuse`; any other value is read as `refuse` and logged as an error |
+    | `IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS` | `1000` | `POST /switch/{switch}/snmp-poll`: the timeout of one attempt of an SNMP request, in milliseconds - that of `switch:snmp-poll` |
+    | `IXP_API_PROVISIONING_SNMP_POLL_RETRIES` | `5` | the same: how often a request without an answer is repeated before the poll stops |
+    | `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE` | `0` | the same: seconds after which the poll stops; `0` for none. Set it below what the web server and proxies wait for an answer |
 
     ## Conventions
 
@@ -233,7 +236,8 @@ tags:
       What an ordering system looks up to place an order and to keep its own records in step:
       switches, free ports, infrastructures, VLANs and their address pools, IRRDB sources,
       facilities, racks, vendors and patch panels - and `ping`, which checks the key.
-      Everything reads, except the IRRDB source find-or-create.
+      Everything reads, except the IRRDB source find-or-create, adding addresses to a pool and
+      the SNMP poll of a switch's ports.
   - name: Onboarding
     description: A member, an optional user and an optional connection in one transaction.
 
@@ -5797,6 +5801,180 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /switch/{switch}/snmp-poll:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/SwitchId'
+    post:
+      tags: [ Reference data ]
+      operationId: pollSwitchPorts
+      summary: Read a switch and its ports by SNMP - new interfaces become ports
+      description: |
+        Runs the SNMP poll of the scheduled `switch:snmp-poll` and of the web UI's poll of a
+        switch's ports (`Switcher::snmpPoll()`, `Switcher::snmpPollSwitchPorts()`), unchanged, for
+        one switch: an interface found for the first time becomes an active port of type unset -
+        offered by `GET /port/free` at once - and the ports found again, and the switch, are
+        updated. Which interfaces count is `IXP_SNMP_ALLOWED_INTERFACE_TYPES`. A port the switch
+        no longer reports is listed in `missing` and left as it is; so is a port without an
+        ifIndex, added by hand.
+
+        Refused before anything is sent to the switch: a switch which is not active, not to be
+        polled, or without hostname or community (`409`), an installation without the PHP SNMP
+        extension (`503`), and a poll of the switch through this API which is running (`409`).
+
+        **Not one transaction**, as the scheduled poll: the switch is saved first, then each
+        port in turn. The poll stops at the first request the switch does not answer - also one
+        for a MIB it would go on without - and after `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE`
+        seconds, if set (`503`). What it had written by then stays; a repeat completes it, as
+        the next scheduled poll would - the poll is idempotent.
+
+        The switch is saved without an entry in the change log - which would hold the SNMP
+        community -, as the scheduled poll saves it. The community is in no answer and no log
+        line. Raises `switch_port.created` for every port added and `switch_port.updated` for
+        every port renamed; a dry run raises none, and writes and logs nothing.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnmpPollInput'
+            examples:
+              poll:
+                summary: poll, and write what was found
+                value: {}
+              dryRun:
+                summary: answer what the poll would write, and write nothing
+                value:
+                  dry_run: true
+      responses:
+        '200':
+          description: |
+            The poll ran to its end - or, as a dry run, would have done what it says. Findings
+            which may need a look - a renumbered interface, two ports with one ifIndex - are in
+            `warnings`; they did not stop the poll.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpPollResult'
+              example:
+                switch:
+                  id: 13
+                  name: vc513
+                  infrastructure: 1
+                  hostname: vc513.example.net
+                  active: true
+                  rack: 7
+                  facility: 4
+                  vendor: 12
+                dry_run: false
+                polled_at: '2026-12-17T10:15:04+00:00'
+                counts: { seen: 52, new: 1, changed: 1, missing: 1, duplicates: 0, manual: 0 }
+                new:
+                  - id: 1201
+                    name: Ethernet12/1.501
+                    switch: 13
+                    switch_name: vc513
+                    infrastructure: 1
+                    type: 0
+                    active: true
+                    physical_interface: null
+                    connection: null
+                    custid: null
+                    free: true
+                    if_index: 1000501
+                    if_name: Et12/1.501
+                changed:
+                  - id: 412
+                    name: Ethernet9/1
+                    switch: 13
+                    switch_name: vc513
+                    infrastructure: 1
+                    type: 1
+                    active: true
+                    physical_interface: 77
+                    connection: 61
+                    custid: 97
+                    free: false
+                    if_index: 9001
+                    if_name: Et9/1
+                    previous: { name: Ethernet9, if_name: Et9 }
+                missing:
+                  - id: 398
+                    name: Ethernet4/1
+                    switch: 13
+                    switch_name: vc513
+                    infrastructure: 1
+                    type: 1
+                    active: true
+                    physical_interface: null
+                    connection: null
+                    custid: null
+                    free: true
+                    if_index: 4001
+                    if_name: Et4/1
+                warnings:
+                  - 'Not reported by the switch, and left as they are (see missing): 1 port.'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Refused, nothing was sent to the switch and nothing changed:
+
+            - `switch_inactive`: the switch is not active (`NULL` counts as inactive);
+            - `polling_disabled`: the switch is not to be polled;
+            - `no_hostname`, `no_community`: there is nothing to poll it by. The scheduled poll
+              leaves such switches out as well;
+            - `poll_in_progress`: another request through this API is polling the switch right
+              now. The scheduled poll and the web UI take no lock.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpPollConflict'
+              example:
+                message: Switch vc513 is not active. Only active switches are polled, as by the scheduled switch:snmp-poll. Nothing was changed.
+                reason: switch_inactive
+        '422':
+          description: |
+            The body failed validation: a `dry_run` which is not a boolean, or a key this
+            endpoint does not know - a misspelt `dry_run` would otherwise be the real poll.
+            Nothing was sent to the switch.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: "Unknown parameter 'dryrun'. This endpoint accepts: dry_run. Nothing was changed."
+                errors:
+                  dryrun:
+                    - "Unknown parameter 'dryrun'. This endpoint accepts: dry_run. Nothing was changed."
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: |
+            - `snmp_unavailable`: the PHP SNMP extension is not installed. Nothing was sent;
+            - `no_response`: the switch did not answer a request within the timeout and its
+              retries - unreachable, another community, or a filter;
+            - `deadline`: `IXP_API_PROVISIONING_SNMP_POLL_DEADLINE` passed;
+            - `snmp_error`: the switch answered a request the poll cannot do without with an
+              error; the message names the OID.
+
+            The message says whether the poll had written anything by then. What it had stays,
+            and a repeat completes it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnmpPollUnavailable'
+              example:
+                message: 'Switch vc513 (vc513.example.net) did not answer an SNMP request within 1000 ms and 5 retries: it cannot be reached, does not accept the community, or a filter drops the requests. The poll stopped there. Nothing was changed.'
+                reason: no_response
+
   /infrastructure:
     parameters:
       - $ref: '#/components/parameters/CorrelationId'
@@ -7713,6 +7891,18 @@ components:
         type: integer
         minimum: 1
       example: 3
+
+    SwitchId:
+      name: switch
+      in: path
+      required: true
+      description: |
+        The switch's `switch.id`. Digits only; resolved by route model binding, so an unknown id
+        is `404`.
+      schema:
+        type: integer
+        minimum: 1
+      example: 13
 
     PatchPanelId:
       name: pp
@@ -11053,6 +11243,158 @@ components:
           rack: 7
           facility: 4
           vendor: 12
+
+    SnmpPollInput:
+      type: object
+      title: SnmpPollInput
+      description: Optional. Any other key is a `422`.
+      additionalProperties: false
+      properties:
+        dry_run:
+          type: boolean
+          default: false
+          description: |
+            `true`: read the switch as the poll does and answer what the poll would write, and
+            write nothing - no port, no change, no log, no webhook. `1`/`0` and the strings
+            `"true"`/`"false"` (also `"yes"`/`"no"`, `"on"`/`"off"`) are accepted too; anything
+            else - `null` and an empty string included - is a `422`, never read as false.
+            Absent: `false`.
+          example: true
+
+    SnmpPollPort:
+      type: object
+      title: SnmpPollPort
+      description: |
+        A port of the polled switch: the fields of the `switch_port` webhook resource (built by
+        `SwitchPortPresenter`) and the interface the switch knows it by. The other columns the
+        poll maintains - states, speed, MTU, MAU, ifAlias - are left out.
+      required: [ id, name, switch, switch_name, infrastructure, type, active, physical_interface, connection, custid, free, if_index, if_name ]
+      properties:
+        id:
+          type: [ integer, 'null' ]
+          description: '`switchport.id` - null for a port a dry run would add.'
+        name:
+          type: [ string, 'null' ]
+          description: The interface's ifDescr.
+        switch:
+          type: integer
+        switch_name:
+          type: [ string, 'null' ]
+        infrastructure:
+          type: [ integer, 'null' ]
+        type:
+          type: integer
+          description: '`switchport.type`: `0` unset - every port the poll adds -, `1` peering, and so on.'
+        active:
+          type: boolean
+        physical_interface:
+          type: [ integer, 'null' ]
+          description: '`physicalinterface.id` of the connection on the port, if any.'
+        connection:
+          type: [ integer, 'null' ]
+          description: '`virtualinterface.id` of that connection.'
+        custid:
+          type: [ integer, 'null' ]
+          description: The member of that connection.
+        free:
+          type: boolean
+          description: Whether an order can take the port - as `GET /port/free` decides.
+        if_index:
+          type: [ integer, 'null' ]
+          description: The ifIndex - null for a port added by hand.
+        if_name:
+          type: [ string, 'null' ]
+          description: The interface's ifName.
+        previous:
+          type: object
+          description: |
+            In `changed` only: what changed, with the value it had - `name`, `if_name` or both.
+          properties:
+            name:
+              type: [ string, 'null' ]
+            if_name:
+              type: [ string, 'null' ]
+
+    SnmpPollResult:
+      type: object
+      title: SnmpPollResult
+      required: [ switch, dry_run, polled_at, counts, new, changed, missing, warnings ]
+      properties:
+        switch:
+          $ref: '#/components/schemas/Switch'
+        dry_run:
+          type: boolean
+        polled_at:
+          type: [ string, 'null' ]
+          format: date-time
+          description: The switch's `lastPolled` - for a dry run the time the poll would have stored.
+        counts:
+          type: object
+          required: [ seen, new, changed, missing, duplicates, manual ]
+          properties:
+            seen:
+              type: integer
+              description: The interfaces of the types polled the switch reported.
+            new:
+              type: integer
+            changed:
+              type: integer
+            missing:
+              type: integer
+            duplicates:
+              type: integer
+              description: Ports with the ifIndex of another port, which the poll updated in their stead.
+            manual:
+              type: integer
+              description: Ports without an ifIndex, added by hand, which no poll touches.
+        new:
+          type: array
+          description: The interfaces added as ports.
+          items:
+            $ref: '#/components/schemas/SnmpPollPort'
+        changed:
+          type: array
+          description: Ports whose name or ifName changed, with `previous`.
+          items:
+            $ref: '#/components/schemas/SnmpPollPort'
+        missing:
+          type: array
+          description: Ports with an ifIndex the switch did not report, left as they are.
+          items:
+            $ref: '#/components/schemas/SnmpPollPort'
+        warnings:
+          type: array
+          description: |
+            One line each, for a person: the missing ports and how many are assigned to a
+            connection, two ports with one ifIndex, a renumbered interface (with the move of its
+            connection, if any), a new interface with the name of a port added by hand, a
+            switch which reported no interface. Not stable identifiers - do not match on them.
+          items:
+            type: string
+
+    SnmpPollConflict:
+      type: object
+      title: SnmpPollConflict
+      required: [ message, reason ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        reason:
+          type: string
+          enum: [ switch_inactive, polling_disabled, no_hostname, no_community, poll_in_progress ]
+
+    SnmpPollUnavailable:
+      type: object
+      title: SnmpPollUnavailable
+      required: [ message, reason ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        reason:
+          type: string
+          enum: [ snmp_unavailable, no_response, deadline, snmp_error ]
 
     Infrastructure:
       type: object

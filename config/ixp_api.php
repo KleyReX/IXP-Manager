@@ -349,6 +349,29 @@ return [
             */
             'exclude' => (string) env( 'IXP_API_PROVISIONING_AUTO_IP_EXCLUDE', '' ),
         ],
+
+        /*
+        | The SNMP poll of a switch's ports, POST switch/{switch}/snmp-poll.
+        |
+        | It stops at the first request the switch does not answer, so that a
+        | switch which cannot be reached costs one request's timeouts rather than
+        | those of every port. The defaults for one request are those of the
+        | scheduled switch:snmp-poll: a timeout of 1000 ms, repeated 5 times.
+        |
+        | deadline: seconds after which no further request is sent, and the poll
+        | is answered with 503 - 0, the default, for none, as for the scheduled
+        | poll. A request already sent can take its timeouts beyond it. Set it
+        | below the time the web server and any proxy in front of it wait for an
+        | answer.
+        |
+        | A value which is not a whole number, or below the lowest one allowed
+        | (1 ms; 0 retries; 0 seconds), is read as the default.
+        */
+        'snmp_poll' => [
+            'timeout_ms'    => env( 'IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS', 1000 ),
+            'retries'       => env( 'IXP_API_PROVISIONING_SNMP_POLL_RETRIES', 5 ),
+            'deadline'      => env( 'IXP_API_PROVISIONING_SNMP_POLL_DEADLINE', 0 ),
+        ],
     ],
 
     /*
