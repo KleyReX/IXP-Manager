@@ -159,7 +159,10 @@ Four operational points:
   token, SNMP community or BGP MD5 secret (those are write-only, reported as `*_set`).
 - Validation failures are `422` with `message` and `errors`, the latter keyed by field.
   Refusals raised by the code itself — an address outside the pool, an unusable switch port —
-  are `422` with `message` only.
+  are `422` with `message` only. Text the database cannot store — an emoji for a column in
+  `utf8mb3`, a `Ł` for one in `latin1` — is `422` with `errors` and
+  `reason: unsupported_characters`, found before anything else is checked: see *Text the
+  database cannot store*.
 - `201` for something created, `200` for a read, a change, a delete or a no-op — and for a
   `POST` which found what it would have created (`POST /irrdb-source`) — `404` for an unknown
   id, `409` for a conflict which is not a validation problem: the state a record is in refuses
@@ -633,6 +636,11 @@ A record the member lacks — possible for members written to the database direc
 `null`, and is created when a PATCH has something to store in it, as `POST /member` would have
 created it.
 
+Both tables are `latin1` in IXP Manager's schema: besides emoji, they cannot hold `Ł`, `ź`,
+Cyrillic or CJK - `ü`, `ó`, `€` and the rest of Windows-1252 they can. Such a value is refused
+with `422` and `reason: unsupported_characters` (see *Text the database cannot store*); an
+installation whose tables were converted takes what they hold.
+
 **Resold members in reseller mode.** With reseller mode on (`IXP_RESELLER_ENABLED`), a resold
 member's billing is its reseller's business: the web form has no billing section for it and
 leaves the record alone. `billing_managed_by_reseller` is then `true`, and a PATCH which would
@@ -1088,13 +1096,15 @@ a second delete is `404`.
   and every other reader get, so a note may contain HTML. The web UI renders it safely; any other
   consumer must, too. Leading and trailing white space of title and text is trimmed, as for every
   field of every request, and a title or text of white space only is refused.
-- **Emoji may not survive the database.** The v5 schema creates `cust_notes` in `utf8`, and no
-  migration converts it. Where the database reads that as the three-byte `utf8mb3` — MySQL does,
-  and MariaDB with `UTF8_IS_UTF8MB3` in its `old_mode` — title and text cannot hold characters
-  outside the Basic Multilingual Plane, emoji for one. Without strict mode, as IXP Manager
-  connects, the database stores them not as sent — typically as `?` — and reports no error. This
-  is why the answers of `POST` and `PATCH` are read back from the database: they show what was
-  actually stored. A table converted to `utf8mb4` stores them as sent.
+- **Emoji only where the database stores them.** The v5 schema creates `cust_notes` in `utf8`,
+  and no migration converts it. Where the database reads that as the three-byte `utf8mb3` — MySQL
+  does, and MariaDB with `UTF8_IS_UTF8MB3` in its `old_mode` — title and text cannot hold
+  characters outside the Basic Multilingual Plane, emoji for one. Such a note is refused with
+  `422` and `reason: unsupported_characters`, naming `title` or `note`: nothing is written and
+  nobody is notified. (MySQL 8 refused the statement itself, which ended in a `500`; MariaDB
+  stored `?` instead and answered `201`.) A table converted to `utf8mb4` stores them as sent,
+  without a change of code — see *Text the database cannot store*. The answers of `POST` and
+  `PATCH` are read back from the database all the same.
 - **The key's owner keeps its unread notes.** Saving a note in the web UI marks the member's notes
   as read for whoever saved it. The API does not: the owner of the key has not seen them.
 - **A deleted note is not gone.** The `log` table keeps the text of every version of a note —
@@ -2382,6 +2392,12 @@ if set:
   together - an interface in one walk and not in the next, as when one is added or removed while
   the poll reads them. A port the poll had just added for a new interface can be left without its
   name until the repeat.
+- `503` with `reason` `unsupported_characters`: the switch reported text the database refused -
+  the name or description of an interface with an emoji, for a `switchport` table in `utf8mb3`,
+  or bytes which are not UTF-8. The text is the switch's, so it is no `422`: there is nothing for
+  the caller to correct. A repeat stops at the same port until the text is changed on the switch
+  or the table is converted to `utf8mb4`. MariaDB outside strict mode refuses nothing and stores
+  `?` for such characters; the poll then goes on.
 
 A poll which stops goes no further than the port it was reading - nothing is read after the
 stop, not even what the poll had read already. That port is saved with what had been read of it:
@@ -3147,6 +3163,76 @@ invalid payloads to the web form and to the API and asserts that the same fields
 differences, both deliberate: `notes` is validated (`nullable|string`; the web form stores it
 unchecked), and a `host` that is not a string is a `422` - the web form's host-name check hands
 it to `idn_to_ascii()`, which turns an array into a 500.
+
+### Text the database cannot store
+
+Most tables of IXP Manager date from its v5 schema, which creates them in `utf8`; two of them,
+`company_billing_detail` and `company_registration_detail`, are `latin1`, with the columns later
+migrations added. MySQL reads `utf8` as the three-byte `utf8mb3`, which holds the Basic
+Multilingual Plane only: no emoji, no CJK ideographs of extension B, no mathematical letters and
+digits pasted from a word processor. MariaDB does the same where its `old_mode` contains
+`UTF8_IS_UTF8MB3` - the default of many releases since 10.6; `SELECT @@old_mode` tells - and
+reads `utf8` as `utf8mb4` without it. `latin1` is Windows-1252 on both. The tables Laravel's
+migrations created - `log`, the webhook tables, `provisioning_references` - are `utf8mb4`.
+
+Such text used to end differently by database. MySQL 8 refuses a statement with a character its
+column cannot hold - error 3988, whatever the `sql_mode`, as the parameters of the prepared
+statements are converted to the column's character set - and the API answered `500`: a caller
+retrying on `5xx` sent it again and again, and the log got the statement with all its values,
+BGP MD5 secrets and password hashes included. MariaDB outside strict mode, as IXP Manager
+connects, stored `?` for it and answered `201`.
+
+Now every write request checks its text fields against the character sets of the columns they go
+to - once the request is authorised, and before any rule runs, so before a `unique` or `exists`
+compares the text with a column which cannot hold it. Text a column cannot store is `422`, every
+such field named with the column, its character set and the characters as code points:
+
+```json
+{
+  "message": "The database of this installation cannot store characters sent in title, note. Nothing was created.",
+  "reason": "unsupported_characters",
+  "errors": {
+    "title": [ "The title contains characters the database cannot store in cust_notes.title (utf8mb3): U+1F680. Characters outside the Basic Multilingual Plane, such as emoji, are not supported by this installation." ],
+    "note": [ "The note contains characters the database cannot store in cust_notes.note (utf8mb3): U+1F680, U+1F6F0. Characters outside the Basic Multilingual Plane, such as emoji, are not supported by this installation." ]
+  }
+}
+```
+
+Nothing has been looked up, locked or written then, and an onboarding order records no
+reference: sent again with the text corrected, under the same reference, it is a new order.
+What else is wrong with the request is reported once the text is fixed. Text which is not valid
+UTF-8 is refused for every column. Which text is refused is the installation's, not the API's: the
+character sets are read from `information_schema` - one query for the whole database, kept in the
+cache for ten minutes and forgotten after `php artisan migrate` - so a column converted to
+`utf8mb4` takes emoji at once. After converting a table by hand, run `php artisan cache:clear`,
+or allow ten minutes.
+
+- `POST /member` and the `member` section of `POST /onboarding` copy the name to the registered
+  name of the new member, which is `latin1`: a member named `Łódź IX` is refused there, on
+  `name`. A change of the name with `PATCH /member/{cust}` is not copied, and taken.
+- Should such text reach the database all the same, on a path the check does not know, the
+  database's refusal is answered with the same `422`, naming the fields of the request with
+  characters outside the Basic Multilingual Plane, or else outside `latin1` - the database does
+  not say which column refused. Every write of this API runs in a transaction, rolled back by
+  then. Where no field of the request explains the refusal - text the write took from elsewhere -
+  it stays a `500`. Either way the log gets a line with the route and the fields, and neither the
+  statement nor its values. MariaDB outside strict mode refuses nothing: there only the check
+  keeps `?` out of the database.
+- The SNMP poll of a switch writes the switch's text, not the caller's: see *Discovering switch
+  ports (SNMP)*, `503` with `reason: unsupported_characters`.
+- The filters of the lists - `q` and `shortname` of `GET /member`, `q`, `username` and `email` of
+  `GET /user` - are not checked. What such a term matches in a `utf8mb3` column, and whether
+  MySQL 8 refuses the query instead, has not been verified.
+- The web UI is unchanged: it refuses such text with an error, or stores `?`, as before.
+
+**For operators: the lasting fix is converting the tables to `utf8mb4`** - with
+`ALTER TABLE ... CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`, table by table,
+after a backup and in a maintenance window, then `php artisan cache:clear`. The API takes what it
+refused before without a change of code, and the web UI stores it as well. That collation is the
+connection's and that of the tables Laravel created, so comparisons across tables keep working;
+under it all characters outside the Basic Multilingual Plane compare as equal, for a `unique`
+index as well. An index over several long text columns can exceed the 3072 bytes InnoDB allows
+for one: the `ALTER` then fails and changes nothing.
 
 ## Concurrency
 

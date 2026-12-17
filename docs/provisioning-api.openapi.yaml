@@ -116,7 +116,11 @@ info:
       `reason` next to `message`: a fixed snake_case word, an `enum` in the operation's schema.
     - Validation failures carry `message` and an `errors` object keyed by field. Errors raised
       by the controllers themselves (an address outside the pool, an unusable switch port) are
-      also `422` but carry `message` only.
+      also `422` but carry `message` only. Text the database cannot store - an emoji for a
+      column in `utf8mb3`, a `Ł` for one in `latin1` - is a `422` of the first shape with
+      `reason: unsupported_characters`, found before any rule runs and before anything is
+      written. Which text that is depends on the character sets of the installation's tables,
+      not on this API: see `ValidationError`.
     - **Ids in a path are digits only.** Every route parameter is constrained to `[0-9]+`, so
       `member/2abc` matches no route and is a `404` without a lookup. Route model binding would
       otherwise hand such a value to MySQL, which casts `2abc` to `2`.
@@ -661,7 +665,10 @@ paths:
           description: |
             The payload failed validation — most commonly a `shortname` which is already taken
             (`unique:cust,shortname`), a missing required field, or a resold member with no
-            reseller named.
+            reseller named. With `reason: unsupported_characters`, text a column cannot store
+            (see `ValidationError`) - among others a `name` with characters outside Windows-1252,
+            such as `Łódź`: it is copied to the registered name of the new member, whose table is
+            `latin1`.
 
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
@@ -1156,6 +1163,10 @@ paths:
             stored and not corrected in the same request), an unknown `billingFrequency` or
             `invoiceMethod`, or a `purchaseOrderRequired` which is not a boolean. Nothing is
             written.
+
+            With `reason: unsupported_characters`, text the tables cannot store - both are
+            `latin1` in IXP Manager's schema, so `Ł`, `ź`, Cyrillic, CJK and emoji are refused,
+            `ü`, `ó` and `€` are not (see `ValidationError`).
 
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
@@ -1958,9 +1969,9 @@ paths:
         owner as the author. Unlike the web, the key owner's notes are not marked read.
 
         Title and text are stored as sent - Markdown, not checked or cleaned - and returned as
-        stored. The answer is read back from the database, so that it shows what was stored: a
-        `cust_notes` still in the three-byte `utf8` (`utf8mb3`) does not store emoji as sent -
-        see `NoteInput`.
+        stored, read back from the database. A `cust_notes` still in the three-byte `utf8`
+        (`utf8mb3`) cannot store emoji: such a note is refused with `422` and
+        `reason: unsupported_characters` - see `NoteInput`.
 
         The member comes from the route; `custid`, the web form's `public` and any other field
         not described are ignored.
@@ -2008,7 +2019,9 @@ paths:
         '422':
           description: |
             The payload failed validation: `title` or `note` missing, empty or white space only,
-            `title` longer than 255 characters, `private` not a boolean. Nothing is written.
+            `title` longer than 255 characters, `private` not a boolean - or, with
+            `reason: unsupported_characters`, holding characters `cust_notes` cannot store.
+            Nothing is written, and nobody is notified.
 
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
@@ -2016,11 +2029,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ValidationError'
-              example:
-                message: The title field is required.
-                errors:
-                  title:
-                    - The title field is required.
+              examples:
+                missingTitle:
+                  summary: no title
+                  value:
+                    message: The title field is required.
+                    errors:
+                      title:
+                        - The title field is required.
+                unsupportedCharacters:
+                  summary: an emoji, for a cust_notes in utf8mb3
+                  value:
+                    message: The database of this installation cannot store characters sent in title, note. Nothing was created.
+                    reason: unsupported_characters
+                    errors:
+                      title:
+                        - >-
+                          The title contains characters the database cannot store in
+                          cust_notes.title (utf8mb3): U+1F680. Characters outside the Basic
+                          Multilingual Plane, such as emoji, are not supported by this
+                          installation.
+                      note:
+                        - >-
+                          The note contains characters the database cannot store in
+                          cust_notes.note (utf8mb3): U+1F680, U+1F6F0. Characters outside the
+                          Basic Multilingual Plane, such as emoji, are not supported by this
+                          installation.
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2124,7 +2158,8 @@ paths:
         '422':
           description: |
             A sent field failed validation - `null` included, since none of them can be
-            cleared. Nothing is written.
+            cleared - or holds characters `cust_notes` cannot store
+            (`reason: unsupported_characters`, see `ValidationError`). Nothing is written.
 
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
@@ -5990,10 +6025,14 @@ paths:
               the OID;
             - `inconsistent_data`: the switch answered with tables which do not fit together - an
               interface in one walk and not in the next, as when one is added or removed while
-              they are read.
+              they are read;
+            - `unsupported_characters`: the switch reported text the database refused - the name
+              or description of an interface with an emoji, for a `switchport` table in
+              `utf8mb3`, or bytes which are not UTF-8. A repeat stops at the same port until the
+              text is changed on the switch or the table converted to `utf8mb4`.
 
             The message says whether the poll had written anything by then. What it had stays,
-            and a repeat completes it.
+            and a repeat completes it - but for `unsupported_characters`.
           content:
             application/json:
               schema:
@@ -7705,6 +7744,12 @@ paths:
             carry `message` only. A user to link who was deleted while the order was being
             processed is a `user.id` error.
 
+            Text a column cannot store is refused before anything else, with
+            `reason: unsupported_characters` and every such field of every section named - a
+            `member.name` with characters outside Windows-1252 among them (see `createMember`).
+            No reference is recorded: the order can be sent again, corrected, under the same
+            reference.
+
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
           content:
@@ -8333,11 +8378,27 @@ components:
         A Laravel validation failure. `errors` is keyed by field name, each value an array of
         messages for that field. For the onboarding endpoint the keys are section-qualified —
         `member.shortname`, `user.privs`, `connection.ipv4address`.
+
+        With `reason: unsupported_characters`, text sent for a write which the database cannot
+        store, checked before any rule runs: `errors` names every such field with the column it
+        goes to, the column's character set and the characters, as code points. Most tables of
+        IXP Manager's schema are `utf8` - `utf8mb3` to MySQL, and to MariaDB with
+        `UTF8_IS_UTF8MB3` in its `old_mode` - which holds no character outside the Basic
+        Multilingual Plane, such as emoji; the billing and registration details are `latin1`,
+        Windows-1252. The character sets are read from the database, so a table converted to
+        `utf8mb4` takes such text without a change of the API. Should the database refuse text
+        the check let through, the answer is the same, naming the fields with characters outside
+        the Basic Multilingual Plane (or else outside `latin1`), and the write has been rolled
+        back.
       required: [ message, errors ]
       properties:
         message:
           type: string
           description: The first validation message, repeated for convenience.
+        reason:
+          type: string
+          enum: [ unsupported_characters ]
+          description: Only for text the database cannot store.
         errors:
           type: object
           description: Field name to the list of messages for that field.
@@ -8350,6 +8411,14 @@ components:
           errors:
             shortname:
               - The shortname has already been taken.
+        - message: The database of this installation cannot store characters sent in title. Nothing was created.
+          reason: unsupported_characters
+          errors:
+            title:
+              - >-
+                The title contains characters the database cannot store in cust_notes.title
+                (utf8mb3): U+1F680. Characters outside the Basic Multilingual Plane, such as
+                emoji, are not supported by this installation.
 
     Warnings:
       type: array
@@ -9460,9 +9529,10 @@ components:
             One exception lies with the database. The v5 schema creates `cust_notes` in `utf8`,
             which MySQL - and MariaDB with `UTF8_IS_UTF8MB3` in its `old_mode` - reads as the
             three-byte `utf8mb3`. Such a table cannot hold characters outside the Basic
-            Multilingual Plane, emoji for one: without strict mode, as IXP Manager connects, the
-            database stores them not as sent - typically as `?` - and reports no error. The
-            answer shows what was stored. A table converted to `utf8mb4` stores them as sent.
+            Multilingual Plane, emoji for one: a note with them is refused with `422` and
+            `reason: unsupported_characters`, and nothing is written. (MySQL 8 refused the
+            statement itself, a `500`; MariaDB stored `?` instead.) A table converted to
+            `utf8mb4` stores them as sent.
         private:
           type: boolean
           default: true
@@ -11557,7 +11627,7 @@ components:
           description: A human-readable explanation. Not a stable identifier — do not match on it.
         reason:
           type: string
-          enum: [ snmp_unavailable, no_response, deadline, snmp_error, inconsistent_data ]
+          enum: [ snmp_unavailable, no_response, deadline, snmp_error, inconsistent_data, unsupported_characters ]
 
     Infrastructure:
       type: object
