@@ -47,7 +47,8 @@ use IXP\Models\{
  *
  * A user created disabled is not sent it either, whatever the caller asked for. Its link would
  * lead to an account which cannot log in, and would usually have expired by the time the user is
- * enabled. The web sends it all the same.
+ * enabled. The web sends it all the same. POST user/{u}/welcome-email, which sends it once the
+ * user has been enabled, refuses a disabled user with 409 for the same reason.
  *
  *   - `sent`     the mail was handed to the mailer without an error - not a confirmation of
  *                delivery. With MAIL_MAILER=log or array nobody receives it, and it is `sent`;
