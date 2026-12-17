@@ -136,7 +136,8 @@ class UserRulesParityTest extends TestCase
             'The user update delta shadows a rule which already exists upstream.'
         );
 
-        $this->assertSame( StoreUser::delta(), UpdateUser::delta(),
+        $this->assertSame( [ 'enabled' ], array_keys( UpdateUser::delta() ) );
+        $this->assertSame( StoreUser::delta()[ 'enabled' ], UpdateUser::delta()[ 'enabled' ],
             'Creating and changing a user must take `enabled` alike.' );
     }
 

@@ -55,7 +55,10 @@ use IXP\Support\Provisioning\Presenters\{
     UserPresenter
 };
 
-use IXP\Support\Provisioning\SelfLockout;
+use IXP\Support\Provisioning\{
+    SelfLockout,
+    UsersByEmail
+};
 
 /**
  * Provisioning API - Member Controller
@@ -253,6 +256,9 @@ class MemberController extends Controller
      * activated by the welcome email, which carries a password reset token. Firing
      * UserCreatedEvent is therefore not optional - without it the user has no way in.
      *
+     * With `existing_email: refuse`, an address which has an account already is a 409 with the
+     * ids of its users, and nothing is created - see UsersByEmail.
+     *
      * @param  StoreUser  $r
      * @param  Customer   $cust
      *
@@ -260,6 +266,10 @@ class MemberController extends Controller
      */
     public function storeUser( StoreUser $r, Customer $cust ): JsonResponse
     {
+        if( $refusal = UsersByEmail::refusal( $r->input( 'existing_email' ), $r->string( 'email' )->toString() ) ) {
+            return response()->json( $refusal, 409 );
+        }
+
         [ $user, $c2u ] = DB::transaction( function() use ( $r, $cust ) {
             $user = new User;
             $user->creator          = Auth::user()->username;

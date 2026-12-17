@@ -743,17 +743,39 @@ password reset link — without it the account cannot be used. The password is r
 returned. The customer comes from the route, so a `custid` in the body is ignored. The API takes
 `enabled` (boolean, default true); the web form's inverted `disabled` field is not reproduced.
 `privs` 3 (superuser) is accepted only on an internal member, as in the web, and only where the
-API manages superusers (see *Superusers*).
+API manages superusers (see *Superusers*). `existing_email` (`allow`, the default, or `refuse`)
+decides whether a user may be created for an address which has an account already — see the next
+section.
 
 The answer is `201` with the member's view of the user, as `GET /member/{cust}/user/{u}` returns
 it — a superset of the fields this endpoint has always returned.
 
 ### Finding a user before creating one
 
-IXP Manager does not require a unique email address, and `POST /member/{cust}/user` does not look
-for an existing account. A person who already works for another member should get a second
-member link, not a second user — so ask first, as the web UI's create wizard does in its
-"check email" step:
+IXP Manager does not require a unique email address, and by default `POST /member/{cust}/user`
+does not look for an existing account. A person who already works for another member should get
+a second member link, not a second user — two accounts mean two passwords and two 2FA setups, and
+disabling one leaves the other. The recommended way, the one the web UI's create wizard takes in
+its "check email" step:
+
+1. Look the address up: `GET /user?email=…`.
+2. Found: link that user to the member, `POST /member/{cust}/user/{u}` (see *Linking an existing
+   user*).
+3. Not found: create the user with `"existing_email": "refuse"`. The server then refuses with
+   `409`, and creates nothing, should an account with that address exist after all — the lookup
+   was skipped, or a retry follows a request whose answer was lost:
+
+```json
+{ "message": "A user with this email address exists already (id 314). Nothing was created. ...",
+  "user_ids": [ 314 ] }
+```
+
+The address is matched as in the lookup, whatever its case. The check is not atomic: two requests
+at the same moment can still each create a user. Without `existing_email`, or with `allow`, the
+user is created whatever exists, as by the web form. An onboarding order takes the field as
+`user.existing_email`; refused, nothing of the order is created.
+
+The lookup:
 
 ```http
 GET /user?email=noc@example.net
@@ -1674,7 +1696,10 @@ half-provisioned member. Here the whole order lands or none of it does.
 Sections are nested because `name` means something different for a member, a user and a virtual
 interface. `user` and `connection` are optional; sent as `null`, they count as left out. Each
 section is validated with the rules of its own endpoint, and, as there, a `cust` or `id` key in a
-section is ignored.
+section is ignored. `user.existing_email: refuse` refuses the whole order with `409` when the
+address has an account already (see *Finding a user before creating one*); a replay is answered
+before that check.
+
 
 **`reference` makes retries safe.** It is the caller's own order identifier, any non-empty
 string of up to 191 characters. Apart from surrounding whitespace, which is trimmed, references
@@ -1791,7 +1816,8 @@ leave behind.
 
 ### Users
 
-`POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled`; its refusal of
+`POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled` and
+`existing_email`; its refusal of
 superuser privileges (see *Superusers*) is an after-hook next to the web's, not a changed rule, as
 in the link requests and the onboarding order. `PATCH /user/{u}` extends the web edit request
 (`User\Update`) and adds `enabled` as well. `DELETE /user/{u}` extends the web delete request and

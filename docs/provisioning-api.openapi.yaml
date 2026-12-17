@@ -1485,11 +1485,12 @@ paths:
       operationId: listUsers
       summary: Find portal users
       description: |
-        Above all the lookup by email. IXP Manager does not require a unique address, and
-        `POST /member/{cust}/user` does not look for an existing account, so before creating a
-        user ask whether the person has one already - and if so, link that user to the member
-        with `POST /member/{cust}/user/{u}` instead. This is the "check email" step of the web
-        UI's create wizard (`UserController::createCheckEmail()`).
+        Above all the lookup by email. IXP Manager does not require a unique address, and by
+        default `POST /member/{cust}/user` does not look for an existing account, so before
+        creating a user ask whether the person has one already - and if so, link that user to
+        the member with `POST /member/{cust}/user/{u}` instead. This is the "check email" step of
+        the web UI's create wizard (`UserController::createCheckEmail()`). Creating the user
+        with `existing_email: refuse` then has the server check the same again.
 
         All filters are optional and combined with AND. A filter which is present but empty is
         `422`, not ignored: `?email=` must not answer a duplicate check with a list of everybody.
@@ -2247,9 +2248,14 @@ paths:
         `GET /member/{cust}/user/{u}` returns it. It is a superset of the fields this endpoint
         has always returned (`id`, `name`, `username`, `email`, `custid`, `privs`, `enabled`).
 
-        IXP Manager does not require a unique email address and this endpoint does not look for
-        an existing account: ask `GET /user?email=` first, and give a person who already has one
-        a further member link (`POST /member/{cust}/user/{u}`) rather than a second user.
+        IXP Manager does not require a unique email address and by default this endpoint does
+        not look for an existing account. The recommended way: ask `GET /user?email=` first,
+        give a person who already has one a further member link
+        (`POST /member/{cust}/user/{u}`) rather than a second user, and create the others with
+        `existing_email: refuse` - then an address which has an account after all (the lookup
+        was skipped, or this is a retry) is a `409` with the ids of its users, and nothing is
+        created. The check is not atomic: two requests at the same moment can still each create
+        a user.
       requestBody:
         required: true
         content:
@@ -2308,6 +2314,21 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            `existing_email: refuse`, and a user with this address exists already - whatever the
+            case of either. Nothing was created; `user_ids` lists the users with the address.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExistingEmailConflict'
+              example:
+                message: >-
+                  A user with this email address exists already (id 314). Nothing was created.
+                  To give that person access, link the existing user to the customer (POST
+                  member/{cust}/user/{u}) rather than creating a second account - or send
+                  existing_email=allow to create one all the same.
+                user_ids: [ 314 ]
         '422':
           description: The payload failed validation.
           content:
@@ -5303,6 +5324,10 @@ paths:
         endpoints remove it - the requests whose rules are reused here never run their own
         `prepareForValidation()`.
 
+        `user.existing_email: refuse` refuses the whole order with `409` when a user with the
+        address exists already, as `existing_email` does at `POST /member/{cust}/user`. A replay
+        of a known reference is answered before that check.
+
         Two checks which live in `withValidator()` hooks rather than rules are restated here,
         evaluated against the member being created rather than one already in the database —
         without them an order could create a full IXP Manager administrator attached to an
@@ -5463,10 +5488,16 @@ paths:
             to "use a new reference" would burn an order number and retry onto the same occupied
             port; telling one whose username was taken to choose a different port would give up
             a free port.
+
+            Or `user.existing_email: refuse`, and a user with the address exists already:
+            nothing was created, and `user_ids` lists the users with the address
+            (`ExistingEmailConflict`).
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                anyOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/ExistingEmailConflict'
               examples:
                 referenceOtherOrder:
                   summary: the reference was recorded for a different order
@@ -7231,6 +7262,34 @@ components:
             Written to the `disabled` column inverted. Defaults to enabled, which is the only
             sensible default when the very next thing that happens is a welcome email. The web
             form's `disabled` field is deliberately not reproduced.
+        existing_email:
+          type: [ string, 'null' ]
+          enum: [ allow, refuse, null ]
+          default: allow
+          description: |
+            What to do when a user with this address exists already, whatever the case.
+            `allow` (the default, and the web form's behaviour) creates the user all the same;
+            `refuse` creates nothing and answers `409` with the ids of those users - link one of
+            them with `POST /member/{cust}/user/{u}` instead. Not atomic: two requests at the
+            same moment can still each create a user.
+
+    ExistingEmailConflict:
+      type: object
+      title: ExistingEmailConflict
+      description: |
+        The `409` for creating a user with `existing_email: refuse` - at `POST
+        /member/{cust}/user`, or `user.existing_email` in an onboarding order - for an address
+        which has an account already.
+      required: [ message, user_ids ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        user_ids:
+          type: array
+          items:
+            type: integer
+          description: The ids of the users with this address, in ascending order.
 
     PortalUserUpdate:
       type: object

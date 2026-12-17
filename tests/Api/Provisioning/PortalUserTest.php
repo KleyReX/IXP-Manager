@@ -160,6 +160,57 @@ class PortalUserTest extends TestCase
             ->assertJsonPath( 'users', [] );
     }
 
+    /**
+     * The recommended way: look the address up, and link the user found rather than create a
+     * second one. A caller which wants the server to hold it to that sends existing_email=refuse
+     * and gets the ids of the users with that address - whatever its case - instead of a second
+     * account. Without it, a second account is created, as by the web form.
+     */
+    public function testCreatingAUserCanRefuseAKnownAddress(): void
+    {
+        $a    = $this->createMember( 'portaldupa' );
+        $b    = $this->createMember( 'portaldupb' );
+        $user = $this->createUser( $a, 'portaldup-noc' );
+
+        DB::table( 'user' )->where( 'id', $user->id )->update( [ 'email' => 'NOC@Portal-Dup.example' ] );
+
+        Mail::fake();
+
+        $order = [ 'name' => 'Portal Dup', 'username' => 'portaldup-second', 'email' => 'noc@portal-dup.EXAMPLE', 'privs' => User::AUTH_CUSTUSER ];
+
+        $this->api()->postJson( self::BASE . "/member/{$b->id}/user", array_merge( $order, [ 'existing_email' => 'refuse' ] ) )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'user_ids', [ $user->id ] )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'existing_email=allow' ) );
+
+        $this->assertNull( User::where( 'username', 'portaldup-second' )->first() );
+        Mail::assertNothingSent();
+
+        // the lookup the caller is meant to make, and the link it is meant to create instead:
+        $this->api()->getJson( self::BASE . '/user?email=' . urlencode( $order[ 'email' ] ) )
+            ->assertJsonPath( 'users.0.id', $user->id );
+
+        $this->api()->postJson( self::BASE . "/member/{$b->id}/user/{$user->id}", [ 'privs' => User::AUTH_CUSTUSER ] )
+            ->assertStatus( 201 );
+
+        $this->api()->postJson( self::BASE . "/member/{$b->id}/user", array_merge( $order, [ 'existing_email' => 'sometimes' ] ) )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'existing_email' ] );
+
+        // an unknown address, and the default and explicit `allow`, create the user:
+        $this->api()->postJson( self::BASE . "/member/{$b->id}/user", array_merge( $order,
+            [ 'username' => 'portaldup-other', 'email' => 'other@portal-dup.example', 'existing_email' => 'refuse' ] ) )
+            ->assertStatus( 201 );
+
+        $this->api()->postJson( self::BASE . "/member/{$b->id}/user", $order )->assertStatus( 201 );
+
+        $this->api()->postJson( self::BASE . "/member/{$b->id}/user", array_merge( $order,
+            [ 'username' => 'portaldup-third', 'existing_email' => 'allow' ] ) )
+            ->assertStatus( 201 );
+
+        $this->assertSame( 3, User::whereRaw( 'LOWER(email) = ?', [ 'noc@portal-dup.example' ] )->count() );
+    }
+
     public function testTheListFilters(): void
     {
         $a = $this->createMember( 'portalfilta' );

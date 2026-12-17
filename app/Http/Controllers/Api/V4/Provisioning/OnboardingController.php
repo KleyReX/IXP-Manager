@@ -55,6 +55,7 @@ use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\ReferenceConflict;
 use IXP\Support\Provisioning\UniqueIndex;
+use IXP\Support\Provisioning\UsersByEmail;
 
 /**
  * Provisioning API - Onboarding Controller
@@ -123,6 +124,9 @@ class OnboardingController extends Common
     /**
      * Provision a member, and optionally a user and a connection.
      *
+     * With `user.existing_email: refuse`, an address which has an account already is a 409 with
+     * the ids of its users, and nothing is created - as at POST member/{cust}/user.
+     *
      * @param  StoreOnboarding  $r
      *
      * @return JsonResponse
@@ -134,6 +138,13 @@ class OnboardingController extends Common
 
         if( $repeat = $this->answerRepeat( $r, $reference ) ) {
             return $repeat;
+        }
+
+        // after the replay, so that a retry of an order which created the user is not refused
+        // for that very user:
+        if( $r->has( 'user' ) && ( $refusal = UsersByEmail::refusal( $r->input( 'user.existing_email' ),
+                (string)$r->input( 'user.email' ), 'user.existing_email' ) ) ) {
+            return response()->json( $refusal, 409 );
         }
 
         try {

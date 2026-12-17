@@ -55,7 +55,10 @@ use IXP\Models\{
 };
 
 use IXP\Support\Provisioning\Presenters\UserPresenter;
-use IXP\Support\Provisioning\Superusers;
+use IXP\Support\Provisioning\{
+    Superusers,
+    UsersByEmail
+};
 
 /**
  * Provisioning API - Portal User Controller
@@ -116,7 +119,8 @@ class PortalUserController extends Controller
      * Above all the lookup by email: User\Store does not require a unique address, so before
      * creating a user the caller should ask whether the person already has an account, and link
      * that one to the member instead - the check-email step of the web's create wizard
-     * (UserController::createCheckEmail()).
+     * (UserController::createCheckEmail()). Creating a user with `existing_email: refuse` makes
+     * the server check the same, by the same match (UsersByEmail).
      *
      * Query parameters, all optional and combined with AND:
      *   email     exact address, case-insensitive (validated as CheckEmail validates it)
@@ -157,9 +161,7 @@ class PortalUserController extends Controller
         $limit = (int)( $v[ 'limit' ] ?? 100 );
 
         $users = User::query()
-            // LOWER() rather than relying on the column's collation: the web edit stores an
-            // address as typed, so the same person's address may be cased either way
-            ->when( isset( $v[ 'email' ] ), fn( Builder $q ) => $q->whereRaw( 'LOWER(email) = ?', [ strtolower( $v[ 'email' ] ) ] ) )
+            ->when( isset( $v[ 'email' ] ), fn( Builder $q ) => UsersByEmail::constrain( $q, $v[ 'email' ] ) )
             ->when( isset( $v[ 'username' ] ), fn( Builder $q ) => $q->where( 'username', $v[ 'username' ] ) )
             ->when( isset( $v[ 'q' ] ), function( Builder $q ) use ( $v ) {
                 // a % or _ in the search term is meant literally, not as a wildcard:

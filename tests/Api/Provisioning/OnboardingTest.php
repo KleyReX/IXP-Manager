@@ -774,6 +774,33 @@ class OnboardingTest extends TestCase
     }
 
     /**
+     * As at POST member/{cust}/user, the order may ask the server to refuse an address which
+     * has an account already - and then nothing of the order is created. A retry of an order
+     * which created the user is replayed, not refused for that user.
+     */
+    public function testOnboardingCanRefuseAKnownAddress(): void
+    {
+        $existing = $this->getCustUser();
+
+        $order = $this->order( 'dup', [ 'user' => [ 'email' => strtoupper( $existing->email ), 'existing_email' => 'refuse' ] ] );
+        unset( $order[ 'connection' ] );
+
+        $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'user_ids', [ $existing->id ] )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'user.existing_email=allow' ) );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'dup' )->first() );
+        $this->assertNull( User::where( 'username', self::PREFIX . 'dupuser' )->first() );
+
+        $order = $this->order( 'dup2', [ 'user' => [ 'existing_email' => 'refuse' ] ] );
+        unset( $order[ 'connection' ] );
+
+        $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
+        $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 200 )->assertJsonPath( 'created', false );
+    }
+
+    /**
      * A resold member with no reseller named must be refused, as at the dedicated endpoint -
      * rather than being silently created without the reseller link.
      */

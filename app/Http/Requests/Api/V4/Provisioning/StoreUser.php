@@ -27,7 +27,10 @@ use Illuminate\Validation\Validator;
 use IXP\Http\Requests\Api\V4\Provisioning\Concerns\StripsInputKeys;
 use IXP\Http\Requests\User\Store;
 use IXP\Models\Customer;
-use IXP\Support\Provisioning\Superusers;
+use IXP\Support\Provisioning\{
+    Superusers,
+    UsersByEmail
+};
 
 /**
  * Provisioning API - StoreUser request
@@ -39,6 +42,10 @@ use IXP\Support\Provisioning\Superusers;
  * controller inverts (UserController@store: `$user->disabled = $r->disabled ? 0 : 1`), which
  * reads as a bug and is at best surprising. Rather than reproduce that inversion, the API
  * takes an `enabled` boolean and the controller writes the `disabled` column from it.
+ *
+ * It also adds `existing_email`, `allow` (the default) or `refuse`: whether a user may be
+ * created for an address which already has an account. The web leaves that question to its
+ * create wizard, which asks first; see UsersByEmail.
  *
  * The inherited withValidator() refuses superuser privileges on a member which is not
  * internal. On top of that, superuser privileges are refused altogether unless this API
@@ -62,7 +69,8 @@ class StoreUser extends Store
     public static function delta(): array
     {
         return [
-            'enabled' => 'boolean',
+            'enabled'        => 'boolean',
+            'existing_email' => UsersByEmail::RULE,
         ];
     }
 
