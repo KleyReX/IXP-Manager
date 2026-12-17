@@ -27,7 +27,8 @@ use PDOException, RuntimeException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\{
     DB,
-    Log
+    Log,
+    Mail
 };
 
 use IXP\Models\{
@@ -697,5 +698,33 @@ class RecorderTest extends TestCase
         $this->assertStringNotContainsString( '192.0.2.44', json_encode( $without ) );
         $this->assertSame( [ '192.0.2.44' ], array_values( array_unique( array_column( $with[ 'data' ][ 'links' ], 'last_login_from' ) ) ) );
         $this->assertSame( [ '/name' ], $this->changedPaths( $with ), 'switching the setting is no change of the user' );
+    }
+
+    /**
+     * The webhooks do not hang on the welcome email: a user created without it is announced
+     * all the same.
+     */
+    public function testAUserCreatedWithoutTheWelcomeEmailIsAnnounced(): void
+    {
+        $this->enableWebhooks();
+        Mail::fake();
+
+        $id = $this->provisioning( 'POST', 'member/2/user', [
+            'name'                  => 'Webhook Quiet User',
+            'username'              => 'whquietuser',
+            'email'                 => 'whquiet@example.com',
+            'privs'                 => User::AUTH_CUSTUSER,
+            'send_welcome_email'    => false,
+        ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'skipped' )
+            ->json( 'user.id' );
+
+        Mail::assertNothingSent();
+
+        $event = $this->onlyEnvelope( 'user.created' );
+
+        $this->assertSame( $id, $event[ 'resource' ][ 'id' ] );
+        $this->assertSame( 'whquietuser', $event[ 'data' ][ 'username' ] );
     }
 }
