@@ -409,6 +409,32 @@ class ConnectionLockingTest extends TestCase
     }
 
     /**
+     * The removal locks the connection's VLAN interfaces before it deletes their MACs: the order
+     * of the VLAN interface and MAC writes, which lock an interface and then add or remove its
+     * MACs. The other way round, a MAC being added to an interface of the connection at the same
+     * moment would hold the interface and wait for the removal's lock on the MACs, while the
+     * removal waits for the interface - a deadlock.
+     */
+    public function testRemovingAConnectionLocksItsVlanInterfacesBeforeTheirMacs(): void
+    {
+        $vi  = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
+        $vli = $vi->vlanInterfaces()->firstOrFail();
+
+        $this->provisioning( 'POST', "vlan-interface/{$vli->id}/mac", [ 'mac' => '02:00:5e:0f:f0:ab' ] )->assertStatus( 201 );
+
+        $statements = $this->transactionWith( $this->transactionQueries(
+            fn() => $this->provisioning( 'DELETE', "connection/{$vi->id}" )->assertOk()
+        ), '/^delete from `virtualinterface`/' );
+
+        $lock = array_key_first( preg_grep( '/^select .* from `vlaninterface` where .*`virtualinterfaceid` = \?.* for update$/', $statements ) );
+        $macs = array_key_first( preg_grep( '/^delete from `l2address` /', $statements ) );
+
+        $this->assertNotNull( $macs, "the MACs were not deleted:\n" . implode( "\n", $statements ) );
+        $this->assertNotNull( $lock, "the VLAN interfaces were not locked:\n" . implode( "\n", $statements ) );
+        $this->assertLessThan( $macs, $lock, "the MACs were deleted before their VLAN interfaces were locked:\n" . implode( "\n", $statements ) );
+    }
+
+    /**
      * A port removed by another request after this one read the connection's ports, and before
      * it locked them - in the web UI, which takes no lock - is not torn down from that read. The
      * other end of its fanout link is another member's port: this request leaves it as it is,

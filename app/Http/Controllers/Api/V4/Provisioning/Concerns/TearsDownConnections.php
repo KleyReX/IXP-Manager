@@ -27,7 +27,8 @@ use Illuminate\Http\Request;
 use IXP\Models\{
     PhysicalInterface,
     SwitchPort,
-    VirtualInterface
+    VirtualInterface,
+    VlanInterface
 };
 
 /**
@@ -129,6 +130,12 @@ trait TearsDownConnections
 
             $this->deletePi( $request, $pi, false );
         }
+
+        // the VLAN interfaces before their MACs, as adding a MAC and removing a VLAN interface
+        // take them (MacAddressController::store(), VlanInterfaceController::destroy()): in the
+        // other order a MAC added to one of them meanwhile would deadlock with the delete of the
+        // MACs
+        VlanInterface::where( 'virtualinterfaceid', $vi->id )->orderBy( 'id' )->lockForUpdate()->pluck( 'id' );
 
         foreach( $vi->vlanInterfaces as $vli ) {
             $removed[ 'vlan_interfaces' ]++;
