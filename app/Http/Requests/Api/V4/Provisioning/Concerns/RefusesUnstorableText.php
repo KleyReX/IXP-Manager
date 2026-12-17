@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace IXP\Http\Requests\Api\V4\Provisioning\Concerns;
 
 /*
