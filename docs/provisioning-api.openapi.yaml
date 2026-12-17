@@ -7368,28 +7368,28 @@ paths:
         `reference` is the caller's own order identifier and makes retries safe:
 
         - First call with a new reference: `201`, `created: true`, plus the ids created.
-        - Any later call with the same reference: **`200`**, `created: false`, the member the
-          first call produced, and `user` and `connection` when the first call created them and
-          they still exist. A caller which timed out never saw the first response; the replay
-          is the quickest way to learn those ids (`GET /member/{cust}/user` and
-          `GET /member/{cust}/connection` list them too). References recorded by earlier
-          versions of this API carry the member only.
+        - A repeat of that order under the same reference, with a key of the same user:
+          **`200`**, `created: false`, the member the first call produced, and `user` and
+          `connection` when the first call created them and they still exist. A caller which
+          timed out never saw the first response; the replay is the quickest way to learn those
+          ids (`GET /member/{cust}/user` and `GET /member/{cust}/connection` list them too).
+          References recorded by earlier versions of this API carry the member only.
         - A repeat has to be one: the same order, sent with a key of the same user. The body
           without `reference` is compared with the first call's; the order of keys, a number
           sent as a string, a boolean sent as `1` or `0`, a key sent as `null` or left out and
           `member.duplicate_asn` make no difference, anything else does. A known reference with a
           different order or from another user's key is **`409`** and creates nothing — an
           ordering system which reuses an order number is not told that another order's member is
-          its own.
-          References recorded before this comparison are compared by user only.
+          its own. References recorded before this comparison are compared by user only.
 
         The check runs twice. `ShortCircuitKnownReference` middleware answers before validation
         even runs, because by the time a caller retries, the `shortname` it asks for exists and
         validation would otherwise reject the retry with "that name is taken" — technically true
         and useless in practice. A different order under a known reference is refused there
-        too, so that the answer does not depend on what the two orders have in common. The controller keeps its own check for the window between two
-        simultaneous retries, where both pass the middleware before either commits - also when
-        the second one waited for the first's lock on the AS number and then found its member.
+        too, so that the answer does not depend on what the two orders have in common. The
+        controller keeps its own check for the window between two simultaneous retries, where
+        both pass the middleware before either commits - also when the second one waited for
+        the first's lock on the AS number and then found its member.
 
         **Without a reference, a retry creates no second member.** It is refused - with `422` for
         the `shortname`, which is unique and which the member the first call created has, or with
