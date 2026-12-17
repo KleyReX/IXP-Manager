@@ -72,7 +72,7 @@ place of a key, and not alongside one either: the cookies of a request carrying 
 discarded before the session starts, so a logged-in superuser's browser cannot vouch for a key
 that is wrong.
 
-Three operational points:
+Four operational points:
 
 - **Keys expire after at most 12 months** (`ixp_fe.api_keys.max_expires_duration`). An
   unattended service will fail with `401` exactly once a year unless the key is rotated.
