@@ -140,11 +140,11 @@ Route::get( 'patch-panel',      'PatchPanelController@index'     )->name( 'api-v
 Route::get( 'patch-panel/{pp}', 'PatchPanelController@show'      )->name( 'api-v4-provisioning@patch-panel-show'  );
 Route::get( 'patch-panel-port', 'PatchPanelPortController@index' )->name( 'api-v4-provisioning@patch-panel-ports' );
 
-// ---- irrdb ----------------------------------------------------------------
+// ---- irrdb --------------------------------------------------------------
 Route::get(  'member/{cust}/irrdb',         'MemberIrrdbController@show'    )->name( 'api-v4-provisioning@member-irrdb-show'    );
 Route::post( 'member/{cust}/irrdb/refresh', 'MemberIrrdbController@refresh' )->name( 'api-v4-provisioning@member-irrdb-refresh' );
 
-// ---- notes ----------------------------------------------------------------
+// ---- notes --------------------------------------------------------------
 Route::get(    'member/{cust}/note', 'NoteController@index'   )->name( 'api-v4-provisioning@note-index'   );
 Route::post(   'member/{cust}/note', 'NoteController@store'   )->name( 'api-v4-provisioning@note-store'   );
 Route::get(    'note/{cn}',          'NoteController@show'    )->name( 'api-v4-provisioning@note-show'    );
