@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace Tests\Http\Requests\Customer;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use IXP\Http\Requests\Customer\Store;
 use IXP\Models\Customer;
@@ -63,5 +64,52 @@ class StoreTest extends TestCase
 
         $request = $this->resolveFormRequest(Store::class, 'customer@store', [], $data, $this->getSuperUser());
         $this->assertSame( 'short', $request->validated()[ 'shortname' ] );
+    }
+
+    /**
+     * A customer whose shortname predates the format check, edited through the web form.
+     *
+     * @return array{0: Customer, 1: array<string,string>}
+     */
+    private function legacyCustomer( string $shortname ): array
+    {
+        $cust = Customer::where( 'shortname', 'imagine' )->firstOrFail();
+
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [ 'shortname' => $shortname ] );
+
+        return [ $cust, [
+            'name' => $cust->name,
+            'type' => (string) Customer::TYPE_ASSOCIATE,
+            'shortname' => $shortname,
+            'datejoin' => '2025-01-01',
+            'status' => (string) Customer::STATUS_NORMAL,
+            'abbreviatedName' => 'Test',
+        ] ];
+    }
+
+    public function testAnUnchangedShortnameIsNotCheckedForTheFormat(): void
+    {
+        [ $cust, $data ] = $this->legacyCustomer( 'Legacy-Net.1' );
+
+        $request = $this->resolveFormRequest(Store::class, 'customer@update', [ 'cust' => $cust->id ], $data, $this->getSuperUser());
+        $this->assertSame( 'Legacy-Net.1', $request->validated()[ 'shortname' ] );
+    }
+
+    public function testAChangedShortnameIsCheckedForTheFormat(): void
+    {
+        [ $cust, $data ] = $this->legacyCustomer( 'Legacy-Net.1' );
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The shortname format is invalid');
+        $this->resolveFormRequest(Store::class, 'customer@update', [ 'cust' => $cust->id ], array_merge( $data, [ 'shortname' => 'legacy-net' ] ), $this->getSuperUser());
+    }
+
+    public function testAnUnchangedShortnameIsStillCheckedForItsLength(): void
+    {
+        [ $cust, $data ] = $this->legacyCustomer( str_repeat( 'a', 31 ) );
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The shortname must not be greater than 30 characters');
+        $this->resolveFormRequest(Store::class, 'customer@update', [ 'cust' => $cust->id ], $data, $this->getSuperUser());
     }
 }

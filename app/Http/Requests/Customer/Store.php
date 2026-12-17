@@ -63,10 +63,16 @@ class Store extends FormRequest
      */
     public function rules(): array
     {
+        // Customers created before the format was enforced may hold a shortname which does not
+        // match it. Check the format when a shortname is set or changed, so that such a customer
+        // can still be edited without renaming it first:
+        $shortnameFormat = $this->cust instanceof Customer && $this->input( 'shortname' ) === $this->cust->shortname
+            ? '' : '|regex:/^[a-z0-9]+$/';
+
         $validateCommonDetails = [
             'name'                  => 'required|string|max:255',
             'type'                  => 'required|integer|in:' . implode( ',', array_keys( Customer::$CUST_TYPES_TEXT ) ),
-            'shortname'             => 'required|string|max:30|regex:/^[a-z0-9]+$/|unique:cust,shortname'. ( $this->cust ? ','. $this->cust->id : '' ),
+            'shortname'             => 'required|string|max:30' . $shortnameFormat . '|unique:cust,shortname'. ( $this->cust ? ','. $this->cust->id : '' ),
             'corpwww'               => 'nullable|url|max:255',
             'datejoin'              => 'required|date',
             'dateleft'              => 'nullable|date',
