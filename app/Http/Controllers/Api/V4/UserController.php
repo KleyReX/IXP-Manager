@@ -49,9 +49,14 @@ class UserController extends Controller
     /**
      * API call to get users as JSON
      *
-     * Names the columns rather than emitting the whole row. $hidden on the model already
-     * keeps the password hash out of the serialisation; selecting explicitly means a column
-     * added later - and any sensitivity it carries - does not appear here by accident.
+     * Names the columns rather than emitting the whole row: id, custid, username, email, name,
+     * authorisedMobile, uid, disabled, peeringdb_id, created_at and updated_at. The other
+     * columns of the user table are not returned: the password hash, lastupdatedby, creator,
+     * extra_attributes, prefs and the login lockout state (password_fail_count,
+     * no_login_until, password_last_fail_at, logins_throttled_notified_at). $hidden on the
+     * model already keeps the password hash out of the serialisation; selecting explicitly
+     * means a column added later - and any sensitivity it carries - does not appear here by
+     * accident.
      *
      * @param int|null $priv Optionally limit to users of given privilege
      *

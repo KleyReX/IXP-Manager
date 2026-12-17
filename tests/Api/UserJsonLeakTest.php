@@ -22,16 +22,14 @@ namespace Tests\Api;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Support\Facades\Schema;
+
 use IXP\Models\User;
 use Tests\TestCase;
 
 /**
- * A serialised user must never carry the password hash.
- *
- * `GET admin/api/v4/user/json` answered with `User::byPrivs()->get()->toArray()`, and the
- * model declared no $hidden - so the endpoint returned the bcrypt hash of every user of every
- * customer. It sits in routes/apiv4-ext-auth-superuser.php: reachable with an API key, with
- * no CSRF token in the way.
+ * What the user endpoints of API v4 return: `user/json` the users without their password hash,
+ * `user/formatted` the hash its templates exist to hand to console servers and RADIUS.
  *
  * @author     KleyReX
  * @category   IXP
@@ -41,6 +39,22 @@ use Tests\TestCase;
  */
 class UserJsonLeakTest extends TestCase
 {
+    /**
+     * The columns user/json returns, as UserController::json() names them.
+     */
+    private const array JSON_FIELDS = [
+        'id', 'custid', 'username', 'email', 'name', 'authorisedMobile', 'uid', 'disabled',
+        'peeringdb_id', 'created_at', 'updated_at',
+    ];
+
+    /**
+     * The columns of the user table user/json leaves out.
+     */
+    private const array JSON_OMITTED = [
+        'password', 'lastupdatedby', 'creator', 'extra_attributes', 'prefs', 'password_fail_count',
+        'no_login_until', 'password_last_fail_at', 'logins_throttled_notified_at',
+    ];
+
     public function test_the_user_endpoint_does_not_return_password_hashes(): void
     {
         $response = $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
@@ -50,25 +64,48 @@ class UserJsonLeakTest extends TestCase
 
         $users = $response->json();
 
-        $this->assertNotEmpty( $users, 'ohne Benutzer beweist dieser Test nichts' );
+        $this->assertNotEmpty( $users, 'without users this test proves nothing' );
 
         foreach( $users as $user ) {
             $this->assertArrayNotHasKey( 'password', $user );
         }
 
         // and not anywhere in the raw body either - a differently named key would still leak
-        $this->assertStringNotContainsString( '$2y$', $response->getContent(), 'bcrypt-Hash im Antworttext' );
+        $this->assertStringNotContainsString( '$2y$', $response->getContent(), 'bcrypt hash in the response body' );
+    }
+
+    /**
+     * user/json returns the columns it names, and only those: not the password hash, nor
+     * lastupdatedby, creator, extra_attributes, prefs or the login lockout state.
+     */
+    public function test_the_user_endpoint_returns_the_documented_fields(): void
+    {
+        $users = $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->get( '/admin/api/v4/user/json' )
+            ->assertStatus( 200 )
+            ->json();
+
+        $this->assertNotEmpty( $users, 'without users this test proves nothing' );
+
+        foreach( $users as $user ) {
+            $this->assertEqualsCanonicalizing( self::JSON_FIELDS, array_keys( $user ) );
+        }
+
+        $this->assertSame( User::byPrivs()->count(), count( $users ) );
+
+        $this->assertEqualsCanonicalizing( array_merge( self::JSON_FIELDS, self::JSON_OMITTED ), Schema::getColumnListing( 'user' ),
+            'the user table has changed: decide whether user/json returns the new column, and say so in UserController::json()' );
     }
 
     /**
      * The guard belongs on the model, so that anything serialising a user is covered - not
-     * only the one endpoint which was found to leak.
+     * only this one endpoint.
      */
     public function test_serialising_a_user_never_includes_the_password(): void
     {
         $user = User::firstOrFail();
 
-        $this->assertNotEmpty( $user->password, 'der Testbenutzer hat kein Passwort gesetzt' );
+        $this->assertNotEmpty( $user->password, 'the test user has no password' );
 
         $this->assertArrayNotHasKey( 'password', $user->toArray() );
         $this->assertStringNotContainsString( '$2y$', $user->toJson() );
@@ -90,14 +127,22 @@ class UserJsonLeakTest extends TestCase
 
     /**
      * The formatted endpoint exists to hand password hashes to console servers. It must not
-     * have been broken by hiding the attribute.
+     * have been broken by hiding the attribute: each user's entry carries that user's hash.
      */
     public function test_the_formatted_endpoint_still_emits_what_it_is_for(): void
     {
-        $response = $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
-            ->get( '/admin/api/v4/user/formatted' );
+        $user = $this->getSuperUser();
 
-        $response->assertStatus( 200 );
-        $this->assertNotEmpty( $response->getContent() );
+        $this->assertStringStartsWith( '$2y$', $user->password, 'the test user has no bcrypt hash' );
+
+        $body = $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->get( '/admin/api/v4/user/formatted?users=' . $user->username )
+            ->assertStatus( 200 )
+            ->getContent();
+
+        $this->assertStringContainsString( "user={$user->username} {", $body );
+        $this->assertStringContainsString( 'login = des "' . $user->password . '"', $body );
+        $this->assertStringContainsString( 'pap = des "' . $user->password . '"', $body );
+        $this->assertStringNotContainsString( 'des "$2y"', $body, 'an entry without its hash' );
     }
 }
