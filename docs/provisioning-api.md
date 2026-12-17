@@ -273,7 +273,8 @@ sent back unchanged is accepted, so a member read with `GET` can be sent back as
 
 The response is the member as `GET /member/{cust}` returns it, plus `changed`: the attributes
 which actually changed, empty if the PATCH matched what was stored. `true` and `false` match a
-stored `1` and `0`. A PATCH which changes nothing writes nothing — `lastupdatedby` and
+stored `1` and `0`, and `false` matches an `activepeeringmatrix` stored as `NULL`, which `GET`
+shows as `false`. A PATCH which changes nothing writes nothing — `lastupdatedby` and
 `updated_at` stay as they are, so a replayed request does not put the member into
 `updated_since`. Fields outside the edit form (`id`, `creator`, the company detail ids, ...) are
 ignored.

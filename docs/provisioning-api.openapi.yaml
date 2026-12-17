@@ -657,7 +657,8 @@ paths:
         ignored; a `cust` or `id` key is removed before validation, as at `POST /member`. A
         change is attributed to the key's owner (`lastupdatedby`). A PATCH which changes nothing
         writes nothing - neither `lastupdatedby` nor `updated_at` - and `true` / `false` match a
-        stored `1` / `0`.
+        stored `1` / `0`; `false` also matches an `activepeeringmatrix` stored as `NULL`, which
+        `GET` shows as `false`.
 
         **The member of the key's own user cannot be deactivated here.** `ApiAuthenticate`
         refuses the key of a user whose default member is suspended or has left, so a change

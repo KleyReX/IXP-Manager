@@ -536,6 +536,36 @@ class MemberUpdateTest extends TestCase
         $this->assertNotSame( '2026-01-02 03:04:05', $after->updated_at );
     }
 
+    /**
+     * `activepeeringmatrix` may be NULL - a member created without it has it so - and GET shows
+     * that as false. Sent back as false, as a caller which read the member would, it is no
+     * change either.
+     */
+    public function testFalseMatchesAFlagStoredAsNull(): void
+    {
+        $cust = $this->createMember( 'provupdnull' );
+
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [
+            'activepeeringmatrix' => null, 'updated_at' => '2026-01-02 03:04:05',
+        ] );
+
+        $before = (array)DB::table( 'cust' )->where( 'id', $cust->id )->first();
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->getJson( "/admin/api/v4/provisioning/member/{$cust->id}" )
+            ->assertJsonPath( 'member.activepeeringmatrix', false );
+
+        $this->patchMember( $cust->id, [ 'activepeeringmatrix' => false ] )
+            ->assertOk()->assertJsonPath( 'changed', [] );
+
+        $this->assertEquals( $before, (array)DB::table( 'cust' )->where( 'id', $cust->id )->first() );
+
+        $this->patchMember( $cust->id, [ 'activepeeringmatrix' => true ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'activepeeringmatrix' ] );
+
+        $this->assertSame( 1, (int)$cust->fresh()->activepeeringmatrix );
+    }
+
     public function testUnknownMemberIs404(): void
     {
         $this->patchMember( 99999999, [ 'dateleave' => '2026-11-01' ] )->assertNotFound();

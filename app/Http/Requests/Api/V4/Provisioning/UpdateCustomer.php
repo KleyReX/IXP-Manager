@@ -169,7 +169,9 @@ class UpdateCustomer extends StoreCustomer
      * written or cleared, as on the web. Neither sent, the reseller is not written at all.
      *
      * The boolean columns are normalised to 0/1: the `boolean` rule also passes true, false and
-     * their string forms, and Eloquent would count `true` against a stored 1 as a change.
+     * their string forms, and Eloquent would count `true` against a stored 1 as a change. False
+     * is not written to a flag stored as NULL: that reads as false - GET shows it so - and a
+     * caller sending back what it read would otherwise change the member.
      *
      * @return array<string,mixed>
      */
@@ -177,10 +179,17 @@ class UpdateCustomer extends StoreCustomer
     {
         $sent       = $this->sent();
         $attributes = array_intersect_key( $this->validated(), array_flip( array_diff( $sent, [ 'isResold', 'reseller' ] ) ) );
+        $cust       = $this->route( 'cust' );
 
         foreach( self::FLAGS as $flag ) {
-            if( isset( $attributes[ $flag ] ) ) {
-                $attributes[ $flag ] = (int)(bool)$attributes[ $flag ];
+            if( !isset( $attributes[ $flag ] ) ) {
+                continue;
+            }
+
+            $attributes[ $flag ] = (int)(bool)$attributes[ $flag ];
+
+            if( $attributes[ $flag ] === 0 && $cust instanceof Customer && $cust->getRawOriginal( $flag ) === null ) {
+                unset( $attributes[ $flag ] );
             }
         }
 
