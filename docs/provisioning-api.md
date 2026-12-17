@@ -464,6 +464,9 @@ the real request.
 
 **Refused with `409`, and nothing changed:**
 
+- **The member is of type `3`, *Internal*** - the exchange itself: route servers, monitoring,
+  its own equipment. Its addresses and ports would be free for the next order while still in
+  use. If such a member really is to go, change its type first (`PATCH /member/{cust}`).
 - **A connection of the member belongs to a core bundle** - the exchange's own backbone, which
   `DELETE /connection/{vi}` refuses as well. Remove the core bundle in the web interface first.
 - **The member is the default member of the API key's own user**, and the offboarding would
@@ -1825,4 +1828,4 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   a port or a VLAN interface); the LAG rules of a connection; the last physical interface or the
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
   last member link, or a link which exists already; billing managed by a reseller; a welcome email
-  to a disabled user or one without an address; a connection of the member in a core bundle at `POST /member/{cust}/offboard`; and anything which would lock the API key out.
+  to a disabled user or one without an address; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; and anything which would lock the API key out.

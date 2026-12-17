@@ -513,11 +513,40 @@ class OffboardingTest extends TestCase
     }
 
     /**
+     * An internal member stands for the exchange itself - route servers, monitoring, its own
+     * kit. Releasing its addresses would hand them to the next order while they are still in
+     * use: 409, before anything is written, and a dry run says so too. Once its type is changed
+     * it can be offboarded.
+     */
+    public function testAnInternalMemberIsRefused(): void
+    {
+        $cust = $this->createMember( 'offbinternal', [ 'type' => Customer::TYPE_INTERNAL ] );
+        $vi   = $this->createConnection( $cust->id, $this->freePort( 1 ) );
+
+        $before = $this->snapshot();
+
+        foreach( [ [], [ 'dry_run' => true ], [ 'dateleave' => now()->addDays( 30 )->format( 'Y-m-d' ) ] ] as $body ) {
+            $this->offboard( $cust->id, $body )
+                ->assertStatus( 409 )
+                ->assertJsonPath( 'message', fn( $m ) => str_contains( $m, 'Internal' ) && str_contains( $m, 'Nothing was changed' ) );
+        }
+
+        $this->assertEquals( $before, $this->snapshot(), 'a refused offboarding must change nothing' );
+
+        $this->provisioning( 'PATCH', "member/{$cust->id}", [ 'type' => Customer::TYPE_FULL ] )->assertOk();
+
+        $this->offboard( $cust->id )->assertOk()->assertJsonPath( 'removed.connections.0.id', $vi->id );
+    }
+
+    /**
      * A connection of a core bundle is refused by DELETE connection/{vi}; here it refuses the
-     * whole offboarding, before anything is written.
+     * whole offboarding, before anything is written. INEX, which has one, is internal - refused
+     * for that already - so it is made a full member here.
      */
     public function testACoreBundleConnectionRefusesTheWholeOffboarding(): void
     {
+        DB::table( 'cust' )->where( 'id', self::INEX )->update( [ 'type' => Customer::TYPE_FULL ] );
+
         $before = $this->snapshot();
 
         $this->offboard( self::INEX )

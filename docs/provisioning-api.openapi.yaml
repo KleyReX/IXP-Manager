@@ -2031,6 +2031,9 @@ paths:
           description: |
             Refused, and nothing was changed - a dry run answers the same:
 
+            - the member is of type 3, Internal - the exchange itself, whose addresses and ports
+              would be free for the next order while still in use. Change its type first if it
+              really is to go;
             - a connection of the member belongs to a core bundle, which
               `DELETE /connection/{vi}` refuses as well;
             - the member is the default member of the API key's own user and the offboarding
@@ -2042,6 +2045,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               examples:
+                internal:
+                  summary: an internal member
+                  value:
+                    message: "This member is of type Internal: it stands for the exchange itself - route servers, monitoring, its own equipment - and its addresses and ports would be free for the next order while still in use. Nothing was changed. If it really is to go, change its type first (PATCH member/{cust})."
                 coreBundle:
                   summary: a connection in a core bundle
                   value:

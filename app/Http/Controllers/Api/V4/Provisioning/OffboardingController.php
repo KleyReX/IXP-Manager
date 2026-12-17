@@ -66,7 +66,7 @@ use IXP\Support\Provisioning\Presenters\{
  * (TearsDownConnections, hence this class extends Interfaces\Common for deletePi()). The member
  * change is PATCH member/{cust}'s as far as it goes: lastupdatedby, the cached admin dashboard
  * counts, a log line naming what changed, and the refusal to deactivate the calling key's own
- * member.
+ * member. A member of type Internal - the exchange itself - is refused outright.
  *
  * Nothing else is changed. What the offboarding leaves behind - cross-connects, route server
  * filters, users who can no longer log in, and more - is listed in `warnings`, built by
@@ -154,21 +154,30 @@ class OffboardingController extends Common
      * model is read afresh, because a deadlock retry runs this again and must not trust models a
      * rolled-back attempt has changed.
      *
-     * The order: refusals which need no write (a core bundle), the member change and the
-     * self-lockout check - which must see that change, as in PATCH member/{cust} - then the
-     * teardown, and the warnings last, so that they describe the state the request leaves.
+     * The order: refusals which need no write (an internal member, a core bundle), the member
+     * change and the self-lockout check - which must see that change, as in PATCH member/{cust} -
+     * then the teardown, and the warnings last, so that they describe the state the request
+     * leaves.
      *
      * @param  OffboardMember  $r
      * @param  Customer        $cust
      *
      * @return array<string,mixed>
      *
-     * @throws ConnectionConflict  a connection belongs to a core bundle
+     * @throws ConnectionConflict  the member is internal, or a connection belongs to a core bundle
      * @throws SelfLockout         the change would deactivate the API key owner's default member
      */
     private function offboardWithinTransaction( OffboardMember $r, Customer $cust ): array
     {
         $member = Customer::whereKey( $cust->id )->lockForUpdate()->firstOrFail();
+
+        // the model has no cast for the type, and typeInternal() compares strictly
+        if( (int)$member->type === Customer::TYPE_INTERNAL ) {
+            throw new ConnectionConflict( 'This member is of type Internal: it stands for the exchange itself - route '
+                . 'servers, monitoring, its own equipment - and its addresses and ports would be free for the next order '
+                . 'while still in use. Nothing was changed. If it really is to go, change its type first '
+                . '(PATCH member/{cust}).' );
+        }
 
         $connections = VirtualInterface::where( 'custid', $member->id )
             ->orderBy( 'id' )
