@@ -40,9 +40,9 @@ use IXP\Models\{
  *
  * There is no web request to extend: IXP Manager has no offboarding action. The web closes a
  * member by setting the leave date in the edit form, whose rule for it is misnamed (`dateleft`)
- * and so validates nothing; StoreCustomer's delta checks `dateleave` with `date`. This endpoint
- * is stricter, `Y-m-d` and a real calendar date, because a leave date which Carbon happens to
- * parse - "tomorrow", "2026-11-24 13:00" - is not what an unattended caller meant to send.
+ * and so validates nothing. This endpoint, like StoreCustomer, takes `Y-m-d` and a real calendar
+ * date only, because a leave date which Carbon happens to parse - "tomorrow",
+ * "2026-11-24 13:00" - is not what an unattended caller meant to send.
  *
  * A key this endpoint does not know is refused rather than ignored, as on GET member. Here it is
  * a matter of safety rather than convenience: a misspelt `dry_run` - `dryrun`, `dry-run` - would
