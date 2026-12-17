@@ -128,7 +128,7 @@ class Store extends FormRequest
      *
      * @return bool If false, the form is not valid
      */
-    private function checkReseller( Validator $validator ): bool
+    protected function checkReseller( Validator $validator ): bool
     {
         /** @var Customer $c */
         $c = $this->cust;
