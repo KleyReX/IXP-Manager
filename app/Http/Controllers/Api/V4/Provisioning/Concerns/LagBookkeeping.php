@@ -195,23 +195,31 @@ trait LagBookkeeping
      * (ixp_fe.interfaces.channelgroup_start / _end) on its switch is a conflict too:
      * assignChannelGroup() throws a GeneralException for it, which would otherwise be a 500.
      *
+     * For a connection being created, the conflict names the switch rather than the connection,
+     * whose id belongs to a row the rollback removes, and says that nothing was created.
+     *
      * What setBundleDetails() reports goes to AlertContainer, as on the web, together with a
      * warning about a LAG left without a bundle name (bundleNameWarning()); the controllers
      * return it as `warnings` (CollectsAlerts).
      *
      * @param  VirtualInterface  $vi
+     * @param  bool              $created  whether the connection is being created
      *
      * @return void
      *
      * @throws ConnectionConflict
      */
-    protected function settleLag( VirtualInterface $vi ): void
+    protected function settleLag( VirtualInterface $vi, bool $created = false ): void
     {
+        $nothing = $created ? 'Nothing was created.' : 'Nothing was changed.';
+
         try {
             $this->setBundleDetails( $vi );
         } catch( GeneralException $e ) {
-            throw new ConnectionConflict( 'No channel group could be assigned to the LAG of connection ' . $vi->id . ': '
-                . $e->getMessage() . '. Nothing was changed.' );
+            $switch = $vi->physicalInterfaces()->first()?->switchPort?->switcher?->name ?? 'none';
+            $lag    = $created ? "the LAG of the new connection on switch {$switch}" : "the LAG of connection {$vi->id}";
+
+            throw new ConnectionConflict( "No channel group could be assigned to {$lag}: {$e->getMessage()}. {$nothing}" );
         }
 
         $vi->save();
@@ -219,7 +227,7 @@ trait LagBookkeeping
         if( $vi->channelgroup !== null && $vi->physicalInterfaces()->count() > 0
                 && !VirtualInterfaceAggregator::validateChannelGroup( $vi ) ) {
             throw new ConnectionConflict( "Channel group {$vi->channelgroup} is already used by another connection on "
-                . 'the same switch. Nothing was changed.' );
+                . "the same switch. {$nothing}" );
         }
 
         if( $warning = self::bundleNameWarning( $vi ) ) {

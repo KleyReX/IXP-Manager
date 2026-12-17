@@ -197,7 +197,7 @@ class ConnectionController extends Common
                 $vli->save();
 
                 $vi->refresh();
-                $this->settleLag( $vi );
+                $this->settleLag( $vi, created: true );
 
                 return $vi;
             } , attempts: 3 );

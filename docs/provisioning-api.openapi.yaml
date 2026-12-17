@@ -2952,8 +2952,9 @@ paths:
                   summary: no channel group left on the switch
                   value:
                     message: >-
-                      No channel group could be assigned to the LAG of connection 501: Could not
-                      assign a free channel group number. Nothing was changed.
+                      No channel group could be assigned to the LAG of the new connection on
+                      switch swi1-fra: Could not assign a free channel group number. Nothing was
+                      created.
         '422':
           description: |
             Either the payload failed validation (`message` **and** `errors`), or the switch
@@ -5966,8 +5967,9 @@ paths:
                   summary: the connection is a LAG and no channel group is left on its switch
                   value:
                     message: >-
-                      No channel group could be assigned to the LAG of connection 501: Could not
-                      assign a free channel group number. Nothing was changed.
+                      No channel group could be assigned to the LAG of the new connection on
+                      switch swi1-fra: Could not assign a free channel group number. Nothing was
+                      created.
         '422':
           description: |
             Validation failed, or the connection section could not be provisioned. **The whole

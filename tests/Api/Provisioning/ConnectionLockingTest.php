@@ -123,6 +123,13 @@ class ConnectionLockingTest extends TestCase
         . '`switchportid` from `physicalinterface` where `virtualinterfaceid` = \? and `id` != \?\)$/';
 
     /**
+     * What a new connection is told when no channel group is left on the switch of its port. It
+     * names the switch: the connection's id is that of a row the rollback removes.
+     */
+    private const string NO_CHANNEL_GROUP = 'No channel group could be assigned to the LAG of the new connection on switch '
+        . 'switch1: Could not assign a free channel group number. Nothing was created.';
+
+    /**
      * A connection payload with LAG framing, on a free port of switch 1 in VLAN 1.
      *
      * @param  array  $overrides
@@ -233,12 +240,9 @@ class ConnectionLockingTest extends TestCase
         $payload = $this->lagConnection();
         $count   = VirtualInterface::count();
 
-        $message = $this->provisioning( 'POST', 'member/5/connection', $payload )
+        $this->provisioning( 'POST', 'member/5/connection', $payload )
             ->assertStatus( 409 )
-            ->json( 'message' );
-
-        $this->assertMatchesRegularExpression( '/^No channel group could be assigned to the LAG of connection \d+: '
-            . 'Could not assign a free channel group number\. Nothing was changed\.$/', $message );
+            ->assertJsonPath( 'message', self::NO_CHANNEL_GROUP );
 
         $this->assertSame( $count, VirtualInterface::count() );
         $this->assertNull( SwitchPort::findOrFail( $payload[ 'switchportid' ] )->physicalInterface );
@@ -254,7 +258,8 @@ class ConnectionLockingTest extends TestCase
         $count = VirtualInterface::count();
 
         $this->provisioning( 'POST', 'onboarding', $this->order( 'locktestnogroup', $this->lagConnection() ) )
-            ->assertStatus( 409 );
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', self::NO_CHANNEL_GROUP );
 
         $this->assertSame( $count, VirtualInterface::count() );
         $this->assertNull( Customer::where( 'shortname', 'locktestnogroup' )->first() );
