@@ -25,6 +25,7 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
 
 use ErrorException;
 
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -43,7 +44,8 @@ use IXP\Support\Provisioning\{
     BoundedSnmp,
     SnmpHostFactory,
     SnmpPollOutcome,
-    SnmpPollRefusal
+    SnmpPollRefusal,
+    UnsupportedCharacters
 };
 
 use IXP\Support\Provisioning\Presenters\SnmpPollPresenter;
@@ -90,6 +92,10 @@ class SnmpPollController extends Controller
      * keeps what it had written; repeating it completes it, as the next scheduled poll would.
      *
      * A dry run reads the same, with the poll's own `nosave`, and writes nothing.
+     *
+     * Text the switch reports which the database cannot store - an interface description with
+     * an emoji, for a switchport table in utf8mb3 - stops the poll at that port as well (503,
+     * `unsupported_characters`); it is the switch's, so a caller has nothing to correct.
      *
      * @param  PollSwitchPorts  $r
      * @param  Switcher         $switch
@@ -186,6 +192,12 @@ class SnmpPollController extends Controller
             throw $this->stopped( $switch, $host->aborted() ?? 'snmp_error', $written, $e->getMessage() );
         } catch( ErrorException ) {
             throw $this->stopped( $switch, $host->aborted() ?? self::INCONSISTENT_DATA, $written );
+        } catch( QueryException $e ) {
+            if( !UnsupportedCharacters::matches( $e ) ) {
+                throw $e;
+            }
+
+            throw $this->stopped( $switch, UnsupportedCharacters::REASON, $written );
         }
 
         if( ( $aborted = $host->aborted() ) !== null ) {
@@ -207,7 +219,8 @@ class SnmpPollController extends Controller
      * The 503 of a poll which stopped - and, if it had written anything by then, a line in the log.
      *
      * @param  Switcher     $switch
-     * @param  string       $reason   `no_response`, `deadline`, `snmp_error` or `inconsistent_data`
+     * @param  string       $reason   `no_response`, `deadline`, `snmp_error`, `inconsistent_data` or
+     *                                `unsupported_characters`
      * @param  bool         $written  whether the poll had written anything
      * @param  string|null  $error    what OSS_SNMP reported - it names the OID, never the community
      *
@@ -223,6 +236,9 @@ class SnmpPollController extends Controller
                 . SnmpHostFactory::deadline() . ' seconds (IXP_API_PROVISIONING_SNMP_POLL_DEADLINE).',
             self::INCONSISTENT_DATA  => "Switch {$switch->name} answered the SNMP requests of the poll with tables which "
                 . 'do not fit together - an interface added or removed while they were read, say. The poll stopped there.',
+            UnsupportedCharacters::REASON => "Switch {$switch->name} reported text - the name or description of an interface, "
+                . 'say - with characters the database cannot store: characters outside the Basic Multilingual Plane, '
+                . 'such as emoji, or bytes which are not UTF-8. The poll stopped there.',
             // OSS_SNMP reports every failed request alike: one the switch answered with an
             // error, and one which was never sent - for a hostname which cannot be resolved, say
             default                  => "An SNMP request to switch {$switch->name} ({$switch->hostname}) failed"
@@ -234,8 +250,11 @@ class SnmpPollController extends Controller
             Log::warning( "Provisioning API: SNMP poll of switch {$switch->name} (id {$switch->id}) stopped ({$reason}) "
                 . 'after it had begun to write, as ' . Auth::user()->username );
 
-            $message .= ' What the poll had written by then stays: repeat it once the switch answers'
-                . ( $reason === self::INCONSISTENT_DATA ? ' consistently' : '' ) . ', which completes it.';
+            $message .= $reason === UnsupportedCharacters::REASON
+                ? ' What the poll had written by then stays. A repeat stops at the same place until the text is changed on '
+                    . "the switch, or the database's tables are converted to utf8mb4."
+                : ' What the poll had written by then stays: repeat it once the switch answers'
+                    . ( $reason === self::INCONSISTENT_DATA ? ' consistently' : '' ) . ', which completes it.';
         } else {
             $message .= ' Nothing was changed.';
         }

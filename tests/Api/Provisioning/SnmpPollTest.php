@@ -60,6 +60,7 @@ use IXP\Support\Provisioning\Presenters\SwitchPresenter;
 
 use Tests\Api\Provisioning\Concerns\{
     FakesSnmp,
+    ProbesTextStorage,
     ScriptedSnmp,
     UsesSecondConnection
 };
@@ -82,6 +83,7 @@ use Tests\TestCase;
 class SnmpPollTest extends TestCase
 {
     use FakesSnmp;
+    use ProbesTextStorage;
     use UsesSecondConnection;
 
     private Switcher $switch;
@@ -784,6 +786,58 @@ class SnmpPollTest extends TestCase
             ->assertJsonPath( 'changed.0.previous', [ 'name' => null, 'if_name' => null ] );
 
         $this->assertSame( 'Ethernet3/1.501', $three->fresh()->name );
+    }
+
+    /**
+     * Text of the switch which the database cannot store - an emoji in an interface's
+     * description, for a switchport table in utf8mb3 - stops the poll at that port, as MySQL 8
+     * refuses the statement: 503 with `unsupported_characters`, not a 500. The caller has nothing
+     * to correct; what the poll had written by then stays, and a repeat stops at the same port.
+     */
+    public function testTextTheDatabaseCannotStoreStopsThePoll(): void
+    {
+        Log::spy();
+
+        $this->fakeSnmp( self::ifMib( self::interfaces() ) );
+
+        SwitchPort::saving( function( SwitchPort $sp ): void {
+            if( (int)$sp->ifIndex === 2 ) {
+                throw UnsupportedCharactersTest::refusal();
+            }
+        } );
+
+        $this->poll( $this->switch )->assertStatus( 503 )->assertExactJson( [
+            'message' => 'Switch snmp-test-sw reported text - the name or description of an interface, say - with characters '
+                . 'the database cannot store: characters outside the Basic Multilingual Plane, such as emoji, or bytes which '
+                . 'are not UTF-8. The poll stopped there. What the poll had written by then stays. A repeat stops at the same '
+                . "place until the text is changed on the switch, or the database's tables are converted to utf8mb4.",
+            'reason'  => 'unsupported_characters',
+        ] );
+
+        Log::shouldHaveReceived( 'warning' )->once()->with( "Provisioning API: SNMP poll of switch snmp-test-sw (id {$this->switch->id}) "
+            . 'stopped (unsupported_characters) after it had begun to write, as travis' );
+
+        $this->assertSame( 9000, (int)$this->one->fresh()->ifMtu, 'the port before it was written' );
+    }
+
+    /**
+     * The same with the database's own character set: where switchport.name cannot store an
+     * emoji and the database refuses it - MySQL 8 with the v5 schema's utf8mb3 - the poll stops
+     * with 503; where it stores it, or `?` for it, the poll goes on.
+     */
+    public function testAnEmojiInADescriptionOfTheSwitch(): void
+    {
+        $this->fakeSnmp( self::ifMib( self::interfaces( [ 2 => [ 'descr' => 'Ethernet2 🚀' ] ] ) ) );
+
+        $probe    = $this->probeText( 'switchport', 'name', $this->two->id, 'Ethernet2 🚀' );
+        $response = $this->poll( $this->switch );
+
+        if( $probe === self::REFUSED ) {
+            $response->assertStatus( 503 )->assertJsonPath( 'reason', 'unsupported_characters' );
+        } else {
+            $response->assertOk();
+            $this->assertSame( $probe === self::STORED ? 'Ethernet2 🚀' : 'Ethernet2 ?', $this->two->fresh()->name );
+        }
     }
 
     /**
