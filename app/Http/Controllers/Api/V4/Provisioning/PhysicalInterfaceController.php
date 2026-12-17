@@ -30,7 +30,11 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Database\UniqueConstraintViolationException;
 
-use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\LagBookkeeping;
+use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\{
+    CollectsAlerts,
+    LagBookkeeping,
+    TearsDownConnections
+};
 use IXP\Http\Controllers\Interfaces\Common;
 
 use IXP\Http\Requests\Api\V4\Provisioning\{
@@ -70,6 +74,9 @@ use IXP\Support\Provisioning\Presenters\PhysicalInterfacePresenter;
  * are ConnectionController::switchPortRejection(), the gate POST member/{cust}/connection and
  * onboarding use.
  *
+ * Every write answers `warnings` as well: what setBundleDetails() reported about the LAG, and
+ * what a removal did to a reseller fanout link (CollectsAlerts, TearsDownConnections).
+ *
  * @see \IXP\Http\Controllers\Interfaces\PhysicalInterfaceController
  *
  * @author     KleyReX
@@ -80,7 +87,9 @@ use IXP\Support\Provisioning\Presenters\PhysicalInterfacePresenter;
  */
 class PhysicalInterfaceController extends Common
 {
+    use CollectsAlerts;
     use LagBookkeeping;
+    use TearsDownConnections;
 
     /**
      * Relations PhysicalInterfacePresenter reads.
@@ -139,6 +148,8 @@ class PhysicalInterfaceController extends Common
 
         try {
             $pi = DB::transaction( function() use ( $r, $vi, $sp, $switchIds ) {
+                self::discardAlerts();
+
                 $this->lockConnection( $vi, $switchIds );
                 $vi->refresh();
 
@@ -173,7 +184,10 @@ class PhysicalInterfaceController extends Common
         Log::notice( "Provisioning API: added physical interface {$pi->id} on switch port {$sp->name} to connection "
             . "{$vi->id} for " . ( $vi->customer?->name ?? 'unknown' ) . ' as ' . Auth::user()->username );
 
-        return response()->json( [ 'physical_interface' => PhysicalInterfacePresenter::toArray( $pi->fresh( self::RELATIONS ) ) ], 201 );
+        return response()->json( [
+            'physical_interface'    => PhysicalInterfacePresenter::toArray( $pi->fresh( self::RELATIONS ) ),
+            'warnings'              => self::collectAlerts(),
+        ], 201 );
     }
 
     /**
@@ -230,6 +244,8 @@ class PhysicalInterfaceController extends Common
         return response()->json( [
             'physical_interface'    => PhysicalInterfacePresenter::toArray( $pi->fresh( self::RELATIONS ) ),
             'changed'               => $changed,
+            // a change of these fields raises none; the key keeps the shape of a move's answer
+            'warnings'              => [],
         ] );
     }
 
@@ -286,6 +302,8 @@ class PhysicalInterfaceController extends Common
 
         try {
             DB::transaction( function() use ( $pi, $vi, $sp, $moving, $input, $switchIds ) {
+                self::discardAlerts();
+
                 if( $vi ) {
                     $this->lockConnection( $vi, $switchIds );
                 }
@@ -325,6 +343,7 @@ class PhysicalInterfaceController extends Common
         return response()->json( [
             'physical_interface'    => PhysicalInterfacePresenter::toArray( $pi->fresh( self::RELATIONS ) ),
             'changed'               => $changed,
+            'warnings'              => self::collectAlerts(),
         ] );
     }
 
@@ -338,7 +357,8 @@ class PhysicalInterfaceController extends Common
      * two.
      *
      * The removal itself is the inherited deletePi(), fanout-aware, with no `related` flag
-     * (as DELETE connection/{vi}): a reseller's fanout interface is unlinked, not removed.
+     * (as DELETE connection/{vi}): a reseller's fanout interface is unlinked, not removed - which
+     * concerns another member's port, and is said in `warnings`, as DELETE connection/{vi} says it.
      * deletePi() calls setBundleDetails() but never saves the result, so the connection is
      * settled and saved here afterwards. Refused with 409 for an interface in a core link, as
      * on the web.
@@ -360,7 +380,11 @@ class PhysicalInterfaceController extends Common
         $switchIds = $vi ? self::switchIdsOf( $vi ) : [];
 
         try {
-            DB::transaction( function() use ( $pi, $vi, $switchIds ) {
+            $warnings = DB::transaction( function() use ( $pi, $vi, $switchIds ) {
+                self::discardAlerts();
+
+                $warnings = [];
+
                 if( $vi ) {
                     $this->lockConnection( $vi, $switchIds );
 
@@ -378,6 +402,10 @@ class PhysicalInterfaceController extends Common
                     // already detached: deletePi() would fail on the null switch port
                     $current->delete();
                 } else {
+                    if( $vi && ( $warning = self::fanoutConsequence( $vi, $current ) ) ) {
+                        $warnings[] = $warning;
+                    }
+
                     $this->deletePi( Request::create( '/', 'DELETE' ), $current, false );
                 }
 
@@ -386,6 +414,8 @@ class PhysicalInterfaceController extends Common
                     $this->setBundleDetails( $vi );
                     $vi->save();
                 }
+
+                return $warnings;
             }, attempts: 3 );
         } catch( ConnectionConflict $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 409 );
@@ -394,7 +424,7 @@ class PhysicalInterfaceController extends Common
         Log::notice( "Provisioning API: deleted physical interface {$pi->id} (switch port {$port}) of connection "
             . ( $vi?->id ?? 'none' ) . ' for ' . ( $vi?->customer?->name ?? 'unknown' ) . ' as ' . Auth::user()->username );
 
-        return response()->json( [ 'deleted' => true ] );
+        return response()->json( [ 'deleted' => true, 'warnings' => array_merge( $warnings, self::collectAlerts() ) ] );
     }
 
     /**

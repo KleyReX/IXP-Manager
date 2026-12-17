@@ -1059,6 +1059,18 @@ every connection representation carries - and `{pi}` a physical interface id fro
 `physical_interfaces`. The VLAN interfaces have endpoints of their own, described under
 *VLAN interfaces and MAC addresses*.
 
+**Every write answers `warnings`** - what it did or found which does not stop it, and which
+the caller should know; always present, empty when there is nothing to say:
+
+- IRRDB filtering on a route server client whose member has no IRRDB source - the route
+  servers will block every prefix of the member;
+- the channel group and bundle name the LAG bookkeeping assigned, and a LAG left without a
+  bundle name, which the switch configuration would name `''`;
+- what a removal did to a reseller fanout link - another member's port.
+
+The first two are the web UI's own messages, which it keeps for the next page view - which an
+API caller never has.
+
 ### Creating a connection
 
 `POST /member/{cust}/connection` creates the virtual interface, the physical interface on a
@@ -1101,7 +1113,9 @@ switch, that is a `409` and nothing is created.
 
 The switch port is checked before anything is written: it must exist, belong to `switch`, have
 no physical interface, sit on an active switch and be of type *unset* or *peering* - otherwise
-`422`. The response is `201` with the connection.
+`422`. The response is `201` with the connection and `warnings`. IRRDB filtering is on unless
+`irrdbfilter: false` is sent - the column default - so a route server client of a member without
+an IRRDB source is warned about.
 
 ### Reading connections
 
@@ -1159,7 +1173,7 @@ have `switchport_type` 3.
 `PATCH /connection/{vi}` takes any subset of `name`, `description`, `mtu`, `trunk`,
 `channelgroup`, `lag_framing` and `fastlacp`. A field that is left out keeps its value; a field
 sent as `null` is cleared. Only the fields sent are written, and the response is the connection
-plus `changed`, the attributes which actually changed:
+plus `changed`, the attributes which actually changed, and `warnings`:
 
 ```json
 { "lag_framing": true }
@@ -1167,7 +1181,8 @@ plus `changed`, the attributes which actually changed:
 
 ```json
 { "connection": { "...": "as GET /connection/{vi}", "lag_framing": true, "channelgroup": 4 },
-  "changed": [ "name", "channelgroup", "lag_framing" ] }
+  "changed": [ "name", "channelgroup", "lag_framing" ],
+  "warnings": [ "Channel group: 4 automatically assigned for LAG." ] }
 ```
 
 The change is validated as the web edit form of a virtual interface validates it, and then the
@@ -1209,7 +1224,7 @@ further member of a LAG:
 
 `status` defaults to *connected* and `duplex` to *full*, as for `POST /member/{cust}/connection`;
 `rate_limit`, `autoneg` and `notes` may be given. The answer is `201` with the new
-`physical_interface`.
+`physical_interface` and `warnings`.
 
 - **The port passes the gate every member port passes**: it exists, belongs to `switch`, has no
   physical interface, is on an active switch and is of type unset or peering - otherwise `422`.
@@ -1265,7 +1280,8 @@ POST /physical-interface/733/move
 `switch` and `switchportid` are required. Any field `PATCH` takes may be changed in the same
 step - moving to a port of another speed is the usual reason to move at all, and doing both at
 once means no configuration is ever generated for a 10G setting on a 100G port. `changed` lists
-`switchportid` and whatever else changed.
+`switchportid` and whatever else changed; `warnings` is there as for every write (`PATCH
+/physical-interface/{pi}` answers it too, always empty).
 
 On the web a move is a side effect of the edit form, which checks nothing about the target: a
 taken port ends in a `500`. Here the target passes the same gate as a new port (`422`), a LAG
@@ -1278,21 +1294,23 @@ Interfaces on fanout ports and in core links are refused with `409`.
 ### Removing a physical interface
 
 `DELETE /physical-interface/{pi}` removes one port of a connection and answers
-`{"deleted": true}`. **Never the last one**: a connection without a physical interface keeps its
+`{"deleted": true, "warnings": []}`. **Never the last one**: a connection without a physical interface keeps its
 addresses but appears in no switch configuration. The web allows it and leaves exactly that
 behind; here it is a `409`, and `DELETE /connection/{vi}` removes the whole connection.
 
 The removal is the inherited `deletePi()`, fanout-aware and without the web's `related` option,
 as for `DELETE /connection/{vi}`: a reseller's fanout interface is unlinked and its port returned
-to peering, not deleted. `deletePi()` works out the LAG settings but never saves them; this API
+to peering, not deleted - and `warnings` says so. `deletePi()` works out the LAG settings but never saves them; this API
 saves them. A single remaining port stays a single-member LAG. An interface in a core link is
 refused with `409`, as on the web. Removing the same interface twice gives `200`, then `404`.
 
 ### Removing a connection
 
 `DELETE /connection/{vi}` removes the virtual interface with its physical interfaces, VLAN
-interfaces and MAC addresses, in one transaction; its addresses return to the VLAN's pool. It
-refuses with `409` if the virtual interface belongs to a core bundle. Removing the same
+interfaces and MAC addresses, in one transaction; its addresses return to the VLAN's pool, and
+the answer is `{"deleted": true, "warnings": []}`. A reseller fanout link of one of its ports is
+removed as `DELETE /physical-interface/{pi}` removes it, and `warnings` names it. It refuses with
+`409` if the virtual interface belongs to a core bundle. Removing the same
 connection twice gives `200`, then `404`. The configured MACs go in bulk, without the
 `Layer2Address\Deleted` event that `DELETE /vlan-interface/{vli}` raises for each of them.
 
@@ -1773,6 +1791,10 @@ anything else does. A known reference with a different order, or from another us
 refused with `409` and nothing is created — an ordering system which reuses an order number is
 not told that another order's member is its own. References recorded before this comparison
 are compared by user only.
+
+The `201` answer carries `warnings`, as `POST /member/{cust}/connection` does - a member created
+without an IRRDB source whose connection is a route server client with IRRDB filtering is the
+usual one.
 
 This endpoint does not orchestrate anything beyond the database. Rolling configuration out to
 switches, regenerating route server configuration and updating reverse DNS remain the caller's

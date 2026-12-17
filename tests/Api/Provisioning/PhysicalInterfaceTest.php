@@ -101,7 +101,7 @@ class PhysicalInterfaceTest extends TestCase
 
         $pi = PhysicalInterface::findOrFail( $response->json( 'physical_interface.id' ) );
 
-        $this->assertSame( [ 'physical_interface' => $this->expectedPhysicalInterface( $pi->id ) ], $response->json() );
+        $this->assertSame( [ 'physical_interface' => $this->expectedPhysicalInterface( $pi->id ), 'warnings' => [] ], $response->json() );
 
         $response->assertJsonPath( 'physical_interface.connection', self::LAG_TWO_PORTS )
             ->assertJsonPath( 'physical_interface.status', PhysicalInterface::STATUS_CONNECTED )

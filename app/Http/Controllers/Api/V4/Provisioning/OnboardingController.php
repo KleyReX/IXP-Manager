@@ -33,7 +33,10 @@ use Illuminate\Validation\ValidationException;
 
 use IXP\Events\User\UserCreated as UserCreatedEvent;
 
-use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\LagBookkeeping;
+use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\{
+    CollectsAlerts,
+    LagBookkeeping
+};
 use IXP\Http\Controllers\Interfaces\Common;
 
 use IXP\Http\Requests\Api\V4\Provisioning\StoreOnboarding;
@@ -77,6 +80,10 @@ use IXP\Support\Provisioning\UsersByEmail;
  * original result back rather than a duplicate member - provided it repeats the same order
  * with a key of the same user. Another order or another user under a known reference is a 409.
  *
+ * What POST member/{cust}/connection returns as `warnings` - the IRRDB warning for a route
+ * server client whose member has no IRRDB source, what the LAG bookkeeping reported - is
+ * returned here too.
+ *
  * @author     KleyReX
  * @category   APIv4
  * @package    IXP\Http\Controllers\Api\V4\Provisioning
@@ -85,6 +92,7 @@ use IXP\Support\Provisioning\UsersByEmail;
  */
 class OnboardingController extends Common
 {
+    use CollectsAlerts;
     use LagBookkeeping;
 
     /**
@@ -180,6 +188,10 @@ class OnboardingController extends Common
             event( new UserCreatedEvent( $result[ 'user' ] ) );
         }
 
+        if( $result[ 'vi' ] ) {
+            $this->warnIfIrrdbFilteringButNoIrrdbSourceSet( $result[ 'vi' ]->vlanInterfaces()->firstOrFail() );
+        }
+
         Log::notice( "Provisioning API: onboarded {$result['customer']->name} (id {$result['customer']->id})"
             . ( $reference !== null ? " for reference {$reference}" : '' ) . ' as ' . Auth::user()->username );
 
@@ -189,6 +201,7 @@ class OnboardingController extends Common
             'member'     => [ 'id' => $result[ 'customer' ]->id, 'shortname' => $result[ 'customer' ]->shortname ],
             'user'       => $result[ 'user' ] ? [ 'id' => $result[ 'user' ]->id, 'username' => $result[ 'user' ]->username ] : null,
             'connection' => $result[ 'vi' ] ? [ 'id' => $result[ 'vi' ]->id ] : null,
+            'warnings'   => self::collectAlerts(),
         ], 201 );
     }
 
@@ -255,6 +268,8 @@ class OnboardingController extends Common
         // chose to send, and Customer, VirtualInterface and PhysicalInterface all have fillable
         // columns with no rule attached - lastupdatedby, channelgroup, notes among them.
         $validated = $r->validated();
+
+        self::discardAlerts();
 
         // The connection's switch first, before anything else is read or written - see
         // ConnectionController::store(), whose creation of a connection this repeats. Not in

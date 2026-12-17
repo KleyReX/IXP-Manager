@@ -35,6 +35,11 @@ use IXP\Models\{
 
 use IXP\Support\Provisioning\ConnectionConflict;
 
+use IXP\Utils\View\Alert\{
+    Alert,
+    Container as AlertContainer
+};
+
 /**
  * Keeping a connection's LAG settings consistent while its physical interfaces change.
  *
@@ -172,6 +177,10 @@ trait LagBookkeeping
      * (ixp_fe.interfaces.channelgroup_start / _end) on its switch is a conflict too:
      * assignChannelGroup() throws a GeneralException for it, which would otherwise be a 500.
      *
+     * What setBundleDetails() reports goes to AlertContainer, as on the web, together with a
+     * warning about a LAG left without a bundle name (bundleNameWarning()); the controllers
+     * return it as `warnings` (CollectsAlerts).
+     *
      * @param  VirtualInterface  $vi
      *
      * @return void
@@ -194,5 +203,31 @@ trait LagBookkeeping
             throw new ConnectionConflict( "Channel group {$vi->channelgroup} is already used by another connection on "
                 . 'the same switch. Nothing was changed.' );
         }
+
+        if( $warning = self::bundleNameWarning( $vi ) ) {
+            AlertContainer::push( $warning, Alert::WARNING );
+        }
+    }
+
+    /**
+     * What to say about a LAG without a bundle name, if it has none.
+     *
+     * The switch configuration export names a LAG VirtualInterface::bundleName() - its name and
+     * channel group - which is empty when either is. setBundleDetails() fills in the switch
+     * vendor's bundle name for a LAG without a name, but warns only when the switch has no
+     * vendor at all: a vendor with an empty bundle name leaves the LAG nameless without a word.
+     *
+     * @param  VirtualInterface  $vi
+     *
+     * @return string|null
+     */
+    protected static function bundleNameWarning( VirtualInterface $vi ): ?string
+    {
+        if( !$vi->lag_framing || $vi->bundleName() !== '' || $vi->physicalInterfaces()->count() === 0 ) {
+            return null;
+        }
+
+        return "Connection {$vi->id} is LAG framed but has no bundle name, so the switch configuration gives its LAG an "
+            . "empty name. Set a name with PATCH connection/{$vi->id}, or a bundle name for the vendor of its switch.";
     }
 }

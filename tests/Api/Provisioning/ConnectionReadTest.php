@@ -146,7 +146,8 @@ class ConnectionReadTest extends TestCase
     }
 
     /**
-     * The same for the response of creating a connection.
+     * The same for the response of creating a connection. `warnings` was added after it; the
+     * connection itself has not changed by a byte.
      */
     public function testCreatingAConnectionStillAnswersWithTheLegacyRepresentation(): void
     {
@@ -161,7 +162,7 @@ class ConnectionReadTest extends TestCase
             'ipv4hostname'  => 'legacy.example.com',
         ] )->assertStatus( 201 );
 
-        $expected = [ 'connection' => $this->legacyConnection( $response->json( 'connection.id' ) ) ];
+        $expected = [ 'connection' => $this->legacyConnection( $response->json( 'connection.id' ) ), 'warnings' => [] ];
 
         $this->assertSame( json_encode( $expected ), $response->getContent() );
     }

@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Database\UniqueConstraintViolationException;
 
 use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\{
+    CollectsAlerts,
     LagBookkeeping,
     TearsDownConnections
 };
@@ -80,6 +81,7 @@ use IXP\Support\Provisioning\Presenters\ConnectionPresenter;
  */
 class ConnectionController extends Common
 {
+    use CollectsAlerts;
     use LagBookkeeping;
     use TearsDownConnections;
 
@@ -100,6 +102,9 @@ class ConnectionController extends Common
      * Differences from the web wizard, all deliberate:
      *
      *   - `ipv4address`/`ipv6address` may be "auto".
+     *   - What the web would show the operator without refusing - IRRDB filtering on a route
+     *     server client whose member has no IRRDB source, the channel group and bundle name the
+     *     LAG bookkeeping set or could not set - is returned as `warnings` (CollectsAlerts).
      *   - Addresses must already exist in the VLAN's pool. setIp() would happily create one on
      *     the fly; for an unattended caller that turns a typo into a stray address record.
      *     IpAllocator::claim() is therefore consulted first and rejects anything not in the
@@ -128,6 +133,8 @@ class ConnectionController extends Common
 
         try {
             $vi = DB::transaction( function() use ( $r, $cust, $vlan ) {
+                self::discardAlerts();
+
                 // The switch first, before anything else is read or written: the channel group a
                 // LAG is assigned below is picked with plain reads, and those must see what a
                 // request for the same switch committed while this one waited (LagBookkeeping).
@@ -195,12 +202,15 @@ class ConnectionController extends Common
             ], 409 );
         }
 
-        $this->warnIfIrrdbFilteringButNoIrrdbSourceSet( $vi->vlanInterfaces()->first() );
+        $this->warnIfIrrdbFilteringButNoIrrdbSourceSet( $vi->vlanInterfaces()->firstOrFail() );
 
         Log::notice( "Provisioning API: created connection {$vi->id} for {$cust->name} as "
             . Auth::user()->username );
 
-        return response()->json( [ 'connection' => ConnectionPresenter::summary( $vi->fresh( ConnectionPresenter::RELATIONS ) ) ], 201 );
+        return response()->json( [
+            'connection'    => ConnectionPresenter::summary( $vi->fresh( ConnectionPresenter::RELATIONS ) ),
+            'warnings'      => self::collectAlerts(),
+        ], 201 );
     }
 
     /**
@@ -335,7 +345,8 @@ class ConnectionController extends Common
      *
      * Only the fields the caller sent are written. The response names the attributes which
      * actually changed - including those setBundleDetails() filled in, a channel group
-     * assigned because LAG framing was switched on, say.
+     * assigned because LAG framing was switched on, say - and, as `warnings`, what
+     * setBundleDetails() reported about it.
      *
      * @param  UpdateConnection  $r
      * @param  VirtualInterface  $vi
@@ -361,6 +372,8 @@ class ConnectionController extends Common
 
         try {
             DB::transaction( function() use ( $vi, $input, $switchIds ) {
+                self::discardAlerts();
+
                 $this->lockConnection( $vi, $switchIds );
                 $vi->refresh();
 
@@ -394,6 +407,7 @@ class ConnectionController extends Common
         return response()->json( [
             'connection'    => ConnectionPresenter::toArray( $vi->fresh( ConnectionPresenter::RELATIONS ) ),
             'changed'       => $changed,
+            'warnings'      => self::collectAlerts(),
         ] );
     }
 
@@ -404,7 +418,8 @@ class ConnectionController extends Common
      * member/{cust}/offboard uses for every connection of a member: the inherited, fanout-aware
      * deletePi() for the physical interfaces, then the VLAN interfaces with their MACs, the
      * discovered MACs and the virtual interface. What it reports as removed is not part of this
-     * endpoint's answer.
+     * endpoint's answer; what it did to a reseller fanout link - another member's port, which
+     * the caller would otherwise not hear of - is, as `warnings`.
      *
      * @param  VirtualInterface  $vi
      *
@@ -420,12 +435,12 @@ class ConnectionController extends Common
 
         $custName = $vi->customer?->name ?? 'unknown';
 
-        DB::transaction( fn() => $this->tearDownConnection( $vi ) );
+        $receipt = DB::transaction( fn() => $this->tearDownConnection( $vi ) );
 
         Log::notice( "Provisioning API: deleted connection {$vi->id} for {$custName} as "
             . Auth::user()->username );
 
-        return response()->json( [ 'deleted' => true ] );
+        return response()->json( [ 'deleted' => true, 'warnings' => $receipt[ 'warnings' ] ] );
     }
 
     /**

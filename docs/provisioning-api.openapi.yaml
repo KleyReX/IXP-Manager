@@ -2849,16 +2849,25 @@ paths:
                   rsclient: true
       responses:
         '201':
-          description: The connection was created.
+          description: |
+            The connection was created. `warnings` is what the web UI would have shown without
+            refusing - see `Warnings`. The `connection` object is the shape
+            `GET /member/{cust}/connection` lists.
           content:
             application/json:
               schema:
                 type: object
-                required: [ connection ]
+                required: [ connection, warnings ]
                 properties:
                   connection:
                     $ref: '#/components/schemas/Connection'
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
               example:
+                warnings:
+                  - >-
+                    You have enabled IRRDB filtering for this VLAN interface's route server
+                    sessions. However, the customer does not have an IRRDB source set. ...
                 connection:
                   id: 501
                   custid: 97
@@ -3294,6 +3303,12 @@ paths:
                       notes: null
                   vlan_interfaces: []
                 changed: [ channelgroup, lag_framing, fastlacp ]
+                warnings:
+                  - 'Channel group: 4 automatically assigned for LAG.'
+                  - >-
+                    Connection 501 is LAG framed but has no bundle name, so the switch
+                    configuration gives its LAG an empty name. Set a name with PATCH
+                    connection/501, or a bundle name for the vendor of its switch.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3370,18 +3385,28 @@ paths:
         model binding no longer finds it.
       responses:
         '200':
-          description: The connection was deleted.
+          description: |
+            The connection was deleted. `warnings` says what the removal did to a reseller fanout
+            link of one of its ports - another member's port, which the caller would otherwise
+            not hear of.
           content:
             application/json:
               schema:
                 type: object
-                required: [ deleted ]
+                required: [ deleted, warnings ]
                 properties:
                   deleted:
                     type: boolean
                     const: true
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
               example:
                 deleted: true
+                warnings:
+                  - >-
+                    Physical interface 733 of connection 501 was linked to reseller fanout port
+                    xe-0/0/31 on vc513 (physical interface 740 of connection 502). The fanout
+                    interface stays on that connection, and its switch port is now a peering port.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3444,16 +3469,19 @@ paths:
               speed: 10000
       responses:
         '201':
-          description: The physical interface was added.
+          description: The physical interface was added; `warnings` is what the LAG bookkeeping reported.
           content:
             application/json:
               schema:
                 type: object
-                required: [ physical_interface ]
+                required: [ physical_interface, warnings ]
                 properties:
                   physical_interface:
                     $ref: '#/components/schemas/PhysicalInterface'
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
               example:
+                warnings: []
                 physical_interface:
                   id: 734
                   status: 1
@@ -3629,6 +3657,7 @@ paths:
                   switchport_type: 1
                   notes: null
                 changed: [ status ]
+                warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3686,18 +3715,23 @@ paths:
         Not idempotent: removing the same interface twice gives `200`, then `404`.
       responses:
         '200':
-          description: The physical interface was removed.
+          description: |
+            The physical interface was removed. `warnings` says what the removal did to a
+            reseller fanout link, as `DELETE /connection/{vi}` does.
           content:
             application/json:
               schema:
                 type: object
-                required: [ deleted ]
+                required: [ deleted, warnings ]
                 properties:
                   deleted:
                     type: boolean
                     const: true
+                  warnings:
+                    $ref: '#/components/schemas/Warnings'
               example:
                 deleted: true
+                warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3791,6 +3825,7 @@ paths:
                   switchport_type: 1
                   notes: null
                 changed: [ switchportid, speed ]
+                warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5662,6 +5697,7 @@ paths:
                       username: examplenet-noc
                     connection:
                       id: 501
+                    warnings: []
                 memberOnly:
                   summary: Member only, no reference
                   value:
@@ -5672,6 +5708,7 @@ paths:
                       shortname: exampleassoc
                     user: null
                     connection: null
+                    warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -6198,6 +6235,25 @@ components:
           errors:
             shortname:
               - The shortname has already been taken.
+
+    Warnings:
+      type: array
+      title: Warnings
+      description: |
+        What a write did or found which does not stop it, and which the caller should know -
+        in the connection and physical interface endpoints and in `POST /onboarding`:
+
+        - IRRDB filtering on a route server client whose member has no IRRDB source: the
+          route servers will block every prefix of the member;
+        - the channel group and bundle name the LAG bookkeeping assigned, and a LAG left
+          without a bundle name, which the switch configuration would name `''`;
+        - what a removal did to a reseller fanout link - another member's port.
+
+        The first two are the web UI's own messages, which it shows on the next page view.
+        Always present, empty when there is nothing to say. Not a stable identifier — do not
+        match on the text.
+      items:
+        type: string
 
     Member:
       type: object
@@ -8019,7 +8075,7 @@ components:
     ConnectionUpdateResult:
       title: ConnectionUpdateResult
       type: object
-      required: [ connection, changed ]
+      required: [ connection, changed, warnings ]
       properties:
         connection:
           $ref: '#/components/schemas/ConnectionDetail'
@@ -8031,6 +8087,8 @@ components:
             The attributes which actually changed, under their column names - including those
             the LAG bookkeeping filled in. Empty when the PATCH matched what was stored.
             `updated_at` is not listed.
+        warnings:
+          $ref: '#/components/schemas/Warnings'
 
     PhysicalInterfaceInput:
       title: PhysicalInterfaceInput
@@ -8116,7 +8174,7 @@ components:
     PhysicalInterfaceUpdateResult:
       title: PhysicalInterfaceUpdateResult
       type: object
-      required: [ physical_interface, changed ]
+      required: [ physical_interface, changed, warnings ]
       properties:
         physical_interface:
           $ref: '#/components/schemas/PhysicalInterface'
@@ -8127,6 +8185,8 @@ components:
           description: |
             The attributes which actually changed, under their column names. Empty when nothing
             did. `updated_at` is not listed.
+        warnings:
+          $ref: '#/components/schemas/Warnings'
 
     VlanInterface:
       type: object
@@ -9042,7 +9102,7 @@ components:
       type: object
       title: OnboardingResult
       description: The `201` response — the whole order landed.
-      required: [ created, reference, member, user, connection ]
+      required: [ created, reference, member, user, connection, warnings ]
       properties:
         created:
           type: boolean
@@ -9069,6 +9129,8 @@ components:
             id:
               type: integer
               description: '`virtualinterface.id`.'
+        warnings:
+          $ref: '#/components/schemas/Warnings'
 
     OnboardingReplay:
       type: object

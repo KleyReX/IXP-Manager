@@ -210,14 +210,15 @@ trait TearsDownConnections
      * What deletePi() is about to do to a reseller fanout link, in words - or null.
      *
      * The conditions are deletePi()'s own (Interfaces\Common::deletePi()), evaluated on the same
-     * model just before it runs, so the relations they load are the ones it then uses.
+     * model just before it runs, so the relations they load are the ones it then uses. Also for
+     * DELETE physical-interface/{pi}, which removes one interface with deletePi().
      *
      * @param  VirtualInterface   $vi
      * @param  PhysicalInterface  $pi
      *
      * @return string|null
      */
-    private static function fanoutConsequence( VirtualInterface $vi, PhysicalInterface $pi ): ?string
+    protected static function fanoutConsequence( VirtualInterface $vi, PhysicalInterface $pi ): ?string
     {
         if( $pi->switchPort->typePeering() && ( $fanout = $pi->fanoutPhysicalInterface ) ) {
             return "Physical interface {$pi->id} of connection {$vi->id} was linked to reseller fanout port "

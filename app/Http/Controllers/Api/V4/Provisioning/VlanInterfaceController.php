@@ -29,6 +29,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
+use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\CollectsAlerts;
 use IXP\Http\Controllers\Interfaces\Common;
 
 use IXP\Http\Requests\Api\V4\Provisioning\{
@@ -47,8 +48,6 @@ use IXP\Models\{
 use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\Presenters\VlanInterfacePresenter;
-
-use IXP\Utils\View\Alert\Container as AlertContainer;
 
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -82,6 +81,8 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 class VlanInterfaceController extends Common
 {
+    use CollectsAlerts;
+
     /**
      * The address columns, under the names the API uses for them.
      *
@@ -479,8 +480,8 @@ class VlanInterfaceController extends Common
      *
      * The inherited web helper reports through AlertContainer, which keeps its messages in the
      * session for the next page view - which an API caller never has. They are collected here
-     * and returned instead. The container is emptied first, so that only what is raised for
-     * this interface is reported.
+     * and returned instead (CollectsAlerts). The container is emptied first, so that only what
+     * is raised for this interface is reported.
      *
      * The 802.1q warning is the web UI's too (resources/views/interfaces/virtual/add/
      * vi-details.foil.php), shown there on the connection's edit page. It concerns the number
@@ -493,19 +494,13 @@ class VlanInterfaceController extends Common
      */
     private function warnings( VlanInterface $vli, bool $created ): array
     {
-        while( AlertContainer::pop() ) {
-            // discard anything not raised for this interface
-        }
+        self::discardAlerts();
 
         if( $vli->virtualInterface?->customer ) {
             $this->warnIfIrrdbFilteringButNoIrrdbSourceSet( $vli );
         }
 
-        $warnings = [];
-
-        while( $alert = AlertContainer::pop() ) {
-            array_unshift( $warnings, $alert->message() );
-        }
+        $warnings = self::collectAlerts();
 
         $vi = $vli->virtualInterface;
 
