@@ -1610,8 +1610,8 @@ shape is kept byte for byte - callers parse it.
     "mtu": null, "trunk": false, "lag_framing": true, "fastlacp": true, "channelgroup": 4,
     "physical_interfaces": [
       { "id": 733, "status": 1, "speed": 10000, "duplex": "full", "rate_limit": null,
-        "autoneg": true, "switchport": 412, "switchport_name": "xe-0/0/9", "switch": 13,
-        "switch_name": "vc513", "connection": 501, "switchport_type": 1, "notes": null }
+        "autoneg": true, "switchport": 412, "switchport_name": "xe-0/0/9", "switch": 7,
+        "switch_name": "swi1-fra", "connection": 501, "switchport_type": 1, "notes": null }
     ],
     "vlan_interfaces": [ { "...": "as in the member-scoped list" } ]
   }
@@ -1632,7 +1632,7 @@ reports every field of one.
 
 ```http
 GET /connection?member=97
-GET /connection?switch=13&status=4&limit=50&offset=0
+GET /connection?switch=7&status=4&limit=50&offset=0
 ```
 
 ```json
@@ -1698,7 +1698,7 @@ is not something a settings change should do by accident. Other fields are ignor
 further member of a LAG:
 
 ```json
-{ "switch": 13, "switchportid": 413, "speed": 10000 }
+{ "switch": 7, "switchportid": 413, "speed": 10000 }
 ```
 
 `status` defaults to *connected* and `duplex` to *full*, as for `POST /member/{cust}/connection`;
@@ -1755,7 +1755,7 @@ configuration at the next pull; nothing records what it was before.
 
 ```json
 POST /physical-interface/733/move
-{ "switch": 13, "switchportid": 414, "speed": 100000 }
+{ "switch": 7, "switchportid": 414, "speed": 100000 }
 ```
 
 `switch` and `switchportid` are required. Any field `PATCH` takes may be changed in the same
@@ -2662,7 +2662,7 @@ know is a `422`, as on `GET /member`, and so is a filter naming something which 
   "patch_panel": 4, "patch_panel_name": "FR5-MMR-01", "state": 3, "custid": 97,
   "available_for_use": false, "patch_panel_active": true, "rack": 3, "facility": 2,
   "cable_type": 2, "connector_type": 3, "switchport": 412, "switchport_name": "xe-0/0/9",
-  "switch": 13, "switch_name": "vc513", "duplex_slaves": [ 13 ], "internal_use": false,
+  "switch": 7, "switch_name": "swi1-fra", "duplex_slaves": [ 13 ], "internal_use": false,
   "chargeable": 1, "owned_by": 2, "description": null, "colo_circuit_ref": "XC-4711",
   "colo_billing_ref": null, "ticket_ref": "ORD-2026-04711", "assigned_at": "2026-11-10",
   "connected_at": "2026-11-12", "cease_requested_at": null, "ceased_at": null,

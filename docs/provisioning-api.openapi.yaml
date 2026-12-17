@@ -3450,8 +3450,8 @@ paths:
                         autoneg: true
                         switchport: 412
                         switchport_name: xe-0/0/9
-                        switch: 13
-                        switch_name: vc513
+                        switch: 7
+                        switch_name: swi1-fra
                     vlan_interfaces:
                       - id: 688
                         vlan: 1
@@ -3532,7 +3532,7 @@ paths:
                 summary: Dual stack with automatic addressing on the peering VLAN
                 value:
                   vlanid: 1
-                  switch: 13
+                  switch: 7
                   switchportid: 412
                   speed: 10000
                   ipv4enabled: true
@@ -3574,7 +3574,7 @@ paths:
                 summary: IPv6 only — the v4 family stays disabled and unaddressed
                 value:
                   vlanid: 1
-                  switch: 13
+                  switch: 7
                   switchportid: 413
                   speed: 1000
                   ipv4enabled: false
@@ -3619,8 +3619,8 @@ paths:
                       autoneg: true
                       switchport: 412
                       switchport_name: xe-0/0/9
-                      switch: 13
-                      switch_name: vc513
+                      switch: 7
+                      switch_name: swi1-fra
                   vlan_interfaces:
                     - id: 688
                       vlan: 1
@@ -3737,9 +3737,9 @@ paths:
                   summary: the VLAN and the switch port belong to different infrastructures
                   value:
                     message: >-
-                      VLAN Peering LAN 1 belongs to infrastructure 1, switch port xe-0/0/9 to
-                      infrastructure 2 (switch vc513). A connection's VLANs and ports must be on
-                      the same infrastructure.
+                      VLAN Peering LAN 2 belongs to infrastructure 2, switch port xe-0/0/9 to
+                      infrastructure 1 (switch swi1-fra). A connection's VLANs and ports must be
+                      on the same infrastructure.
                 portInactive:
                   summary: switch port taken out of service
                   value:
@@ -3800,7 +3800,7 @@ paths:
           schema:
             type: integer
             minimum: 1
-          example: 13
+          example: 7
         - name: vlan
           in: query
           required: false
@@ -3863,8 +3863,8 @@ paths:
                         autoneg: true
                         switchport: 412
                         switchport_name: xe-0/0/9
-                        switch: 13
-                        switch_name: vc513
+                        switch: 7
+                        switch_name: swi1-fra
                         connection: 501
                         switchport_type: 1
                         notes: cross-connect ordered
@@ -3954,8 +3954,8 @@ paths:
                       autoneg: true
                       switchport: 412
                       switchport_name: xe-0/0/9
-                      switch: 13
-                      switch_name: vc513
+                      switch: 7
+                      switch_name: swi1-fra
                       connection: 501
                       switchport_type: 1
                       notes: null
@@ -4063,8 +4063,8 @@ paths:
                       autoneg: true
                       switchport: 412
                       switchport_name: xe-0/0/9
-                      switch: 13
-                      switch_name: vc513
+                      switch: 7
+                      switch_name: swi1-fra
                       connection: 501
                       switchport_type: 1
                       notes: null
@@ -4178,7 +4178,7 @@ paths:
                 warnings:
                   - >-
                     Physical interface 733 of connection 501 was linked to reseller fanout port
-                    xe-0/0/31 on vc513 (physical interface 740 of connection 502). The fanout
+                    xe-0/0/31 on swi1-fra (physical interface 740 of connection 502). The fanout
                     interface stays on that connection, and its switch port is now a peering port.
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -4254,7 +4254,7 @@ paths:
             schema:
               $ref: '#/components/schemas/PhysicalInterfaceInput'
             example:
-              switch: 13
+              switch: 7
               switchportid: 413
               speed: 10000
       responses:
@@ -4281,8 +4281,8 @@ paths:
                   autoneg: true
                   switchport: 413
                   switchport_name: xe-0/0/10
-                  switch: 13
-                  switch_name: vc513
+                  switch: 7
+                  switch_name: swi1-fra
                   connection: 501
                   switchport_type: 1
                   notes: null
@@ -4381,8 +4381,8 @@ paths:
                   autoneg: true
                   switchport: 412
                   switchport_name: xe-0/0/9
-                  switch: 13
-                  switch_name: vc513
+                  switch: 7
+                  switch_name: swi1-fra
                   connection: 501
                   switchport_type: 1
                   notes: null
@@ -4449,8 +4449,8 @@ paths:
                   autoneg: true
                   switchport: 412
                   switchport_name: xe-0/0/9
-                  switch: 13
-                  switch_name: vc513
+                  switch: 7
+                  switch_name: swi1-fra
                   connection: 501
                   switchport_type: 1
                   notes: null
@@ -4596,12 +4596,12 @@ paths:
               move:
                 summary: another port on the same switch
                 value:
-                  switch: 13
+                  switch: 7
                   switchportid: 414
               upgrade:
                 summary: a faster port, and the speed with it
                 value:
-                  switch: 13
+                  switch: 7
                   switchportid: 420
                   speed: 100000
       responses:
@@ -4623,8 +4623,8 @@ paths:
                   autoneg: true
                   switchport: 420
                   switchport_name: et-0/0/20
-                  switch: 13
-                  switch_name: vc513
+                  switch: 7
+                  switch_name: swi1-fra
                   connection: 501
                   switchport_type: 1
                   notes: null
@@ -5777,21 +5777,21 @@ paths:
                       $ref: '#/components/schemas/Switch'
               example:
                 switches:
-                  - id: 5
-                    name: vc501
+                  - id: 7
+                    name: swi1-fra
                     infrastructure: 1
-                    hostname: vc501.example.net
+                    hostname: swi1-fra.example.net
                     active: true
                     rack: 3
                     facility: 2
                     vendor: 12
-                  - id: 13
-                    name: vc513
+                  - id: 5
+                    name: swi2-fra
                     infrastructure: 1
-                    hostname: vc513.example.net
+                    hostname: swi2-fra.example.net
                     active: true
-                    rack: 7
-                    facility: 4
+                    rack: 3
+                    facility: 2
                     vendor: 12
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -6110,7 +6110,7 @@ paths:
           schema:
             type: integer
             minimum: 1
-          example: 13
+          example: 7
         - name: limit
           in: query
           required: false
@@ -6145,8 +6145,8 @@ paths:
                   - switchport: 412
                     name: xe-0/0/9
                     type: 0
-                    switch: 13
-                    switch_name: vc513
+                    switch: 7
+                    switch_name: swi1-fra
                     infrastructure: 1
                     patch_panel_port:
                       id: 12
@@ -6160,8 +6160,8 @@ paths:
                   - switchport: 413
                     name: xe-0/0/10
                     type: 1
-                    switch: 13
-                    switch_name: vc513
+                    switch: 7
+                    switch_name: swi1-fra
                     infrastructure: 1
                     patch_panel_port: null
                 count: 2
@@ -7219,7 +7219,7 @@ paths:
           schema:
             type: integer
             minimum: 1
-          example: 13
+          example: 7
         - name: member
           in: query
           required: false
@@ -7428,7 +7428,7 @@ paths:
                     privs: 2
                   connection:
                     vlanid: 1
-                    switch: 13
+                    switch: 7
                     switchportid: 412
                     speed: 10000
                     ipv4enabled: true
@@ -7460,7 +7460,7 @@ paths:
                     enabled: true
                   connection:
                     vlanid: 1
-                    switch: 13
+                    switch: 7
                     switchportid: 412
                     speed: 10000
                     ipv4enabled: true
@@ -11376,7 +11376,7 @@ components:
           description: '`switch.id` - the value the `switch` field of a connection expects.'
         name:
           type: [ string, 'null' ]
-          description: Short name, for example `vc513`.
+          description: Short name, for example `swi1-fra`.
         infrastructure:
           type: [ integer, 'null' ]
           description: '`infrastructure.id` this switch belongs to.'
@@ -11397,13 +11397,13 @@ components:
           type: [ integer, 'null' ]
           description: '`vendor.id` - see `GET /vendor`.'
       examples:
-        - id: 13
-          name: vc513
+        - id: 7
+          name: swi1-fra
           infrastructure: 1
-          hostname: vc513.example.net
+          hostname: swi1-fra.example.net
           active: true
-          rack: 7
-          facility: 4
+          rack: 3
+          facility: 2
           vendor: 12
 
     SnmpPollInput:
@@ -11634,8 +11634,8 @@ components:
         - switchport: 412
           name: xe-0/0/9
           type: 0
-          switch: 13
-          switch_name: vc513
+          switch: 7
+          switch_name: swi1-fra
           infrastructure: 1
           patch_panel_port: null
 
@@ -12397,8 +12397,8 @@ components:
           connector_type: 3
           switchport: 412
           switchport_name: xe-0/0/9
-          switch: 13
-          switch_name: vc513
+          switch: 7
+          switch_name: swi1-fra
           duplex_slaves: [ 13 ]
           internal_use: false
           chargeable: 1
