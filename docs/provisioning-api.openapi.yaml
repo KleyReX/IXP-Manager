@@ -187,8 +187,8 @@ info:
     identifier: GPL-2.0-only
 
   contact:
-    name: KleyReX
-    url: https://www.kleyrex.net/
+    name: IXP Manager
+    url: https://www.ixpmanager.org/
 
 externalDocs:
   description: Prose documentation for this API (docs/provisioning-api.md)
@@ -512,7 +512,7 @@ paths:
               $ref: '#/components/schemas/MemberInput'
             examples:
               full:
-                summary: A full member at KleyReX
+                summary: A full member
                 value:
                   name: Example Networks GmbH
                   shortname: examplenet
@@ -3529,7 +3529,7 @@ paths:
               $ref: '#/components/schemas/ConnectionInput'
             examples:
               autoDualStack:
-                summary: Dual stack with automatic addressing on KleyReX VLAN 900
+                summary: Dual stack with automatic addressing on the peering VLAN
                 value:
                   vlanid: 1
                   switch: 13
@@ -6006,7 +6006,7 @@ paths:
       description: |
         All infrastructures, ordered by name, each with the VLANs attached to it in id order. A
         caller needs the VLAN `id` (not the 802.1Q tag `number`) for the `vlanid` field of a
-        connection; at KleyReX the peering VLAN carries tag 900 and has id 1.
+        connection; in the examples the peering VLAN carries tag 900 and has id 1.
 
         `country`, `ixf_ix_id`, `peeringdb_ix_id` and `exclude_from_ixf_export` were added
         later, next to the original fields: the identifiers under which the exchange is known
@@ -6030,8 +6030,8 @@ paths:
               example:
                 infrastructures:
                   - id: 1
-                    name: KleyReX
-                    shortname: kleyrex
+                    name: Example IX
+                    shortname: exampleix
                     isPrimary: true
                     vlans:
                       - id: 1
@@ -6044,8 +6044,8 @@ paths:
                         peering_matrix: true
                         peering_manager: true
                     country: DE
-                    ixf_ix_id: 74
-                    peeringdb_ix_id: 64
+                    ixf_ix_id: null
+                    peeringdb_ix_id: null
                     exclude_from_ixf_export: false
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -7907,9 +7907,9 @@ components:
       in: path
       required: true
       description: |
-        The VLAN's `vlan.id` — the database id, not the 802.1Q tag. At KleyReX the peering VLAN
-        carries tag 900 and has id 1. Digits only; resolved by route model binding, so an unknown
-        id is `404`.
+        The VLAN's `vlan.id` — the database id, not the 802.1Q tag. In the examples the peering
+        VLAN carries tag 900 and has id 1. Digits only; resolved by route model binding, so an
+        unknown id is `404`.
       schema:
         type: integer
         minimum: 1
@@ -10362,7 +10362,7 @@ components:
       properties:
         vlanid:
           type: integer
-          description: '`vlan.id`. Must exist. At KleyReX the peering LAN (tag 900) is id 1.'
+          description: '`vlan.id`. Must exist. In the examples the peering LAN (tag 900) is id 1.'
         switch:
           type: integer
           description: |
@@ -11656,7 +11656,7 @@ components:
           type: [ string, 'null' ]
         number:
           type: [ integer, 'null' ]
-          description: The 802.1Q tag. At KleyReX, 900 for the peering LAN.
+          description: The 802.1Q tag. In the examples, 900 for the peering LAN.
         infrastructure:
           type: integer
           description: '`infrastructure.id` the VLAN belongs to.'
