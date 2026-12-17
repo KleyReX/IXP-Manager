@@ -389,6 +389,9 @@ paths:
             A parameter failed validation - a value outside its set, a `limit` outside
             1..1000, a `reseller` or `tag` which does not exist, an unparseable
             `updated_since` - or the request carries a parameter this endpoint does not know.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -554,6 +557,9 @@ paths:
             The payload failed validation — most commonly a `shortname` which is already taken
             (`unique:cust,shortname`), a missing required field, or a resold member with no
             reseller named.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -646,6 +652,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
@@ -773,6 +781,9 @@ paths:
             The completed record failed validation - a value the web edit form would refuse, a
             `shortname` taken by another member, or a reseller change the inherited reseller
             checks forbid. Nothing is written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -857,6 +868,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
@@ -989,6 +1002,9 @@ paths:
             stored and not corrected in the same request), an unknown `billingFrequency` or
             `invoiceMethod`, or a `purchaseOrderRequired` which is not a boolean. Nothing is
             written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -1077,7 +1093,11 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          description: A filter is malformed, for example `active=yes`.
+          description: |
+            A filter is malformed, for example `active=yes`.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -1151,7 +1171,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
-          description: '`role` is not an integer, or names no contact group.'
+          description: |
+            `role` is not an integer, or names no contact group.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -1249,6 +1273,9 @@ paths:
             The payload failed validation, or a role cannot be given: it names no group, the
             group is inactive or of a type that is not configured, contact groups are off, or
             the group is full for this member. Nothing is written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -1330,6 +1357,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
@@ -1432,6 +1461,9 @@ paths:
             A sent field failed validation, a role cannot be given (see `POST`), a group the
             contact would join is full, or the contact cannot move because a group it takes
             along is full at the new member. Nothing is written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -1487,6 +1519,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -1618,7 +1652,11 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          description: A filter is malformed, or present but empty.
+          description: |
+            A filter is malformed, or present but empty.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -1656,6 +1694,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
@@ -1728,7 +1768,11 @@ paths:
                   provisioning API out: ApiAuthenticate refuses every key of a disabled user.
                   Disable it in the web UI, or with another superuser's key.
         '422':
-          description: A sent field failed validation. Nothing is written.
+          description: |
+            A sent field failed validation. Nothing is written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -1828,7 +1872,11 @@ paths:
                       This user owns the API key making this request, and the key would be deleted
                       with it. Delete the user in the web UI, or with another superuser's key.
         '422':
-          description: '`all_members` is not `1` or `0`.'
+          description: |
+            `all_members` is not `1` or `0`. Nothing was deleted.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -1883,6 +1931,8 @@ paths:
                 message: >-
                   This user is disabled, so the link in the welcome email would lead to an
                   account which cannot log in. Enable the user first.
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           description: |
             Either the per-user limit of this endpoint - 5 sends per user per hour, with
@@ -2157,6 +2207,9 @@ paths:
             `dry_run` which is not a boolean, an `expect_shortname` which is not the member's
             shortname, a `reason` which is not a string of at most 255 characters - or a key this
             endpoint does not know. Nothing was changed.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -2229,6 +2282,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     post:
@@ -2343,7 +2398,11 @@ paths:
                   existing_email=allow to create one all the same.
                 user_ids: [ 314 ]
         '422':
-          description: The payload failed validation.
+          description: |
+            The payload failed validation.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -2410,6 +2469,8 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 message: This user is not linked to this customer.
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     post:
@@ -2472,6 +2533,9 @@ paths:
           description: |
             The privilege is missing or unknown, or it is superuser - on a member which is not
             internal, or while the API does not manage superusers.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -2545,6 +2609,9 @@ paths:
           description: |
             The privilege is null or unknown, or it is a sent superuser privilege - on a member
             which is not internal, or while the API does not manage superusers.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -2610,6 +2677,8 @@ paths:
                   This is the user's only customer (id 97), and a user without one cannot log
                   in. Nothing was removed. To remove the person altogether - their login, API
                   keys and app passwords with them - delete the user: DELETE user/314.
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2680,6 +2749,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     post:
@@ -2847,6 +2918,9 @@ paths:
             port or an address could not be used (`message` only — these are raised by the
             controller and by `IpAllocator`, not by the validator). Nothing was written in
             either case.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -3028,7 +3102,11 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          description: A filter is malformed or names something which does not exist.
+          description: |
+            A filter is malformed or names something which does not exist.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -3112,6 +3190,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
@@ -3233,7 +3313,11 @@ paths:
                   value:
                     message: This connection belongs to a core bundle. Change it through the core bundle, which keeps both ends alike.
         '422':
-          description: The completed record failed validation. Nothing was written.
+          description: |
+            The completed record failed validation. Nothing was written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -3294,6 +3378,8 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 message: This connection belongs to a core bundle. Delete the core bundle first.
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -3392,6 +3478,9 @@ paths:
           description: |
             Either the payload failed validation (`message` and `errors`), or the switch port
             cannot be used (`message` only). Nothing was written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -3457,6 +3546,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
@@ -3540,7 +3631,11 @@ paths:
                   value:
                     message: This physical interface belongs to a core link. Change it through its core bundle.
         '422':
-          description: The completed record failed validation. Nothing was written.
+          description: |
+            The completed record failed validation. Nothing was written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -3604,6 +3699,8 @@ paths:
                   summary: an interface in a core link
                   value:
                     message: This physical interface belongs to a core link. Remove it through its core bundle.
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -3701,6 +3798,9 @@ paths:
           description: |
             Either the payload failed validation (`message` and `errors`), or the target port
             cannot be used (`message` only). Nothing was written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -3858,6 +3958,9 @@ paths:
             rules, an address which is neither an address nor `"auto"`, a second VLAN interface
             in the same VLAN - or an address could not be used (`message` only, raised by
             `IpAllocator`). Nothing was written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -3926,6 +4029,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
@@ -4047,6 +4152,9 @@ paths:
           description: |
             The completed record failed validation (`message` and `errors`), or an address could
             not be used (`message` only). Nothing was written.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -4126,6 +4234,8 @@ paths:
                   VLAN interface 688 is the only VLAN interface of connection 501. A connection
                   needs at least one; to take the member off this port altogether, delete the
                   connection (DELETE connection/501).
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -4150,6 +4260,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     post:
@@ -4223,6 +4335,9 @@ paths:
             Not a MAC address, or configured in this VLAN already - the message names the VLAN
             interface which has it, so that a caller whose earlier attempt timed out can tell its
             own MAC from somebody else's.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -4294,7 +4409,11 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          description: A `mac` which is not twelve hex digits, or a `member` / `vlan` which is not an integer.
+          description: |
+            A `mac` which is not twelve hex digits, or a `member` / `vlan` which is not an integer.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -4333,6 +4452,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -4365,6 +4486,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -4452,6 +4575,9 @@ paths:
           description: |
             A query parameter failed validation - `active` other than `1`, `0` or `all`, or an
             `infrastructure` id which does not exist.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -4519,6 +4645,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -4613,6 +4741,9 @@ paths:
           description: |
             A query parameter failed validation — a non-integer, a `limit` outside 1..1000, or
             an `infrastructure` / `switch` id which does not exist.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -4709,6 +4840,9 @@ paths:
           description: |
             A query parameter failed validation - an `infrastructure` id which does not exist,
             or a flag other than `0` or `1`.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -4777,6 +4911,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -4918,6 +5054,9 @@ paths:
             A query parameter failed validation: a `protocol` other than 4 or 6, a `limit`
             outside 1..2000, a `network` which is not one or does not start at its first
             address, or a `network` of the other family than `protocol`.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -4974,6 +5113,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     post:
@@ -5051,7 +5192,11 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          description: The payload failed validation.
+          description: |
+            The payload failed validation.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -5098,6 +5243,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -5149,6 +5296,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -5178,6 +5327,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -5231,7 +5382,11 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          description: A `facility` id which does not exist.
+          description: |
+            A `facility` id which does not exist.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -5270,6 +5425,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -5308,6 +5465,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -5578,6 +5737,9 @@ paths:
             Validation errors are keyed by section (`member.shortname`, `user.privs`,
             `connection.ipv4address`). Errors raised by `IpAllocator` or by the switch port gate
             carry `message` only.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
           content:
             application/json:
               schema:
@@ -6280,12 +6442,13 @@ components:
         peeringmacro:
           type: [ string, 'null' ]
           maxLength: 255
-          pattern: '^(AS-[A-Z0-9]+(?:-[A-Z0-9]+)*|AS[1-9]\d*(?::AS-[A-Z0-9]+(?:-[A-Z0-9]+)*)?)$'
+          pattern: '^([Aa][Ss]-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*|[Aa][Ss][1-9]\d*(?::[Aa][Ss]-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?)$'
           description: 'Case-insensitive, for example `AS-EXAMPLE` or `AS12586:AS-CUSTOMERS`.'
         peeringmacrov6:
           type: [ string, 'null' ]
           maxLength: 255
-          pattern: '^(AS-[A-Z0-9]+(?:-[A-Z0-9]+)*|AS[1-9]\d*(?::AS-[A-Z0-9]+(?:-[A-Z0-9]+)*)?)$'
+          description: 'Case-insensitive, as `peeringmacro`.'
+          pattern: '^([Aa][Ss]-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*|[Aa][Ss][1-9]\d*(?::[Aa][Ss]-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?)$'
         peeringpolicy:
           type: string
           enum: [ open, selective, mandatory, closed ]
