@@ -22,6 +22,7 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 
 use IXP\Models\{
@@ -405,6 +406,39 @@ class ConnectionLockingTest extends TestCase
         $this->assertNull( PhysicalInterface::find( $added->id ) );
         $this->assertCount( 1, array_filter( $response->json( 'warnings' ),
             fn( $w ) => str_starts_with( $w, "Physical interface {$added->id} of connection {$vi->id} was linked to reseller fanout port" ) ) );
+    }
+
+    /**
+     * A port removed by another request after this one read the connection's ports, and before
+     * it locked them - in the web UI, which takes no lock - is not torn down from that read. The
+     * other end of its fanout link is another member's port: this request leaves it as it is,
+     * rather than making it a peering port on the strength of a link which no longer exists.
+     */
+    public function testAPortRemovedMeanwhileLeavesTheOtherEndOfItsFanoutLinkAlone(): void
+    {
+        $vi     = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
+        $pi     = $this->onlyPhysicalInterface( $vi );
+        $fanout = $this->linkFanout( $pi );
+        $port   = $this->row( 'switchport', (int)$fanout->switchportid );
+        $base   = DB::transactionLevel();
+        $ran    = false;
+
+        // once the removal has read the connection's ports inside its transaction:
+        DB::listen( function( QueryExecuted $q ) use ( $pi, $base, &$ran ) {
+            if( !$ran && $q->connection->transactionLevel() > $base
+                    && preg_match( '/^select \* from `physicalinterface` where `physicalinterface`.`virtualinterfaceid` = \?/', $q->sql ) ) {
+                $ran = true;
+                DB::table( 'physicalinterface' )->where( 'id', $pi->id )->delete();
+            }
+        } );
+
+        $response = $this->provisioning( 'DELETE', "connection/{$vi->id}" )->assertOk();
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertNull( VirtualInterface::find( $vi->id ) );
+        $this->assertSame( [], $response->json( 'warnings' ) );
+        $this->assertEquals( $port, $this->row( 'switchport', (int)$fanout->switchportid ), 'the fanout port was written' );
+        $this->assertNotNull( PhysicalInterface::find( $fanout->id ) );
     }
 
     // ---- the VLAN, before the first plain read ---------------------------------------------------

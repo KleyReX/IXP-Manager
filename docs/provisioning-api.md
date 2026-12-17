@@ -3218,9 +3218,10 @@ member when a reseller fanout link is involved: it clears the link on the resold
 interface, or makes the reseller's fanout port a peering port. Those rows are locked and read
 under the lock before they are written, so that a change another request made to them in the
 meantime - the interface linked to another fanout port, the fanout interface moved to another
-port - is seen rather than overwritten. Both ends of a link take these locks in the same order,
-the resold member's interface first, so that taking down a reseller and a member it resells at
-the same moment queues rather than deadlocks.
+port - is seen rather than overwritten. The interface being removed is read under a lock too: one
+the web UI removed in the meantime is skipped, and the other end of its link left as it is. Both
+ends of a link take these locks in the same order, the resold member's interface first, so that
+taking down a reseller and a member it resells at the same moment queues rather than deadlocks.
 
 ## What is deliberately absent
 

@@ -115,7 +115,12 @@ trait TearsDownConnections
                 continue;
             }
 
-            $pi = self::lockFanoutLink( $pi );
+            // gone since the interfaces were read - removed in the web UI, which takes no lock:
+            // nothing is left to remove, and the other end of its fanout link is not this
+            // request's to write
+            if( !( $pi = self::lockFanoutLink( $pi ) ) ) {
+                continue;
+            }
 
             if( $warning = self::fanoutConsequence( $vi, $pi ) ) {
                 $removed[ 'warnings' ][] = $warning;
@@ -153,8 +158,9 @@ trait TearsDownConnections
     }
 
     /**
-     * The physical interface to hand to deletePi(), with the other end of a reseller fanout link
-     * locked and read under that lock, and set as the relations deletePi() reads.
+     * The physical interface to hand to deletePi(), read afresh under a lock, with the other end
+     * of a reseller fanout link locked and read under that lock, and set as the relations
+     * deletePi() reads - or null if the interface no longer exists.
      *
      * The other end belongs to another member, and deletePi() writes it: it clears the link of
      * the resold member's peering interface when the reseller's fanout interface goes, and makes
@@ -166,42 +172,52 @@ trait TearsDownConnections
      * undo it or land on the wrong row. Under the lock such a change is either seen, or waits
      * until this transaction is done.
      *
+     * The interface itself is read under the lock as well, and with no row there is nothing to
+     * hand on: it was removed after the caller read it - in the web UI, which takes no lock, and
+     * whose own deletePi() has dealt with the other end. The interface as the caller read it is
+     * never handed on instead; its relations would be read from the snapshot, and the other end
+     * written from there.
+     *
      * Both ends lock in the same order - the resold member's peering interface, then the
      * reseller's fanout interface, then its switch port - so that two requests taking down the
      * two ends at once queue rather than deadlock. On a peering port this interface is the first
-     * of them, so it is locked and read afresh too, and its link taken from that read; on a
-     * fanout port it is the second, and deleting it takes its lock after the first.
+     * of them, and its link is taken from the read under its lock; on a fanout port it is the
+     * second, and is locked after the peering interface which points to it. Every caller holds
+     * the connection's lock already (LagBookkeeping::lockConnection(), or the offboarding's lock
+     * on the member's connections), which every write of the connection's physical interfaces
+     * takes first.
      *
      * The interface's own switch port is kept as loaded: it decides which of deletePi()'s
      * branches runs, and the locks taken here are those of that branch.
      *
-     * @param  PhysicalInterface  $pi  an interface of the connection being torn down, on a switch port
+     * @param  PhysicalInterface  $pi  an interface of a connection being torn down or changed, on a switch port
      *
-     * @return PhysicalInterface
+     * @return PhysicalInterface|null  a fresh instance, or null if the interface is gone
      */
-    private static function lockFanoutLink( PhysicalInterface $pi ): PhysicalInterface
+    private static function lockFanoutLink( PhysicalInterface $pi ): ?PhysicalInterface
     {
         $port = $pi->switchPort;
 
-        if( $port->typeFanout() ) {
-            $pi->setRelation( 'peeringPhysicalInterface',
-                PhysicalInterface::where( 'fanout_physical_interface_id', $pi->id )->lockForUpdate()->first() );
+        $peering = $port->typeFanout()
+            ? PhysicalInterface::where( 'fanout_physical_interface_id', $pi->id )->lockForUpdate()->first() : null;
 
-            return $pi;
+        if( !( $current = PhysicalInterface::whereKey( $pi->id )->lockForUpdate()->first() ) ) {
+            return null;
         }
-
-        if( !$port->typePeering() || !( $current = PhysicalInterface::whereKey( $pi->id )->lockForUpdate()->first() ) ) {
-            return $pi;
-        }
-
-        $fanout = $current->fanout_physical_interface_id === null
-            ? null : PhysicalInterface::whereKey( $current->fanout_physical_interface_id )->lockForUpdate()->first();
-
-        $fanout?->setRelation( 'switchPort', $fanout->switchportid === null
-            ? null : SwitchPort::whereKey( $fanout->switchportid )->lockForUpdate()->first() );
 
         $current->setRelation( 'switchPort', $port );
-        $current->setRelation( 'fanoutPhysicalInterface', $fanout );
+
+        if( $port->typeFanout() ) {
+            $current->setRelation( 'peeringPhysicalInterface', $peering );
+        } elseif( $port->typePeering() ) {
+            $fanout = $current->fanout_physical_interface_id === null
+                ? null : PhysicalInterface::whereKey( $current->fanout_physical_interface_id )->lockForUpdate()->first();
+
+            $fanout?->setRelation( 'switchPort', $fanout->switchportid === null
+                ? null : SwitchPort::whereKey( $fanout->switchportid )->lockForUpdate()->first() );
+
+            $current->setRelation( 'fanoutPhysicalInterface', $fanout );
+        }
 
         return $current;
     }
