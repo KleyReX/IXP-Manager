@@ -43,6 +43,7 @@ use IXP\Models\{
     WebhookEvent
 };
 
+use IXP\Support\DatabaseLock;
 use IXP\Support\Provisioning\ApiKeyResolver;
 
 /**
@@ -637,7 +638,7 @@ final class Recorder
      */
     public static function orphaned( Builder $q ): Builder
     {
-        if( !self::namedLocks() ) {
+        if( !DatabaseLock::available() ) {
             return $q;
         }
 
@@ -670,7 +671,7 @@ final class Recorder
      */
     private function lockUnit( string $unit ): bool
     {
-        if( !self::namedLocks() ) {
+        if( !DatabaseLock::available() ) {
             return false;
         }
 
@@ -704,16 +705,6 @@ final class Recorder
         } catch( Throwable $e ) {
             Log::warning( "Webhooks: could not release the lock of unit {$unit}: " . self::describe( $e ) );
         }
-    }
-
-    /**
-     * Whether the database has named locks (MySQL and MariaDB).
-     *
-     * @return bool
-     */
-    private static function namedLocks(): bool
-    {
-        return in_array( DB::connection()->getDriverName(), [ 'mysql', 'mariadb' ], true );
     }
 
     /**
@@ -850,8 +841,8 @@ final class Recorder
     /**
      * Run a callback holding the flush lock.
      *
-     * A MySQL/MariaDB named lock: held per connection, released by RELEASE_LOCK() or when the
-     * connection ends, so a crashed process cannot leave it held.
+     * A MySQL/MariaDB named lock (DatabaseLock): held per connection, released by RELEASE_LOCK()
+     * or when the connection ends, so a crashed process cannot leave it held.
      *
      * @param  Closure  $callback
      *
@@ -861,22 +852,7 @@ final class Recorder
      */
     private function locked( Closure $callback ): mixed
     {
-        if( !self::namedLocks() ) {
-            return $callback();
-        }
-
-        $db   = DB::connection();
-        $lock = self::flushLock();
-
-        if( (int)( $db->selectOne( 'SELECT GET_LOCK(?, ?) AS l', [ $lock, self::LOCK_WAIT ], false )->l ?? 0 ) !== 1 ) {
-            throw new LockTimeoutException( 'the webhook flush lock could not be acquired within ' . self::LOCK_WAIT . ' seconds' );
-        }
-
-        try {
-            return $callback();
-        } finally {
-            $db->selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ $lock ], false );
-        }
+        return DatabaseLock::hold( self::FLUSH_LOCK, self::LOCK_WAIT, $callback );
     }
 
     /**
@@ -887,7 +863,7 @@ final class Recorder
      */
     public static function flushLock(): string
     {
-        return self::FLUSH_LOCK . '_' . substr( sha1( (string)DB::connection()->getDatabaseName() ), 0, 16 );
+        return DatabaseLock::name( self::FLUSH_LOCK );
     }
 
     /**

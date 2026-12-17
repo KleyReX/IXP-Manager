@@ -39,6 +39,8 @@ use IXP\Services\Webhooks\{
     Signer
 };
 
+use Tests\Api\Provisioning\Concerns\UsesSecondConnection;
+
 /**
  * Switching the outgoing webhooks on for one test, and reading what they recorded.
  *
@@ -54,6 +56,8 @@ use IXP\Services\Webhooks\{
  */
 trait UsesWebhooks
 {
+    use UsesSecondConnection;
+
     /**
      * The Standard Webhooks reference secret: 24 bytes, the minimum.
      */
@@ -225,40 +229,6 @@ trait UsesWebhooks
     protected function deliveries()
     {
         return WebhookDelivery::orderBy( 'id' )->get();
-    }
-
-    /**
-     * A second database connection, as another process has one: named locks belong to a
-     * connection. RefreshDatabase does not wrap it in a transaction - use it for locks only.
-     *
-     * @return \Illuminate\Database\Connection
-     */
-    protected function otherConnection()
-    {
-        config()->set( 'database.connections.webhooks_other', config( 'database.connections.' . config( 'database.default' ) ) );
-
-        return DB::connection( 'webhooks_other' );
-    }
-
-    /**
-     * Close the second connection, as a process ending would, and wait until the server has let
-     * go of the named locks it held.
-     *
-     * @param  string  ...$locks
-     *
-     * @return void
-     */
-    protected function closeOtherConnection( string ...$locks ): void
-    {
-        DB::purge( 'webhooks_other' );
-
-        foreach( $locks as $lock ) {
-            for( $i = 0; $i < 40 && DB::selectOne( 'SELECT IS_USED_LOCK(?) AS l', [ $lock ] )->l !== null; $i++ ) {
-                usleep( 25000 );
-            }
-
-            $this->assertNull( DB::selectOne( 'SELECT IS_USED_LOCK(?) AS l', [ $lock ] )->l, "{$lock} is still held" );
-        }
     }
 
     /**
