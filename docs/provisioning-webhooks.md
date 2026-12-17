@@ -582,7 +582,9 @@ What is **not** reported, or not completely:
   a member or connection deleted by other means takes its dependants without events.
 - **Not reported at all:** switches, VLANs, infrastructures, facilities, racks, vendors, IP
   address pools, route server filters, patch panels and cross connects, member tag and contact
-  group definitions, API keys, learned MAC addresses. Read them with the `GET` endpoints when
+  group definitions, API keys, learned MAC addresses, the prefixes and ASNs fetched from a
+  member's IRRDB source - whether the scheduled update, the web UI or
+  `POST member/{cust}/irrdb/refresh` changed them. Read them with the `GET` endpoints when
   needed.
 - **Copies of other resources' fields** are refreshed only when their own resource changes: a
   member renamed does not re-send its connections (whose MACs carry `member_name`), a switch
