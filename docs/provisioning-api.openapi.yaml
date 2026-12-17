@@ -1939,7 +1939,9 @@ paths:
         owner as the author. Unlike the web, the key owner's notes are not marked read.
 
         Title and text are stored as sent - Markdown, not checked or cleaned - and returned as
-        stored. The answer is read back from the database.
+        stored. The answer is read back from the database, so that it shows what was stored: a
+        `cust_notes` still in the three-byte `utf8` (`utf8mb3`) does not store emoji as sent -
+        see `NoteInput`.
 
         The member comes from the route; `custid`, the web form's `public` and any other field
         not described are ignored.
@@ -9110,13 +9112,22 @@ components:
           type: string
           minLength: 1
           maxLength: 255
-          description: Plain text. Leading and trailing white space is trimmed; white space only is `422`.
+          description: |
+            Plain text. Leading and trailing white space is trimmed; white space only is `422`.
+            Characters outside the Basic Multilingual Plane: as for `note`.
         note:
           type: string
           minLength: 1
           description: |
             Markdown, stored as sent - not checked or cleaned, so it may contain HTML. Leading and
             trailing white space is trimmed; white space only is `422`.
+
+            One exception lies with the database. The v5 schema creates `cust_notes` in `utf8`,
+            which MySQL - and MariaDB with `UTF8_IS_UTF8MB3` in its `old_mode` - reads as the
+            three-byte `utf8mb3`. Such a table cannot hold characters outside the Basic
+            Multilingual Plane, emoji for one: without strict mode, as IXP Manager connects, the
+            database stores them not as sent - typically as `?` - and reports no error. The
+            answer shows what was stored. A table converted to `utf8mb4` stores them as sent.
         private:
           type: boolean
           default: true

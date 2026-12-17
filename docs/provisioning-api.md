@@ -1053,6 +1053,13 @@ a second delete is `404`.
   and every other reader get, so a note may contain HTML. The web UI renders it safely; any other
   consumer must, too. Leading and trailing white space of title and text is trimmed, as for every
   field of every request, and a title or text of white space only is refused.
+- **Emoji may not survive the database.** The v5 schema creates `cust_notes` in `utf8`, and no
+  migration converts it. Where the database reads that as the three-byte `utf8mb3` — MySQL does,
+  and MariaDB with `UTF8_IS_UTF8MB3` in its `old_mode` — title and text cannot hold characters
+  outside the Basic Multilingual Plane, emoji for one. Without strict mode, as IXP Manager
+  connects, the database stores them not as sent — typically as `?` — and reports no error. This
+  is why the answers of `POST` and `PATCH` are read back from the database: they show what was
+  actually stored. A table converted to `utf8mb4` stores them as sent.
 - **The key's owner keeps its unread notes.** Saving a note in the web UI marks the member's notes
   as read for whoever saved it. The API does not: the owner of the key has not seen them.
 - **A deleted note is not gone.** The `log` table keeps the text of every version of a note —
