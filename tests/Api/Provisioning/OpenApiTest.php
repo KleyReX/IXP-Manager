@@ -126,8 +126,8 @@ class OpenApiTest extends TestCase
             $web  = substr( (string)collect( $rules[ $field ] )->first( fn( $r ) => is_string( $r ) && str_starts_with( $r, 'regex:' ) ), 6 );
             $spec = '~' . $this->spec()[ 'components' ][ 'schemas' ][ 'MemberInput' ][ 'properties' ][ $field ][ 'pattern' ] . '~u';
 
-            foreach( [ 'AS-EXAMPLE', 'as-example', 'As-Ex-1', 'AS12586:AS-CUSTOMERS', 'as12586:as-customers', 'AS12586',
-                         'AS0', 'AS-', 'AS12586:', 'example', 'AS-EX AMPLE', 'AS-EXAMPLE-' ] as $value ) {
+            foreach( [ 'AS-EXAMPLE', 'as-example', 'As-Ex-1', 'AS64500:AS-CUSTOMERS', 'as64500:as-customers', 'AS64500',
+                         'AS0', 'AS-', 'AS64500:', 'example', 'AS-EX AMPLE', 'AS-EXAMPLE-' ] as $value ) {
                 $this->assertSame( preg_match( $web, $value ), preg_match( $spec, $value ), "{$field}: {$value}" );
             }
         }
