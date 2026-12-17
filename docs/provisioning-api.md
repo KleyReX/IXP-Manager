@@ -530,6 +530,15 @@ it and changes nothing:
   `DELETE /vlan-interface/{vli}`.
 - **Nothing stops a new connection afterwards.** `POST /member/{cust}/connection`, onboarding and
   the web wizard all accept a member which has left.
+- **No quarantine for what it releases.** The IP addresses and switch ports are free for the next
+  order the moment the request commits, as after `DELETE /connection/{vi}` or a deletion in the
+  web interface. `"auto"` takes the numerically lowest free address of the VLAN, so the next order
+  there may well get an address just released - while other members may still have BGP sessions
+  configured to it, and monitoring or reverse DNS may still name the old member. Likewise
+  `GET /port/free` lists a released port at once, whether or not the cross-connect to it is gone
+  (see the patch panel warning). A caller which wants a period before an address or a port is
+  used again keeps it itself: it has both in `removed`, and can give an explicit address instead
+  of `"auto"` meanwhile.
 - **Users, contacts, cross-connects and filters stay** - see the warnings.
 
 Each connection removed is logged as `DELETE /connection/{vi}` logs it, marked "(offboarding)",

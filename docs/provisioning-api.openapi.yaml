@@ -1871,7 +1871,9 @@ paths:
         Not done: nothing on switches or route servers (they follow at their next configuration
         pull); no `Layer2Address\Deleted` event per MAC (bulk delete, as
         `DELETE /connection/{vi}`); nothing stops a new connection being ordered for the member
-        afterwards.
+        afterwards; no quarantine - the released addresses and ports can be given out again at
+        once, and `"auto"` takes the lowest free address of the VLAN, which may be one just
+        released.
       requestBody:
         required: false
         content:
@@ -6966,7 +6968,9 @@ components:
           description: Removed with the virtual interfaces by the foreign key's `ON DELETE CASCADE`.
         ip_addresses:
           type: array
-          description: Every address released to its VLAN's pool. The pool entries themselves stay.
+          description: |
+            Every address released to its VLAN's pool. The pool entries themselves stay. Free
+            again at once: there is no quarantine.
           items:
             $ref: '#/components/schemas/ReleasedAddress'
 
