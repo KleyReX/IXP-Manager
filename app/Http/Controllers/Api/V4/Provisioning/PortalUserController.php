@@ -402,6 +402,10 @@ class PortalUserController extends Controller
      * password reset token and invalidates the previous one, which is what makes this the
      * remedy for an expired welcome link (links are valid for 7 days).
      *
+     * With `resend: false` it is the mail in the wording of user creation instead - for a user
+     * created without the welcome email, or created disabled and enabled since, whose first
+     * mail this is and who would otherwise be told it is a reminder.
+     *
      * Every call mails a third party, so it is limited to WELCOME_EMAIL_LIMIT sends per user
      * within WELCOME_EMAIL_WINDOW; beyond that the answer is 429 with Retry-After. Only mails
      * which actually went out count. Refused with 409 for a disabled user, whose link would
@@ -412,12 +416,18 @@ class PortalUserController extends Controller
      * of the mail, such as an address the mailer refuses: the mail is what this request is for.
      * Sent through SideEffect, which logs the failure with its exception.
      *
-     * @param  User  $u
+     * @param  Request  $r
+     * @param  User     $u
      *
      * @return JsonResponse
      */
-    public function welcomeEmail( User $u ): JsonResponse
+    public function welcomeEmail( Request $r, User $u ): JsonResponse
     {
+        $r->validate( [ 'resend' => 'boolean' ] );
+
+        $resend = $r->boolean( 'resend', true );
+        $again  = $resend ? ' again' : '';
+
         if( $refusal = Superusers::userRefusal( $u ) ) {
             return $this->conflict( $refusal );
         }
@@ -442,8 +452,8 @@ class PortalUserController extends Controller
             ], 429 )->header( 'Retry-After', (string)$retryAfter );
         }
 
-        $sent = SideEffect::run( "sending the welcome email to user {$u->username} (id {$u->id}) again",
-            fn() => Mail::to( $u->email )->send( new UserCreatedMailable( $u, true ) ) );
+        $sent = SideEffect::run( "sending the welcome email to user {$u->username} (id {$u->id}){$again}",
+            fn() => Mail::to( $u->email )->send( new UserCreatedMailable( $u, $resend ) ) );
 
         if( !$sent ) {
             // building the mail issues the token, which comes before most failures - the
@@ -456,7 +466,7 @@ class PortalUserController extends Controller
 
         RateLimiter::hit( $key, self::WELCOME_EMAIL_WINDOW );
 
-        Log::notice( "Provisioning API: sent the welcome email to user {$u->username} (id {$u->id}) again as "
+        Log::notice( "Provisioning API: sent the welcome email to user {$u->username} (id {$u->id}){$again} as "
             . Auth::user()->username );
 
         return response()->json( [

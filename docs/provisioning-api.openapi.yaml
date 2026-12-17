@@ -1900,8 +1900,28 @@ paths:
         the mail issues a new password reset token, so the link of any earlier welcome email
         stops working.
 
+        With `resend: false` it is the mail in the wording of user creation rather than that of
+        a reminder - for a user whose first welcome email this is: created with
+        `send_welcome_email: false`, created disabled and enabled since, or whose welcome email
+        `failed`.
+
         Every call mails a third party, so it is limited to **5 sends per user per hour**,
-        counting only mails which actually went out. No request body.
+        counting only mails which actually went out. The request body is optional.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resend:
+                  type: boolean
+                  default: true
+                  description: |
+                    `true` sends the mail as a reminder, as the web UI's resend button does;
+                    `false` in the wording of user creation, for a first welcome email.
+            example:
+              resend: false
       responses:
         '200':
           description: The mail was handed to the mail server.
@@ -1933,7 +1953,20 @@ paths:
                   This user is disabled, so the link in the welcome email would lead to an
                   account which cannot log in. Enable the user first.
         '422':
-          $ref: '#/components/responses/InvalidCorrelationId'
+          description: |
+            `resend` is not a boolean. Nothing was sent, and the limit was not counted.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The resend field must be true or false.
+                errors:
+                  resend:
+                    - The resend field must be true or false.
         '429':
           description: |
             Either the per-user limit of this endpoint - 5 sends per user per hour, with
@@ -7903,6 +7936,9 @@ components:
         - `skipped_disabled`: the user was created disabled (`enabled: false`), and is never
           sent the mail, whatever `send_welcome_email` says: its link would lead to an account
           which cannot log in, and would usually have expired by the time the user is enabled.
+
+        A welcome email which was not sent is sent later with `POST /user/{u}/welcome-email` and
+        `resend: false` - for a disabled user once it is enabled.
 
     Connection:
       type: object

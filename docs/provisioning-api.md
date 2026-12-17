@@ -780,8 +780,11 @@ person, and those under `/member/{cust}/user` one member's users.
 link to set a password. The password is random and never returned. `send_welcome_email: false`
 (default `true`) leaves the mail out - for a user who is to be invited later, say - as
 `php artisan user:create` does without `--send-welcome-email`. The account is not lost without
-it: the user sets a password with *Forgot password* on the login page, giving their username. The customer comes from the route, so a `custid` in the body is ignored. The API takes
-`enabled` (boolean, default true); the web form's inverted `disabled` field is not reproduced.
+it: the user sets a password with *Forgot password* on the login page, giving their username, or
+is sent the welcome email later with `POST /user/{u}/welcome-email` and `{"resend": false}` (see
+*Resending the welcome email*). The customer comes from the route, so a `custid` in the body is
+ignored. The API takes `enabled` (boolean, default true); the web form's inverted `disabled`
+field is not reproduced.
 `privs` 3 (superuser) is accepted only on an internal member, as in the web, and only where the
 API manages superusers (see *Superusers*). `existing_email` (`allow`, the default, or `refuse`)
 decides whether a user may be created for an address which has an account already — see the next
@@ -798,12 +801,17 @@ of the welcome email:
 - `sent` — handed to the mail server without an error. That is not a confirmation of delivery,
   and with `MAIL_MAILER=log` or `array` nobody receives it.
 - `failed` — sending it failed: the mail server is down, say. The user exists all the same, and
-  the failure is in the IXP Manager log.
+  the failure is in the IXP Manager log. `POST /user/{u}/welcome-email` with `{"resend": false}`
+  sends it once the mail server is back.
 - `skipped` — `send_welcome_email` was `false`.
 - `skipped_disabled` — the user was created disabled (`enabled: false`). Its link would lead to
   an account which cannot log in, and would usually have expired by the time the user is enabled
-  (links are valid for 7 days), so it is not sent, whatever `send_welcome_email` says. Once the
-  user is enabled, *Forgot password* sets a password. The web sends the mail all the same.
+  (links are valid for 7 days), so it is not sent, whatever `send_welcome_email` says. The web
+  sends the mail all the same.
+
+To invite a user later: create the user with `enabled: false`; when the time has come, enable
+it - `PATCH /user/{u}` with `{"enabled": true}` - and send the welcome email with
+`POST /user/{u}/welcome-email` and `{"resend": false}`.
 
 Like any field this endpoint does not know, a misspelt `send_welcome_email` is ignored, and the
 mail goes out; `welcome_email` in the answer shows it.
@@ -955,6 +963,11 @@ so the link of any earlier welcome email stops working.
 ```json
 { "sent": true, "email": "noc@example.net", "remaining": 4 }
 ```
+
+The body is optional. With `{"resend": false}` the mail has the wording of user creation rather
+than that of a reminder — for a user whose first welcome email this is: created with
+`send_welcome_email: false`, created disabled and enabled since, or whose welcome email `failed`.
+`resend` is a boolean (default `true`); anything else is a `422`, and nothing is sent.
 
 Every call mails a third party, so it is limited to **5 sends per user per hour**. The sixth is a
 `429` with `Retry-After`; `remaining` counts down to it. Only mails which actually went out count.
@@ -2158,7 +2171,8 @@ the same moment queues rather than deadlocks.
 - **No queue for the welcome email.** It is sent while the request runs, so that
   `welcome_email` can say what became of it and nothing depends on a queue worker. A mail server
   which keeps it waiting keeps the answer waiting; a caller which cannot wait creates the user
-  with `send_welcome_email: false`. Neither is there a setting which leaves the mail out for
+  with `send_welcome_email: false` and sends it with `POST /user/{u}/welcome-email` and
+  `{"resend": false}`. Neither is there a setting which leaves the mail out for
   every user: that is decided per request.
 - **Reference data is not changed here.** No endpoint changes a VLAN, a switch, a facility, a
   rack or a vendor, and an IRRDB source can be found or created but not changed or deleted;

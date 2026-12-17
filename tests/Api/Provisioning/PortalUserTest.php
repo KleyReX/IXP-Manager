@@ -992,6 +992,66 @@ class PortalUserTest extends TestCase
     }
 
     /**
+     * The invitation later: a user created disabled is not sent the welcome email; once enabled,
+     * `resend: false` sends it in the wording of user creation, not as a reminder.
+     */
+    public function testTheFirstWelcomeEmailCanBeSentLater(): void
+    {
+        Mail::fake();
+
+        $cust = $this->createMember( 'portallater' );
+
+        $this->api()->postJson( self::BASE . "/member/{$cust->id}/user", [
+            'name'      => 'Portal Test User',
+            'username'  => 'portallater-noc',
+            'email'     => 'portallater-noc@example.com',
+            'privs'     => User::AUTH_CUSTUSER,
+            'enabled'   => false,
+        ] )->assertStatus( 201 )->assertJsonPath( 'welcome_email', 'skipped_disabled' );
+
+        $user = User::where( 'username', 'portallater-noc' )->firstOrFail();
+
+        Mail::assertNothingSent();
+
+        $this->patchUser( $user->id, [ 'enabled' => true ] )->assertOk();
+
+        $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email", [ 'resend' => false ] )
+            ->assertOk()
+            ->assertJsonPath( 'sent', true );
+
+        Mail::assertSent( UserCreatedMailable::class, fn( UserCreatedMailable $m ) =>
+            $m->hasTo( 'portallater-noc@example.com' ) && !$m->resend );
+
+        // the default stays the reminder:
+        $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email", [ 'resend' => true ] )->assertOk();
+
+        Mail::assertSent( UserCreatedMailable::class, fn( UserCreatedMailable $m ) => $m->resend );
+    }
+
+    /**
+     * `resend` is a boolean; anything else is refused before anything is sent, and does not
+     * count against the limit.
+     */
+    public function testAnInvalidResendIsRefused(): void
+    {
+        Mail::fake();
+
+        $user = $this->getCustUser();
+
+        foreach( [ null, 'false', 'abc', [] ] as $value ) {
+            $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email", [ 'resend' => $value ] )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'resend' ] );
+        }
+
+        Mail::assertNothingSent();
+
+        $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email" )
+            ->assertOk()
+            ->assertJsonPath( 'remaining', PortalUserController::WELCOME_EMAIL_LIMIT - 1 );
+    }
+
+    /**
      * Building the mail issues a new password reset token - the reason to send it again.
      */
     public function testTheWelcomeEmailCarriesAFreshResetToken(): void
