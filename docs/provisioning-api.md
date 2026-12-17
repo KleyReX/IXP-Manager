@@ -42,7 +42,7 @@ new member may have an AS number another member holds - see *An AS number in use
 `auto_ip.exclude` (`IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, default empty: addresses and networks
 `"auto"` never hands out - see *Creating a connection*), `snmp_poll.timeout_ms`, `.retries` and
 `.deadline` (`IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS`, `_RETRIES`, `_DEADLINE`, defaults 1000,
-5 and 0 for none: the bounds of an SNMP poll of a switch - see *Discovering switch ports*),
+5 and 0 for none: the bounds of an SNMP poll of a switch - see *Discovering switch ports (SNMP)*),
 `readiness.snmp_max_age_minutes` (`IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES`, default
 60: how old the stored state of a switch port may be - see *Readiness*) and
 `readiness.irrdb_max_age_hours` (`IXP_API_PROVISIONING_READINESS_IRRDB_MAX_AGE_HOURS`, default
@@ -3142,7 +3142,7 @@ each checked by `VlanInterfaceRulesParityTest`:
 whether `PATCH` takes it is decided rather than forgotten.
 
 The MAC endpoint has no web form request to extend — the web controller checks inline
-(`Api\V4\Layer2AddressController.php:90-108`). `StoreMacAddress` restates those checks as rules
+(`Api\V4\Layer2AddressController::store()`). `StoreMacAddress` restates those checks as rules
 and `MacAddressRulesParityTest` sends the same MACs to both and compares the verdicts. A `mac`
 which is not a string is a `500` on the web; here it is a `422`.
 
