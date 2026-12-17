@@ -398,7 +398,11 @@ controller does not consult it, and neither does the API.)
 billing record actually changed. The web fires it on every save of the form; for an unattended
 caller retrying a PATCH that would mail the accounts team each time. Its listener mails
 `ixp_fe.customer.billing_updates_notify` if set, and never for a resold member, in reseller
-mode or not. The event fires after the change has been committed.
+mode or not. The event fires after the change has been committed. A notification which fails —
+the mail server is down, say — leaves the change made: the answer is the `200` for it, with the
+failure in `warnings` (always present, empty when there is nothing to say) and in the IXP
+Manager log. Nobody has been notified then; a retry of the PATCH changes nothing and notifies
+nobody either, so whoever is to know must be told otherwise.
 
 ### Offboarding a member
 

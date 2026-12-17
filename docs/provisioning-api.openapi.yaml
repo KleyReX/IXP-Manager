@@ -902,6 +902,9 @@ paths:
         its listener mails `ixp_fe.customer.billing_updates_notify` each time - never for a
         resold member); and a billing change for a member whose billing its reseller manages is
         refused with `409` instead of being skipped in silence.
+
+        A notification which fails leaves the change made: the answer is the `200`, with a
+        warning in `warnings`, and the failure is in the IXP Manager log.
       requestBody:
         required: true
         content:
@@ -973,6 +976,7 @@ paths:
                     created_at: '2026-08-01T10:00:00+02:00'
                     updated_at: '2026-11-24T21:03:34+01:00'
                 changed: [ billingEmail, vatNumber ]
+                warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -6470,7 +6474,7 @@ components:
       title: Warnings
       description: |
         What a write did or found which does not stop it, and which the caller should know -
-        in the connection, physical interface and MAC address endpoints and in
+        in the connection, physical interface, MAC address and billing details endpoints and in
         `POST /onboarding`:
 
         - IRRDB filtering on a route server client whose member has no IRRDB source: the
@@ -6478,7 +6482,8 @@ components:
         - the channel group and bundle name the LAG bookkeeping assigned, and a LAG left
           without a bundle name, which the switch configuration would name `''`;
         - what a removal did to a reseller fanout link - another member's port;
-        - a change notification for MAC addresses which failed once the change had been made.
+        - a change notification for MAC addresses, or the notification of changed billing
+          details, which failed once the change had been made.
 
         The first two are the web UI's own messages, which it shows on the next page view.
         Always present, empty when there is nothing to say. Not a stable identifier — do not
@@ -7136,7 +7141,7 @@ components:
     BillingRegistrationUpdateResult:
       type: object
       title: BillingRegistrationUpdateResult
-      required: [ billing_registration, changed ]
+      required: [ billing_registration, changed, warnings ]
       properties:
         billing_registration:
           $ref: '#/components/schemas/BillingRegistration'
@@ -7148,6 +7153,8 @@ components:
             The fields which actually changed, under the request's names - `billingNotes` for
             the billing record's notes - registration fields first. Empty when the PATCH matched
             what was stored. Timestamps are not listed.
+        warnings:
+          $ref: '#/components/schemas/Warnings'
 
     Contact:
       type: object

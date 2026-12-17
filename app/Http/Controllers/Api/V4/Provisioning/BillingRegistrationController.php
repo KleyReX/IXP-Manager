@@ -40,6 +40,7 @@ use IXP\Models\{
 };
 
 use IXP\Support\Provisioning\Presenters\BillingRegistrationPresenter;
+use IXP\Support\Provisioning\SideEffect;
 
 /**
  * Provisioning API - Billing and Registration Details Controller
@@ -62,7 +63,9 @@ use IXP\Support\Provisioning\Presenters\BillingRegistrationPresenter;
  *     caller sending billing fields anyway would otherwise be told nothing.
  *
  * Which mails the event leads to stays the listener's decision: it sends none for a resold
- * member - in reseller mode or not - and none when no address is configured.
+ * member - in reseller mode or not - and none when no address is configured. A notification
+ * which fails is logged and reported in `warnings`: the change has been committed, and a 500
+ * would have the caller retry a PATCH which then changes nothing and notifies nobody.
  *
  * @see \IXP\Http\Controllers\Customer\CustomerController::billingAndRegDetails()       the web equivalent
  * @see \IXP\Http\Controllers\Customer\CustomerController::storeBillingAndRegDetails()  the web equivalent
@@ -158,12 +161,6 @@ class BillingRegistrationController extends Controller
             return $result;
         } );
 
-        // after the commit, so that a failing notification cannot undo the change, and only
-        // for an actual change of the billing record:
-        if( $result[ 'billing' ] ) {
-            event( new BillingDetailsChangedEvent( $result[ 'ocbd' ], $result[ 'cbd' ] ) );
-        }
-
         $changed = array_merge(
             self::fieldNames( $result[ 'registration' ], UpdateBillingRegistration::REGISTRATION_FIELDS ),
             self::fieldNames( $result[ 'billing' ], UpdateBillingRegistration::BILLING_FIELDS )
@@ -177,9 +174,21 @@ class BillingRegistrationController extends Controller
                 . ' as ' . Auth::user()->username );
         }
 
+        $warnings = [];
+
+        // after the commit, so that a failing notification cannot undo the change, and only
+        // for an actual change of the billing record:
+        if( $result[ 'billing' ] && !SideEffect::event( 'notifying the change of the billing details of '
+                . config( 'ixp_fe.lang.customer.one' ) . " {$cust->name} (id {$cust->id})",
+                new BillingDetailsChangedEvent( $result[ 'ocbd' ], $result[ 'cbd' ] ) ) ) {
+            $warnings[] = 'The billing details were changed, but the notification of the change failed - see the IXP '
+                . 'Manager log. Whoever is to be notified has not been.';
+        }
+
         return response()->json( [
             'billing_registration'  => BillingRegistrationPresenter::toArray( $cust->refresh() ),
             'changed'               => $changed,
+            'warnings'              => $warnings,
         ] );
     }
 

@@ -24,6 +24,7 @@ namespace Tests\Api\Provisioning;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 
@@ -32,6 +33,7 @@ use IXP\Mail\Customer\BillingDetailsChanged as BillingDetailsChangedMail;
 
 use IXP\Models\Customer;
 
+use Tests\Api\Provisioning\Concerns\BreaksTheMailServer;
 use Tests\TestCase;
 
 /**
@@ -51,6 +53,8 @@ use Tests\TestCase;
  */
 class BillingRegistrationTest extends TestCase
 {
+    use BreaksTheMailServer;
+
     /**
      * Columns which differ between two separately created records.
      */
@@ -416,7 +420,9 @@ class BillingRegistrationTest extends TestCase
 
         $cust = $this->createMember( 'provbillmail' );
 
-        $this->patchDetails( $cust, [ 'billingEmail' => 'billing@example.net' ] )->assertOk();
+        $this->patchDetails( $cust, [ 'billingEmail' => 'billing@example.net' ] )
+            ->assertOk()
+            ->assertJsonPath( 'warnings', [] );
 
         $sent = app( 'mailer' )->getSymfonyTransport()->messages();
 
@@ -426,6 +432,42 @@ class BillingRegistrationTest extends TestCase
         Mail::fake();
         $this->patchDetails( $cust, [ 'billingEmail' => 'billing2@example.net' ] )->assertOk();
         Mail::assertSent( BillingDetailsChangedMail::class, 1 );
+    }
+
+    /**
+     * A notification which fails leaves the change made: the answer is the 200 for it, with a
+     * warning, and the failure is logged with its exception.
+     *
+     * Regression test: the event was fired unguarded after the commit, and the answer was a 500
+     * - whose retry then changed nothing and notified nobody.
+     */
+    public function testAFailedNotificationLeavesTheChangeMade(): void
+    {
+        config( [ 'ixp_fe.customer.billing_updates_notify' => 'accounts@example.net' ] );
+
+        $cust = $this->createMember( 'provbillfail' );
+
+        $this->breakTheMailServer();
+        Log::spy();
+
+        $this->patchDetails( $cust, [ 'registeredName' => 'Failing Mail Ltd', 'billingEmail' => 'failing@example.net' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'registeredName', 'billingEmail' ] )
+            ->assertJsonCount( 1, 'warnings' )
+            ->assertJsonPath( 'warnings.0', fn( string $w ) => str_contains( $w, 'notification of the change failed' ) );
+
+        $this->assertSame( 'failing@example.net', $cust->fresh()->companyBillingDetail->billingEmail );
+        $this->assertSame( 'Failing Mail Ltd', $cust->fresh()->companyRegisteredDetail->registeredName );
+
+        Log::shouldHaveReceived( 'error' )->once()->withArgs( fn( string $message, array $context = [] ) =>
+            str_contains( $message, "notifying the change of the billing details of " )
+            && str_contains( $message, "(id {$cust->id})" )
+            && ( $context[ 'exception' ] ?? null ) instanceof \Throwable );
+
+        // a registration change fires nothing, and warns of nothing:
+        $this->patchDetails( $cust, [ 'registeredName' => 'Failing Mail II Ltd' ] )
+            ->assertOk()
+            ->assertJsonPath( 'warnings', [] );
     }
 
     /**
