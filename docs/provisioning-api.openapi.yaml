@@ -130,7 +130,9 @@ info:
       any repeat of the same order under the same reference, with a key of the same user,
       returns `200` with `created: false` and what the first call produced — the member, and the
       user and connection where it created them. A different order or another user's key under
-      a known reference is a `409`. Without a reference a retry creates a second member.
+      a known reference is a `409`. Without a reference a retry creates no second member: it is
+      refused - with `422` for the shortname the first call took, or with `409` while that call
+      is still being processed - and does not learn what the first call created.
     - **No address reservation endpoint.** An address held by nothing but a promise leaks when
       the caller then fails. Allocation happens inside the connection transaction, where it
       either sticks or is rolled back with everything else.
@@ -5862,7 +5864,10 @@ paths:
         too, so that the answer does not depend on what the two orders have in common. The controller keeps its own check for the window between two
         simultaneous retries, where both pass the middleware before either commits.
 
-        **Without a reference, a retry creates a second member.**
+        **Without a reference, a retry creates no second member.** It is refused - with `422` for
+        the `shortname`, which is unique and which the member the first call created has, or with
+        `409` while that call is still being processed - and nothing tells the caller what that
+        call created.
       requestBody:
         required: true
         content:
@@ -5931,7 +5936,7 @@ paths:
                     rsclient: true
                     irrdbfilter: true
               memberOnly:
-                summary: Member only, no reference — a retry would create a second member
+                summary: Member only, no reference — a retry would be refused
                 value:
                   member:
                     name: Example Association e.V.
@@ -9492,7 +9497,9 @@ components:
             repeat of the same order, with a key of the same user, returns `200` with the
             original member instead of creating a second one; a different order or another
             user's key under a known reference is a `409`.
-            Omitting it means a retry after a timeout creates a duplicate member.
+            Without it, a retry after a timeout creates no second member: it is refused - with
+            `422` for the shortname the first call took, or with `409` while that call is still
+            being processed - and does not learn what that call created.
 
             Apart from surrounding whitespace, which is trimmed, references are compared
             exactly: two which differ only in case or in accents are two references.

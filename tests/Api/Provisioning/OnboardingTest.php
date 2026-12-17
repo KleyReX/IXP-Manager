@@ -742,6 +742,47 @@ class OnboardingTest extends TestCase
         $this->assertNotNull( Customer::where( 'shortname', self::PREFIX . 'f' )->first() );
     }
 
+    /**
+     * Without a reference, a retry does not create a second member: the shortname the first
+     * call took is unique, so a retry after that call has committed is a 422 for it - as the
+     * documentation says.
+     */
+    public function testARetryWithoutReferenceIsRefusedForItsShortname(): void
+    {
+        $order = $this->order( 'retry' );
+        unset( $order[ 'reference' ], $order[ 'connection' ] );
+
+        $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
+
+        $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'member.shortname' ] );
+
+        $this->assertSame( 1, Customer::where( 'shortname', self::PREFIX . 'retry' )->count() );
+    }
+
+    /**
+     * Nor does a retry without a reference which passes validation while the first call is
+     * still being processed: the shortname's unique index refuses it with a 409 once that call
+     * has committed. The first call's member is written here just before the retry's own, in
+     * the same transaction, so it is rolled back with the retry.
+     */
+    public function testARetryWithoutReferenceWhileTheFirstCallRunsIsAConflict(): void
+    {
+        $order = $this->order( 'retryrace' );
+        unset( $order[ 'reference' ], $order[ 'connection' ] );
+
+        Customer::creating( fn( Customer $c ) => DB::table( 'cust' )->insert( [
+            'shortname' => $c->shortname, 'name' => $c->name, 'autsys' => $c->autsys, 'created_at' => now(),
+        ] ) );
+
+        $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'shortname' ) && str_contains( $m, 'Nothing was created' ) );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'retryrace' )->first() );
+    }
+
     public function testOnboardingRequiresSuperuser(): void
     {
         $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_CUSTADMIN )
