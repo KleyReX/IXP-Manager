@@ -266,10 +266,10 @@ unless asked for, is what a receiver does not need for provisioning: private not
 
 ### member.*
 
-From the web UI (member create, edit, billing and registration details, delete), the members'
-own dashboard (NOC and billing details), `POST`/`PATCH member`, `PATCH member/{cust}/billing-registration`
-and `POST onboarding`. A change of `status`, `type` or `dateleave` is how suspension and
-offboarding show.
+From the web UI (member create, edit, billing and registration details, tags, delete), the
+members' own dashboard (NOC and billing details), `POST`/`PATCH member`,
+`PATCH member/{cust}/billing-registration`, `PATCH member/{cust}/tag` and `POST onboarding`. A
+change of `status`, `type` or `dateleave` is how suspension and offboarding show.
 
 ```json
 {
@@ -293,7 +293,9 @@ offboarding show.
     "peeringpolicy": null, "irrdb": null, "datejoin": "2026-08-01", "dateleave": "2026-12-31",
     "reseller": null, "isReseller": false, "corpwww": null, "nocphone": null, "noc24hphone": null,
     "nocemail": "noc@example.com", "nochours": null, "nocwww": null, "MD5Support": "UNKNOWN",
-    "activepeeringmatrix": false, "peeringdb_oauth": true, "in_manrs": false, "in_peeringdb": false,
+    "activepeeringmatrix": false, "peeringdb_oauth": true,
+    "tags": [ { "id": 3, "tag": "route-server-only", "display_as": "Route Server Only", "internal_only": false } ],
+    "in_manrs": false, "in_peeringdb": false,
     "is_current": true, "has_left": true, "creator": "3", "lastupdatedby": 3,
     "created_at": "2026-08-01T09:12:40+00:00", "updated_at": "2026-11-24T14:03:12+00:00",
     "billing_registration": {
@@ -311,6 +313,14 @@ offboarding show.
 ```
 
 A billing change reads `{"path": "/billing_registration/billing/billingEmail", "old": null, "new": "billing@example.com"}`.
+
+A tag set or taken away is a change of `/tags/{id}`, with the tag as `new` or as `old`:
+`{"path": "/tags/3", "old": null, "new": {"id": 3, "tag": "route-server-only", ...}}`. Internal
+tags (`internal_only`) are included, as they are in the API; a receiver which shows tags to
+members leaves them out itself. Deleting a tag in the web UI is a `member.updated` for every
+member which carried it; renaming one is no event (see *Blind spots*). A change of tags made
+through `PATCH member/{cust}/tag` also moves `updated_at` and sets `lastupdatedby`, one made in
+the web UI does not - neither is a change of its own.
 
 `member.deleted` comes with an event for everything the deletion takes along: `connection.deleted`
 for each connection, `contact.deleted` for each contact, `note.deleted` for each note,
@@ -556,8 +566,9 @@ What is **not** reported, or not completely:
   recovered (logged as `Webhooks: could not record ...` / `dropped the change of ...`), are never
   sent. There is no backfill: reconcile with the provisioning API's lists (`GET member` with
   `updated_since`, `GET connection`, `GET user`).
-- **Writes that bypass Eloquent**, except the three mass deletes that are watched for (a VLAN
-  interface's MACs, a contact's roles, a member's contacts). Not covered, among others:
+- **Writes that bypass Eloquent**, except the mass deletes that are watched for (a VLAN
+  interface's MACs, a contact's roles, a member's contacts, a member's tags - taken away, or
+  gone with the tag or the member). Not covered, among others:
   - `SwitchController` removing a switch deletes its ports with the query builder: no
     `switch_port.deleted` for them;
   - the fanout teardown (`removeRelatedInterface()`) detaches and deletes a reseller's fanout
@@ -569,12 +580,13 @@ What is **not** reported, or not completely:
 - **ON DELETE CASCADE** is covered where a member or a connection is deleted through Eloquent;
   a member or connection deleted by other means takes its dependants without events.
 - **Not reported at all:** switches, VLANs, infrastructures, facilities, racks, vendors, IP
-  address pools, route server filters, patch panels and cross connects, member tags, contact
+  address pools, route server filters, patch panels and cross connects, member tag and contact
   group definitions, API keys, learned MAC addresses. Read them with the `GET` endpoints when
   needed.
 - **Copies of other resources' fields** are refreshed only when their own resource changes: a
   member renamed does not re-send its connections (whose MACs carry `member_name`), a switch
-  renamed or deactivated does not re-send its ports (`switch_name`, `free`).
+  renamed or deactivated does not re-send its ports (`switch_name`, `free`), a member tag
+  renamed or made internal does not re-send the members which carry it (`tags`).
 - **Values computed from the date** - `is_current`, `has_left` - change at midnight without a
   write and so without an event.
 - **Deliveries to an endpoint removed from the configuration** stay pending until they are older

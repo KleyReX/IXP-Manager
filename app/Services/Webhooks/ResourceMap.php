@@ -30,6 +30,7 @@ use IXP\Models\{
     Contact,
     Customer,
     CustomerNote,
+    CustomerToCustomerTag,
     CustomerToUser,
     Layer2Address,
     PhysicalInterface,
@@ -48,7 +49,9 @@ use IXP\Models\{
  * model is either the root of a resource or a child of one, and every write is turned into the
  * resource keys it touches:
  *
- *   member       Customer; its CompanyRegisteredDetail and CompanyBillingDetail
+ *   member       Customer; its CompanyRegisteredDetail and CompanyBillingDetail, and its tag
+ *                links (CustomerToCustomerTag) - which the web UI and the provisioning API create
+ *                through the model and remove with the query builder (see MassDeleteWatcher)
  *   user         User; its CustomerToUser links
  *   contact      Contact (its roles live in a pivot table, which has no model events - so every
  *                save of a contact counts, and the snapshot at the end shows the roles)
@@ -136,6 +139,8 @@ final class ResourceMap
         CompanyRegisteredDetail::class  => self::ANY,
 
         CustomerToUser::class           => [ 'customer_id', 'user_id', 'privs' ],
+
+        CustomerToCustomerTag::class    => [ 'customer_tag_id', 'customer_id' ],
 
         PhysicalInterface::class        => [
             'switchportid', 'virtualinterfaceid', 'status', 'speed', 'duplex', 'rate_limit', 'autoneg', 'notes',
@@ -274,6 +279,8 @@ final class ResourceMap
             CompanyRegisteredDetail::class  => self::membersWith( 'company_registered_detail_id', $m->getKey() ),
 
             CustomerToUser::class           => self::keys( Snapshots::USER, self::values( $m, 'user_id', $event ) ),
+
+            CustomerToCustomerTag::class    => self::keys( Snapshots::MEMBER, self::values( $m, 'customer_id', $event ) ),
 
             PhysicalInterface::class        => array_merge(
                 self::keys( Snapshots::CONNECTION, self::values( $m, 'virtualinterfaceid', $event ) ),

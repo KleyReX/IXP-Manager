@@ -228,7 +228,7 @@ final class Snapshots
      */
     private static function member( int $id ): ?array
     {
-        if( !( $c = Customer::with( [ 'companyRegisteredDetail', 'companyBillingDetail' ] )->find( $id ) ) ) {
+        if( !( $c = Customer::with( [ 'companyRegisteredDetail', 'companyBillingDetail', 'tags' ] )->find( $id ) ) ) {
             return null;
         }
 

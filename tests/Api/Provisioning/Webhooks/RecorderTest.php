@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\{
 use IXP\Models\{
     Contact,
     Customer,
+    CustomerToCustomerTag,
     CustomerToUser,
     Layer2Address,
     SwitchPort,
@@ -604,6 +605,75 @@ class RecorderTest extends TestCase
         $this->assertSame( $userId, $this->onlyEnvelope( 'user.deleted' )[ 'resource' ][ 'id' ] );
         $this->assertTrue( $this->onlyEnvelope( 'switch_port.updated' )[ 'data' ][ 'free' ] );
         $this->assertSame( $sp->id, $this->onlyEnvelope( 'switch_port.updated' )[ 'resource' ][ 'id' ] );
+    }
+
+    /**
+     * A member's tags are part of the member: a tag link created through its model - as the web
+     * form and the API create them - is a member.updated, keyed by the tag's id.
+     */
+    public function testMemberTagsAreTracked(): void
+    {
+        $this->enableWebhooks();
+
+        CustomerToCustomerTag::create( [ 'customer_tag_id' => 2, 'customer_id' => 5 ] );
+
+        $this->flushWebhooks();
+
+        $event = $this->onlyEnvelope( 'member.updated' );
+
+        $this->assertSame( 5, $event[ 'resource' ][ 'id' ] );
+        $this->assertSame( [ '/tags/2' ], $this->changedPaths( $event ) );
+        $this->assertNull( $event[ 'changes' ][ 0 ][ 'old' ] );
+        $this->assertSame( [ 'id' => 2, 'tag' => 'test-tag2', 'display_as' => 'Test Tag2', 'internal_only' => true ],
+            $event[ 'changes' ][ 0 ][ 'new' ] );
+        $this->assertSame( [ 1, 2 ], array_column( $event[ 'data' ][ 'tags' ], 'id' ) );
+    }
+
+    /**
+     * PATCH member/{cust}/tag: one member.updated naming every tag set and taken away - none for
+     * a request which changed nothing.
+     */
+    public function testTagsSetThroughTheApiAreOneEvent(): void
+    {
+        $this->enableWebhooks();
+
+        $this->provisioning( 'PATCH', 'member/4/tag', [ 'tags' => [ 2 ] ] )->assertOk()->assertJsonPath( 'changed', [ 'tags' ] );
+        $this->provisioning( 'PATCH', 'member/5/tag', [ 'add' => [ 1 ] ] )->assertOk()->assertJsonPath( 'changed', [] );
+
+        $event = $this->onlyEnvelope( 'member.updated' );
+
+        $this->assertSame( 4, $event[ 'resource' ][ 'id' ] );
+        $this->assertSame( 'provisioning_api', $event[ 'origin' ][ 'channel' ] );
+        $this->assertSame( [ '/tags/1' ], $this->changedPaths( $event ), 'lastupdatedby and updated_at are no change of their own' );
+        $this->assertNull( $event[ 'changes' ][ 0 ][ 'new' ] );
+        $this->assertSame( [ 2 ], array_column( $event[ 'data' ][ 'tags' ], 'id' ) );
+    }
+
+    /**
+     * CustomerAggregator::deleteObject() detaches a member's tags with the query builder before
+     * it deletes the member: member.deleted still carries the tags the member had.
+     */
+    public function testADeletedMemberCarriesItsTags(): void
+    {
+        $this->provisioning( 'POST', 'member', [
+            'name' => 'Webhook Tagged', 'shortname' => 'whtagged', 'abbreviatedName' => 'whtagged',
+            'type' => Customer::TYPE_FULL, 'status' => Customer::STATUS_NORMAL, 'datejoin' => '2026-01-01', 'autsys' => 65551,
+        ] )->assertStatus( 201 );
+
+        $cust = Customer::where( 'shortname', 'whtagged' )->firstOrFail();
+
+        $this->provisioning( 'PATCH', "member/{$cust->id}/tag", [ 'tags' => [ 1, 2 ] ] )->assertOk();
+
+        $this->enableWebhooks();
+
+        \IXP\Models\Aggregators\CustomerAggregator::deleteObject( $cust->fresh() );
+
+        $this->flushWebhooks();
+
+        $event = $this->onlyEnvelope( 'member.deleted' );
+
+        $this->assertSame( $cust->id, $event[ 'resource' ][ 'id' ] );
+        $this->assertSame( [ 1, 2 ], array_column( $event[ 'data' ][ 'tags' ], 'id' ) );
     }
 
     /**

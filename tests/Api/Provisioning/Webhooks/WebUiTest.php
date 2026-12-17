@@ -149,6 +149,65 @@ class WebUiTest extends TestCase
     }
 
     /**
+     * Tags set in the web UI: one member.updated naming the tag taken away and the tag set -
+     * and none for the other member which carries the same tag. CustomerTagController::link()
+     * deletes a tag link with the query builder, naming the tag before the member.
+     */
+    public function testTagsSetInTheWebUi(): void
+    {
+        $three = (int)\DB::table( 'cust_tag' )->insertGetId( [ 'tag' => 'test-tag3', 'display_as' => 'Test Tag3', 'internal_only' => 0 ] );
+
+        $this->enableWebhooks();
+
+        $this->actingAs( $this->getSuperUser() );
+
+        $lookups = 0;
+
+        \DB::listen( function( \Illuminate\Database\Events\QueryExecuted $q ) use ( &$lookups ) {
+            $lookups += str_starts_with( $q->sql, 'select `customer_id` from `cust_to_cust_tag`' ) ? 1 : 0;
+        } );
+
+        // member 4 has tags 1 and 2, member 5 has tag 1 as well
+        $this->post( route( 'customer-tag@link', [ 'cust' => 4 ] ), [ 'tags' => [ 2, $three ] ] )
+            ->assertStatus( 302 )->assertSessionHasNoErrors();
+
+        $this->assertSame( 0, $lookups, 'the delete names its member: the other members of the tag are not looked up' );
+
+        $event = $this->onlyEnvelope( 'member.updated' );
+
+        $this->assertSame( 4, $event[ 'resource' ][ 'id' ] );
+        $this->assertSame( 'web', $event[ 'origin' ][ 'channel' ] );
+        $this->assertSame( 'customer-tag@link', $event[ 'origin' ][ 'route' ] );
+        $this->assertEqualsCanonicalizing( [ '/tags/1', "/tags/{$three}" ], $this->changedPaths( $event ) );
+        $this->assertSame( [ 2, $three ], array_column( $event[ 'data' ][ 'tags' ], 'id' ) );
+    }
+
+    /**
+     * Deleting a tag in the web UI takes it from every member which carried it: a member.updated
+     * for each of them.
+     */
+    public function testATagDeletedInTheWebUi(): void
+    {
+        $this->enableWebhooks();
+
+        $this->actingAs( $this->getSuperUser() );
+
+        $this->delete( route( 'customer-tag@delete', [ 'id' => 1 ] ) )->assertStatus( 302 );
+
+        $this->assertSame( 0, \DB::table( 'cust_tag' )->where( 'id', 1 )->count() );
+
+        $events = $this->envelopes( 'member.updated' );
+
+        $this->assertEqualsCanonicalizing( [ 4, 5 ], array_map( fn( array $e ) => $e[ 'resource' ][ 'id' ], $events ) );
+        $this->assertSame( [ 'member.updated', 'member.updated' ], $this->eventTypes() );
+
+        foreach( $events as $event ) {
+            $this->assertSame( [ '/tags/1' ], $this->changedPaths( $event ) );
+            $this->assertSame( 'test-tag1', $event[ 'changes' ][ 0 ][ 'old' ][ 'tag' ] );
+        }
+    }
+
+    /**
      * The web UI writes some things through its own AJAX calls to admin/api/v4 - member notes,
      * for one. With the session that is a web change; the same call made with an API key is an
      * api change, and names the key.
