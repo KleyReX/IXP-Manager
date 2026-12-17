@@ -35,6 +35,8 @@ use IXP\Models\IPv6Address;
 use IXP\Models\Vlan;
 
 use IXP\Support\Provisioning\AddressNetwork;
+use IXP\Support\Provisioning\AutoAddressConfigurationException;
+use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\Presenters\IpAddressPresenter;
 use IXP\Support\Provisioning\Presenters\VlanPresenter;
 
@@ -75,6 +77,7 @@ class IpController extends Controller
      *   free      1 to list only unassigned addresses
      *   limit     cap per protocol (default 200, max 2000)
      *   network   only the addresses inside this network, `address/length` or a bare address
+     *   auto      1 to list only the addresses `"auto"` would hand out, in the order it would
      *
      * `network` was added later, and is additive: without it the listing is what it always was.
      * A network belongs to one address family, so it implies the protocol - the other family is
@@ -87,6 +90,14 @@ class IpController extends Controller
      * it compares numerically, so a /16 costs no more than a /28.
      *
      * Every address in use carries `assigned_to` - see IpAddressPresenter.
+     *
+     * `auto` is additive as well. Free is not the same as "auto" may take it (IpAllocator,
+     * AutoAddressPolicy), and a caller deciding between "auto" and an explicit address needs to
+     * see the difference. It lists IpAllocator::eligible() - the very query "auto" takes the
+     * first row of, without the lock - so the preview cannot disagree with the allocation, short
+     * of another request allocating in between. It implies `free`; `free=0` contradicts it and
+     * is refused. While the installation's exclusion list for "auto" is broken, it is the 503
+     * "auto" itself answers.
      *
      * @param  Request  $r
      * @param  Vlan     $vlan
@@ -101,6 +112,7 @@ class IpController extends Controller
             'protocol' => 'nullable|integer|in:4,6',
             'free'     => 'nullable|boolean',
             'limit'    => 'nullable|integer|min:1|max:2000',
+            'auto'     => 'nullable|boolean',
             'network'  => [ 'nullable', 'string', 'max:255', function( string $attribute, mixed $value, Closure $fail ) {
                 if( is_string( $error = AddressNetwork::parse( $value ) ) ) {
                     $fail( $error );
@@ -110,6 +122,7 @@ class IpController extends Controller
 
         $limit    = (int)( $validated[ 'limit' ] ?? 200 );
         $freeOnly = (bool)( $validated[ 'free' ] ?? false );
+        $auto     = (bool)( $validated[ 'auto' ] ?? false );
         $protocol = isset( $validated[ 'protocol' ] ) ? (int)$validated[ 'protocol' ] : null;
         $network  = isset( $validated[ 'network' ] ) ? AddressNetwork::parse( $validated[ 'network' ] ) : null;
 
@@ -123,16 +136,26 @@ class IpController extends Controller
             $protocol = $network[ 'protocol' ];
         }
 
+        if( $auto && isset( $validated[ 'free' ] ) && !$freeOnly ) {
+            throw ValidationException::withMessages( [
+                'free' => 'auto=1 lists the free addresses "auto" would hand out; free=0 contradicts it.',
+            ] );
+        }
+
         $out = [
             'vlan' => VlanPresenter::toArray( $vlan ),
         ];
 
-        if( $protocol !== 6 ) {
-            $out[ 'ipv4' ] = $this->listFor( IPv4Address::class, 'INET_ATON', $vlan, $freeOnly, $limit, $network );
-        }
+        try {
+            if( $protocol !== 6 ) {
+                $out[ 'ipv4' ] = $this->listFor( IPv4Address::class, 'INET_ATON', $vlan, $freeOnly, $limit, $network, $auto );
+            }
 
-        if( $protocol !== 4 ) {
-            $out[ 'ipv6' ] = $this->listFor( IPv6Address::class, 'INET6_ATON', $vlan, $freeOnly, $limit, $network );
+            if( $protocol !== 4 ) {
+                $out[ 'ipv6' ] = $this->listFor( IPv6Address::class, 'INET6_ATON', $vlan, $freeOnly, $limit, $network, $auto );
+            }
+        } catch( AutoAddressConfigurationException $e ) {
+            return response()->json( $e->body(), $e->status() );
         }
 
         return response()->json( $out );
@@ -152,18 +175,24 @@ class IpController extends Controller
      * @param  bool                                         $freeOnly
      * @param  int                                          $limit
      * @param  array{protocol:int,first:string,last:string,length:int}|null  $network
+     * @param  bool                                         $auto      only what "auto" would hand out, in its order
      *
      * @return array
+     *
+     * @throws AutoAddressConfigurationException
      */
-    private function listFor( string $model, string $orderFn, Vlan $vlan, bool $freeOnly, int $limit, ?array $network ): array
+    private function listFor( string $model, string $orderFn, Vlan $vlan, bool $freeOnly, int $limit, ?array $network, bool $auto ): array
     {
-        $query = $model::where( 'vlanid', $vlan->id )
-            ->when( $freeOnly, fn( $q ) => $q->whereDoesntHave( 'vlanInterface' ) )
-            ->when( $network, fn( $q ) => $q->whereRaw(
+        $query = $auto
+            ? ( new IpAllocator() )->eligible( $vlan, $model === IPv6Address::class )
+            : $model::where( 'vlanid', $vlan->id )
+                ->when( $freeOnly, fn( $q ) => $q->whereDoesntHave( 'vlanInterface' ) )
+                ->orderByRaw( "{$orderFn}(address) ASC" );
+
+        $query->when( $network, fn( $q ) => $q->whereRaw(
                 "{$orderFn}(address) BETWEEN {$orderFn}(?) AND {$orderFn}(?)", [ $network[ 'first' ], $network[ 'last' ] ]
             ) )
-            ->with( self::HOLDER_RELATIONS )
-            ->orderByRaw( "{$orderFn}(address) ASC" );
+            ->with( self::HOLDER_RELATIONS );
 
         $total = ( clone $query )->count();
 

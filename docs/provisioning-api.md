@@ -1940,6 +1940,15 @@ VLAN interface's hostname for that address family.
 `free`, `limit` and `network` combine; `total` counts what the filters matched, and `truncated`
 says whether `limit` cut the list short.
 
+**Free is not the same as what `"auto"` takes.** `?auto=1` lists only the addresses `"auto"`
+would hand out, in the order it would - without the network's own addresses, an address stored
+in two notations or what `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE` sets aside (see *Creating a
+connection*). It is the query `"auto"` takes its first row of, so the first address listed is the
+one the next `"auto"` of that family gets, unless another request allocates in between. It
+implies `free`; `free=0` with it is a `422`. It combines with `protocol`, `network` and `limit`,
+and `total` counts what `"auto"` may take. While an entry of the exclusion list is broken it is the
+`503` `"auto"` itself answers.
+
 ### IRRDB sources
 
 A member refers to its IRRDB source by id - `irrdb` in the member payload - while PeeringDB

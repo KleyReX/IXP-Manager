@@ -5355,9 +5355,15 @@ paths:
           enumerates nothing, it compares the numeric forms, so the notation of a stored IPv6
           address does not matter either.
 
-        `total` counts the whole matching set, after `free` and `network`; `truncated` says
-        whether `limit` cut it short. Everything since the first release - `assigned_to`,
-        `network`, the VLAN flags in the header - is additive.
+        `auto=1` lists only what `"auto"` would hand out, in the order it would - not the
+        network's own addresses, an address stored in two notations or what
+        `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE` sets aside, which `free=1` lists. The first
+        address is the one the next `"auto"` of that family takes, unless another request
+        allocates in between.
+
+        `total` counts the whole matching set, after `free`, `auto` and `network`; `truncated`
+        says whether `limit` cut it short. Everything since the first release - `assigned_to`,
+        `network`, `auto`, the VLAN flags in the header - is additive.
       parameters:
         - $ref: '#/components/parameters/VlanId'
         - name: protocol
@@ -5377,6 +5383,17 @@ paths:
             `1` to list only the addresses no VLAN interface points at, `0` (the default) for
             all of them. Laravel's `boolean` rule: the words `true` and `false` are refused in a
             query string (`422`).
+          schema:
+            type: integer
+            enum: [ 0, 1 ]
+            default: 0
+          example: 1
+        - name: auto
+          in: query
+          required: false
+          description: |
+            `1` to list only the addresses `"auto"` would hand out, in the order it would take
+            them. Implies `free`; `free=0` with it is a `422`.
           schema:
             type: integer
             enum: [ 0, 1 ]
@@ -5463,7 +5480,8 @@ paths:
           description: |
             A query parameter failed validation: a `protocol` other than 4 or 6, a `limit`
             outside 1..2000, a `network` which is not one or does not start at its first
-            address, or a `network` of the other family than `protocol`.
+            address, a `network` of the other family than `protocol`, or `free=0` with
+            `auto=1`.
 
             Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
             header - see `InvalidCorrelationId`.
@@ -5478,6 +5496,8 @@ paths:
                     - The network does not start at its first address. Did you mean 193.189.82.0/24?
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/AutoAddressUnavailable'
 
   /irrdb-source:
     parameters:

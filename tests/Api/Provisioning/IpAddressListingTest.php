@@ -22,9 +22,14 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Support\Facades\DB;
+
 use IXP\Models\IPv4Address;
 use IXP\Models\Vlan;
 
+use IXP\Support\Provisioning\IpAllocator;
+
+use Tests\Api\Provisioning\Concerns\PoolVlan;
 use Tests\TestCase;
 
 /**
@@ -38,6 +43,8 @@ use Tests\TestCase;
  */
 class IpAddressListingTest extends TestCase
 {
+    use PoolVlan;
+
     private function key(): static
     {
         return $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER );
@@ -147,6 +154,93 @@ class IpAddressListingTest extends TestCase
         $this->key()->get( "/admin/api/v4/provisioning/vlan/{$this->vlan()->id}/address?protocol=5" )
             ->assertStatus( 422 )
             ->assertJsonValidationErrors( [ 'protocol' ] );
+    }
+
+    // ------------------------------------------------------------------------------- auto=1
+
+    /**
+     * auto=1 lists what "auto" would hand out, in the order it would: not the network's own
+     * addresses, which a pool from the web holds and which free=1 lists.
+     */
+    public function testAutoListsOnlyWhatAutoWouldTakeInItsOrder(): void
+    {
+        $vlan = $this->poolVlan( '198.51.100.0/29', '2001:db8:99::/64' );
+        $this->addInTheWebUi( $vlan, '198.51.100.0/29' );
+        $this->addInTheWebUi( $vlan, '2001:db8:99::/126' );
+
+        $url = "/admin/api/v4/provisioning/vlan/{$vlan->id}/address";
+
+        $free = $this->key()->get( "{$url}?free=1" )->assertStatus( 200 );
+
+        $this->assertSame( 8, $free->json( 'ipv4.total' ) );
+        $this->assertSame( 4, $free->json( 'ipv6.total' ) );
+
+        $auto = $this->key()->get( "{$url}?auto=1" )->assertStatus( 200 );
+
+        $this->assertSame( [ '198.51.100.1', '198.51.100.2', '198.51.100.3', '198.51.100.4', '198.51.100.5', '198.51.100.6' ],
+            array_column( $auto->json( 'ipv4.addresses' ), 'address' ) );
+        $this->assertSame( 6, $auto->json( 'ipv4.total' ) );
+        $this->assertSame( [ '2001:db8:99::1', '2001:db8:99::2', '2001:db8:99::3' ], array_column( $auto->json( 'ipv6.addresses' ), 'address' ) );
+
+        // the first is what "auto" takes
+        DB::transaction( function() use ( $vlan, $auto ) {
+            $this->assertSame( $auto->json( 'ipv4.addresses.0.id' ), ( new IpAllocator() )->nextFree( $vlan )->id );
+            $this->assertSame( $auto->json( 'ipv6.addresses.0.id' ), ( new IpAllocator() )->nextFree( $vlan, true )->id );
+        } );
+    }
+
+    /**
+     * auto combines with protocol, network and limit; total counts what auto and the filters
+     * leave.
+     */
+    public function testAutoCombinesWithTheOtherFilters(): void
+    {
+        $vlan = $this->poolVlan( '198.51.100.0/29' );
+        $this->addInTheWebUi( $vlan, '198.51.100.0/29' );
+
+        config( [ 'ixp_api.provisioning.auto_ip.exclude' => '198.51.100.1' ] );
+
+        $this->key()->get( "/admin/api/v4/provisioning/vlan/{$vlan->id}/address?auto=1&free=1&network=198.51.100.0/30&limit=1" )
+            ->assertStatus( 200 )
+            ->assertJsonMissingPath( 'ipv6' )
+            ->assertJsonPath( 'ipv4.addresses.0.address', '198.51.100.2' )
+            ->assertJsonPath( 'ipv4.total', 2 )
+            ->assertJsonPath( 'ipv4.truncated', true );
+
+        $this->key()->get( "/admin/api/v4/provisioning/vlan/{$vlan->id}/address?auto=1&protocol=6" )
+            ->assertStatus( 200 )
+            ->assertJsonMissingPath( 'ipv4' )
+            ->assertJsonPath( 'ipv6.total', 0 );
+    }
+
+    /**
+     * free=0 asks for every address, auto=1 for free ones only: the two together are refused
+     * rather than one of them ignored.
+     */
+    public function testAutoWithFreeZeroIs422(): void
+    {
+        $this->key()->get( "/admin/api/v4/provisioning/vlan/{$this->vlan()->id}/address?auto=1&free=0" )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'free' ] );
+
+        $this->key()->get( "/admin/api/v4/provisioning/vlan/{$this->vlan()->id}/address?auto=true" )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'auto' ] );
+    }
+
+    /**
+     * With a broken exclusion list, the preview answers what "auto" answers: 503. The listing
+     * without auto=1 is not affected.
+     */
+    public function testAutoWithABrokenExclusionListIs503(): void
+    {
+        config( [ 'ixp_api.provisioning.auto_ip.exclude' => 'nonsense' ] );
+
+        $this->key()->get( "/admin/api/v4/provisioning/vlan/{$this->vlan()->id}/address?auto=1" )
+            ->assertStatus( 503 )
+            ->assertJsonPath( 'reason', 'auto_ip_exclude_invalid' );
+
+        $this->key()->get( "/admin/api/v4/provisioning/vlan/{$this->vlan()->id}/address?free=1" )->assertStatus( 200 );
     }
 
     public function testListingRequiresSuperuser(): void
