@@ -54,7 +54,8 @@ use IXP\Support\Provisioning\Presenters\{
  *
  * Takes a member off the exchange in one request: every connection is torn down - switch
  * ports, addresses and MACs become free - and the member is closed with a leave date and the
- * status Not Connected. The member record, its portal users and its contacts stay, as history.
+ * status Not Connected, or stays Suspended if it is. The member record, its portal users and its
+ * contacts stay, as history.
  *
  * IXP Manager has no such action. The web closes a member by setting the leave date in the edit
  * form, which releases nothing; ports, addresses and MACs stay assigned until someone deletes
@@ -194,11 +195,15 @@ class OffboardingController extends Common
                 . 'bundle in the web interface first. Nothing was changed.' );
         }
 
-        $wasSuspended = (int)$member->status === Customer::STATUS_SUSPENDED;
-        $leaveDate    = self::leaveDate( $r, $member );
+        $leaveDate = self::leaveDate( $r, $member );
 
         $member->dateleave = $leaveDate;
-        $member->status    = Customer::STATUS_NOTCONNECTED;
+
+        // Not Connected counts as active (Customer::scopeActive()): a suspended member would let
+        // its users back in until a leave date ahead. The suspension is somebody's decision.
+        if( (int)$member->status !== Customer::STATUS_SUSPENDED ) {
+            $member->status = Customer::STATUS_NOTCONNECTED;
+        }
 
         if( $member->isDirty() ) {
             $member->lastupdatedby = Auth::id();
@@ -239,7 +244,7 @@ class OffboardingController extends Common
             $warnings                  = array_merge( $warnings, $receipt[ 'warnings' ] );
         }
 
-        $warnings = array_merge( $warnings, OffboardingWarnings::collect( $member, $leaveDate, $released, $wasSuspended, Auth::user() ) );
+        $warnings = array_merge( $warnings, OffboardingWarnings::collect( $member, $leaveDate, $released, Auth::user() ) );
 
         return [
             'member'    => MemberPresenter::toArray( $member->refresh() ),

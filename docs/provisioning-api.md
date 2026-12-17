@@ -349,7 +349,7 @@ Takes a member off the exchange, in one transaction:
   virtual interface. Switch ports, IP addresses and MAC addresses are free for the next order;
   the address records stay in their VLAN's pool.
 - **The member is closed**: a leave date (the one given, or today) and the status `2`,
-  *Not Connected*.
+  *Not Connected* - unless it is *Suspended*, which it stays.
 - **The member record, its portal users and its contacts stay**, as history. Nothing else is
   changed. What the offboarding leaves behind is reported under `warnings`.
 
@@ -373,7 +373,7 @@ Every field is optional:
 
 **Any other key is a `422`.** On purpose: a misspelt `dry_run` - `dryrun`, `dry-run` - must not
 turn a preview into the real thing. There is no `status` either: an offboarded member is
-*Not Connected*.
+*Not Connected*, or stays *Suspended*.
 
 **Unattended clients should send `expect_shortname`.** The offboarding cannot be undone through
 the API, and the member id is all that names its target. A wrong id - a mapping error in the
@@ -393,7 +393,9 @@ itself:
 
 A leave date in the future does not postpone anything: the connections go now. To offboard on a
 future date, call this endpoint on that date. *Not Connected* counts as active in IXP Manager, so
-until a future leave date the member's users can still log in.
+until a future leave date the member's users can still log in. A *Suspended* member stays
+suspended - the suspension is somebody's decision, and *Not Connected* would let its users back
+in until the leave date - so its users stay locked out.
 
 When no leave date is sent and the member already has one which has been reached - today or
 earlier - it is kept: it records when the member left, and a retry on a later day must not move
@@ -445,7 +447,8 @@ it. One in the future is brought forward to today, since the member is leaving n
 
 - `member` - as `GET /member/{cust}` returns it, after the change.
 - `changed` - the member attributes which changed, `dateleave` and `status`, as
-  `PATCH /member/{cust}` reports them; empty when they already held what was asked for.
+  `PATCH /member/{cust}` reports them; empty when they already held what was asked for. A
+  *Suspended* member keeps its status, so for it only `dateleave` can appear.
 - `removed.connections` - one entry per connection torn down, in the shape
   `GET /member/{cust}/connection` returns, as it was just before.
 - `removed.physical_interfaces`, `vlan_interfaces`, `mac_addresses` (configured, `l2address`),
@@ -500,7 +503,6 @@ it and changes nothing:
 | **Portal users with no active member besides this one** | See below. |
 | **Portal users whose default member this is, but who belong to another active member** | See below. |
 | The member is the **default member of the API key's own user**, and the leave date lies ahead | IXP Manager accepts the key until that day and refuses it from then on, unless the user has another default member by then. |
-| The member was **Suspended**, and the leave date lies ahead | *Not Connected* counts as active: until the leave date its users can log in again. |
 
 **What IXP Manager does with the member's users**, from the leave date on - today included:
 

@@ -804,21 +804,52 @@ class OffboardingTest extends TestCase
     }
 
     /**
-     * A suspended member becomes Not Connected, which IXP Manager counts as active. With a leave
-     * date ahead that lets its users back in until then, and the answer says so; with one reached
-     * it changes nothing for them, and there is nothing to say.
+     * A suspended member stays suspended. Not Connected would count as active in IXP Manager,
+     * and with a leave date ahead its users could log in again until then; a suspension is
+     * somebody's decision, which an offboarding does not undo. Its users stay locked out, a
+     * repeated request changes nothing, and with the leave date reached nothing changes either.
      */
-    public function testASuspendedMemberBecomingActiveAgainIsReported(): void
+    public function testASuspendedMemberStaysSuspended(): void
     {
         $ahead = now()->addDays( 7 )->format( 'Y-m-d' );
 
         $cust = $this->createMember( 'offbsusp', [ 'status' => Customer::STATUS_SUSPENDED ] );
+        $this->createConnection( $cust->id, $this->freePort( 1 ) );
 
-        $response = $this->offboard( $cust->id, [ 'dateleave' => $ahead, 'dry_run' => true ] )->assertOk();
-        $this->assertCount( 1, self::warningsWith( $response, 'was Suspended and is now Not Connected', $ahead ) );
+        $this->provisioning( 'POST', "member/{$cust->id}/user", [
+            'name' => 'Suspended Admin', 'username' => 'offbsuspadmin', 'email' => 'offbsusp@example.com', 'privs' => User::AUTH_CUSTADMIN,
+        ] )->assertStatus( 201 );
 
-        $response = $this->offboard( $cust->id )->assertOk()->assertJsonPath( 'changed', [ 'dateleave', 'status' ] );
-        $this->assertCount( 0, self::warningsWith( $response, 'was Suspended' ) );
+        $response = $this->offboard( $cust->id, [ 'dateleave' => $ahead, 'dry_run' => true ] )
+            ->assertOk()
+            ->assertJsonPath( 'member.status', Customer::STATUS_SUSPENDED )
+            ->assertJsonPath( 'changed', [ 'dateleave' ] );
+        $this->assertCount( 0, self::warningsWith( $response, 'Suspended' ) );
+
+        $this->offboard( $cust->id, [ 'dateleave' => $ahead ] )
+            ->assertOk()
+            ->assertJsonPath( 'member.status', Customer::STATUS_SUSPENDED )
+            ->assertJsonPath( 'changed', [ 'dateleave' ] )
+            ->assertJsonPath( 'removed.physical_interfaces', 1 );
+
+        $this->assertSame( Customer::STATUS_SUSPENDED, (int)$cust->fresh()->status );
+        $this->assertTrue( Customer::whereKey( $cust->id )->active()->notDeleted()->doesntExist(), 'the member counts as active again' );
+
+        // and its users cannot log in until the leave date, as before
+        DB::table( 'user' )->where( 'username', 'offbsuspadmin' )->update( [ 'password' => Hash::make( 'offboarding-login' ) ] );
+
+        $this->app[ 'auth' ]->forgetGuards();
+        $this->post( '/login', [ 'username' => 'offbsuspadmin', 'password' => 'offboarding-login' ] );
+        $this->assertGuest();
+
+        $this->offboard( $cust->id, [ 'dateleave' => $ahead ] )->assertOk()->assertJsonPath( 'changed', [] );
+
+        // without a leave date, the one ahead is brought forward; the status still stays
+        $this->offboard( $cust->id )
+            ->assertOk()
+            ->assertJsonPath( 'member.status', Customer::STATUS_SUSPENDED )
+            ->assertJsonPath( 'member.dateleave', self::today() )
+            ->assertJsonPath( 'changed', [ 'dateleave' ] );
     }
 
     // ------------------------------------------------------------------------------ logging

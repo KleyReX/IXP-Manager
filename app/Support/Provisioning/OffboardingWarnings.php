@@ -67,12 +67,11 @@ final class OffboardingWarnings
      * @param  Customer        $member           the member as offboarded, inside the transaction
      * @param  string          $leaveDate        Y-m-d, the leave date it now has
      * @param  array<int,int>  $releasedPorts    ids of the switch ports the teardown released
-     * @param  bool            $wasSuspended     whether the member was Suspended before
      * @param  User            $keyOwner         the user of the API key making the request
      *
      * @return array<int,string>
      */
-    public static function collect( Customer $member, string $leaveDate, array $releasedPorts, bool $wasSuspended, User $keyOwner ): array
+    public static function collect( Customer $member, string $leaveDate, array $releasedPorts, User $keyOwner ): array
     {
         return array_merge(
             self::patchPanelPorts( $member, $releasedPorts ),
@@ -82,7 +81,6 @@ final class OffboardingWarnings
             self::resoldMembers( $member ),
             self::portalUsers( $member, $leaveDate ),
             self::keyOwner( $member, $leaveDate, $keyOwner ),
-            self::reactivation( $leaveDate, $wasSuspended ),
         );
     }
 
@@ -322,25 +320,6 @@ final class OffboardingWarnings
 
         return [ "This member is the default member of the API key's own user ({$keyOwner->username}). IXP Manager accepts "
             . "the key until {$leaveDate} and refuses it from that day on, unless the user has another default member by then." ];
-    }
-
-    /**
-     * A suspended member becomes Not Connected, which IXP Manager counts as active
-     * (Customer::scopeActive()). Until a future leave date that lets its users back in.
-     *
-     * @param  string  $leaveDate
-     * @param  bool    $wasSuspended
-     *
-     * @return array<int,string>
-     */
-    private static function reactivation( string $leaveDate, bool $wasSuspended ): array
-    {
-        if( !$wasSuspended || $leaveDate <= self::today() ) {
-            return [];
-        }
-
-        return [ "The member was Suspended and is now Not Connected, which IXP Manager counts as active: until {$leaveDate} "
-            . 'its users can log in again and their API keys work.' ];
     }
 
     /**

@@ -1839,8 +1839,9 @@ paths:
           interfaces with their configured MACs, the discovered MACs, the sflow receivers and
           the virtual interface. Switch ports, IP addresses and MAC addresses become free; the
           address records stay in their VLAN's pool;
-        - **the member is closed**: `dateleave` (given, or today) and `status` 2, Not Connected,
-          with `lastupdatedby`, as `PATCH /member/{cust}` writes them;
+        - **the member is closed**: `dateleave` (given, or today) and `status` 2, Not Connected -
+          a Suspended member stays Suspended - with `lastupdatedby`, as `PATCH /member/{cust}`
+          writes them;
         - **the member, its portal users and its contacts stay**, as history. Nothing else is
           changed; what stays behind is listed in `warnings`.
 
@@ -6897,7 +6898,8 @@ components:
           description: |
             The member attributes which changed, in column order, as `PATCH /member/{cust}`
             reports them - empty when the leave date and the status already were what the
-            request asks for. `updated_at` and `lastupdatedby` are not listed.
+            request asks for. Never `status` for a Suspended member, which stays so.
+            `updated_at` and `lastupdatedby` are not listed.
         removed:
           $ref: '#/components/schemas/MemberOffboardRemoved'
         warnings:
@@ -6916,8 +6918,7 @@ components:
             their login from the leave date on; portal users with another active member whose
             default member this is - moved to an active member at their next login, their API
             keys refused until then; the member being the API key owner's default member with a
-            leave date ahead;
-            a Suspended member made Not Connected - active again - until a leave date ahead.
+            leave date ahead.
         dry_run:
           type: boolean
           description: Whether this was a preview, which changed nothing.
