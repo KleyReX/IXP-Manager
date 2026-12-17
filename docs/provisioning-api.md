@@ -2222,7 +2222,8 @@ is accepted there.
   The first fields of a port of `GET /patch-panel-port` (see "Patch panels" below); `custid` is
   always `null` here. A patch panel port which belongs to no panel - the schema allows it, the
   patch panel list leaves it out - is named by its `number`, with `patch_panel` and
-  `patch_panel_name` `null`. The six fields before it are as they always were.
+  `patch_panel_name` `null`; so is one whose duplex partner belongs to no panel, with its own
+  panel in `patch_panel`. The six fields before it are as they always were.
 
 ```http
 GET /port/free?infrastructure=1&limit=50
@@ -2625,7 +2626,8 @@ know is a `422`, as on `GET /member`, and so is a filter naming something which 
 - **Only master and simplex ports are listed**, as in the web UI's list. A duplex pair is
   represented by its master: the web UI changes only the master's state, so the second port of a
   pair in use usually still says "available". `duplex_slaves` names the others of the pair, and
-  `name` both fibres, as the LoA does.
+  `name` both fibres, as the LoA does - or only the master's `number`, as a string, if one of the
+  others belongs to no patch panel.
 - **Only active panels by default**, for both lists: an ordering system would otherwise see the
   ports of a panel taken out of service as available. `active=0` lists the others, `active=all`
   both. A caller which reconciles by `member` or `switchport` asks with `active=all`: the web UI

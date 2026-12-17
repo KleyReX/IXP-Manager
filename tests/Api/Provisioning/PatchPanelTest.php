@@ -353,6 +353,25 @@ class PatchPanelTest extends TestCase
     }
 
     /**
+     * patch_panel_id is nullable. A master whose slave belongs to no panel is listed all the
+     * same, named by its number: PatchPanelPort::name() names both fibres from their panels.
+     */
+    public function testAMasterWhoseSlaveHasNoPanelIsNamedByItsNumber(): void
+    {
+        $ids = $this->fixtures();
+
+        DB::table( 'patch_panel_port' )->where( 'id', $ids[ 'A2' ] )->update( [ 'patch_panel_id' => null ] );
+
+        $master = $this->provisioning( 'GET', "patch-panel-port?switchport={$ids['spA1']}" )->assertOk()->json( 'patch_panel_ports.0' );
+
+        $this->assertSame( $ids[ 'A1' ], $master[ 'id' ] );
+        $this->assertSame( '1', $master[ 'name' ] );
+        $this->assertSame( $ids[ 'PP-A' ], $master[ 'patch_panel' ] );
+        $this->assertSame( 'PP-A', $master[ 'patch_panel_name' ] );
+        $this->assertSame( [ $ids[ 'A2' ] ], $master[ 'duplex_slaves' ] );
+    }
+
+    /**
      * Every field, in order, from the rows as stored.
      */
     public function testAPortsRepresentation(): void
