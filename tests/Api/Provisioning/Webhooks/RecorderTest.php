@@ -198,6 +198,66 @@ class RecorderTest extends TestCase
     }
 
     /**
+     * A unit of work running longer than five minutes - a long command, an upgrade script - is
+     * not taken for dead: the sweep leaves its rows alone while the unit holds its lock. Taken
+     * from under it, the unit's later change of the same resource could be lost. The unit reports
+     * the resource once, with its final state.
+     */
+    public function testTheSweepLeavesARunningUnitAlone(): void
+    {
+        $this->enableWebhooks( [], [ 'deliver_after_response' => false ] );
+
+        Contact::findOrFail( 2 )->update( [ 'position' => 'First write' ] );
+
+        $this->travel( 6 )->minutes();
+
+        $this->assertSame( 0, ( new Recorder )->sweep(), 'another process sweeping' );
+        $this->assertSame( 1, DB::table( Recorder::TABLE )->count() );
+
+        Contact::findOrFail( 2 )->update( [ 'position' => 'Second write' ] );
+
+        $this->assertSame( 1, $this->flushWebhooks() );
+        $this->assertSame( 'Second write', $this->onlyEnvelope( 'contact.updated' )[ 'data' ][ 'position' ] );
+        $this->assertSame( 0, DB::table( Recorder::TABLE )->count() );
+    }
+
+    /**
+     * Whichever process holds a unit's lock, the sweep leaves the unit's rows alone - until the
+     * connection holding it ends, as it does when the process dies.
+     */
+    public function testAUnitIsSweptOnceItsConnectionIsGone(): void
+    {
+        $this->enableWebhooks( [], [ 'deliver_after_response' => false ] );
+
+        Contact::findOrFail( 2 )->update( [ 'position' => 'Left behind' ] );
+
+        $unit = (string)DB::table( Recorder::TABLE )->value( 'unit_id' );
+
+        // the unit's process is another one, with a connection of its own
+        config()->set( 'database.connections.webhooks_unit', config( 'database.connections.' . config( 'database.default' ) ) );
+        $other = DB::connection( 'webhooks_unit' );
+
+        DB::selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ Recorder::unitLock( $unit ) ] );
+        $this->assertSame( 1, (int)$other->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ Recorder::unitLock( $unit ) ] )->l );
+
+        // ... and that process now ends its unit without flushing
+        $this->app->instance( Recorder::class, new Recorder );
+
+        $this->travel( 6 )->minutes();
+
+        $this->assertSame( 0, app( Recorder::class )->sweep(), 'the unit is still running' );
+
+        DB::purge( 'webhooks_unit' );
+
+        for( $i = 0; $i < 20 && DB::selectOne( 'SELECT IS_USED_LOCK(?) AS l', [ Recorder::unitLock( $unit ) ] )->l !== null; $i++ ) {
+            usleep( 50000 );
+        }
+
+        $this->assertSame( 1, app( Recorder::class )->sweep(), 'the process died' );
+        $this->assertSame( 'Left behind', $this->onlyEnvelope( 'contact.updated' )[ 'data' ][ 'position' ] );
+    }
+
+    /**
      * A rolled-back part of a unit of work drops only that part.
      */
     public function testAPartialRollbackKeepsTheRest(): void

@@ -83,7 +83,9 @@ class CommandsTest extends TestCase
 
         Contact::findOrFail( 2 )->update( [ 'position' => 'Left behind' ] );
 
-        // the process "dies": its recorder, and with it the unit of work, is gone
+        // the process "dies": its recorder, and with it the unit of work, is gone - and so is its
+        // database connection, which releases the unit's lock
+        DB::selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ Recorder::unitLock( (string)DB::table( Recorder::TABLE )->value( 'unit_id' ) ) ] );
         $this->app->instance( Recorder::class, new Recorder );
 
         $this->assertSame( 1, DB::table( Recorder::TABLE )->count() );

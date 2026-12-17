@@ -64,7 +64,11 @@ use IXP\Support\Provisioning\ApiKeyResolver;
  * The unit ends after the response has been sent (the application's terminating callbacks),
  * after an artisan command, or after a queued job; by then every transaction of the unit has
  * committed or rolled back. A process that dies in between leaves its pending rows behind, and
- * webhooks:deliver turns them into events after five minutes (sweep()).
+ * webhooks:deliver turns them into events after five minutes (sweep()). A unit still running is
+ * told apart from a dead one by a named database lock it holds from its first recorded change
+ * until its events are recorded: the lock goes with the connection of a process that dies, while
+ * the rows of a unit merely running long - a command, an upgrade script - are left to it, however
+ * old they are. Taking them from under it would lose its later changes of the same resources.
  *
  * Flushes, from all processes, are serialised by a database lock, and the "after" snapshot is
  * read under it: the event recorded later has always seen at least as much as the one recorded
@@ -94,7 +98,8 @@ final class Recorder
     public const string CHANNEL_QUEUE        = 'queue';
 
     /**
-     * Pending rows older than this are taken to be orphans of a process which died.
+     * Pending rows older than this are taken to be orphans of a process which died - unless the
+     * unit's lock is still held.
      */
     public const int SWEEP_AFTER_SECONDS = 300;
 
@@ -109,6 +114,11 @@ final class Recorder
     private const string FLUSH_LOCK = 'ixpm_webhooks_flush';
 
     /**
+     * The prefix of the named database lock a running unit of work holds; the unit's id follows.
+     */
+    private const string UNIT_LOCK = 'ixpm_webhooks_unit_';
+
+    /**
      * Deliveries the end of a unit of work attempts at most, and for how long: enough for its
      * own events; a backlog is the scheduler's.
      */
@@ -119,6 +129,11 @@ final class Recorder
      * The current unit of work, created by its first recorded change.
      */
     private ?string $unitId = null;
+
+    /**
+     * Whether the current unit of work holds its lock.
+     */
+    private bool $unitLocked = false;
 
     /**
      * How the current unit of work came about: channel, route, command, job, api_key_id,
@@ -424,7 +439,12 @@ final class Recorder
      */
     private function record( string $type, int $id, bool $created ): void
     {
-        $unit = $this->unitId ??= (string)Str::uuid7();
+        if( $this->unitId === null ) {
+            $this->unitId     = (string)Str::uuid7();
+            $this->unitLocked = $this->lockUnit( $this->unitId );
+        }
+
+        $unit = $this->unitId;
 
         if( DB::table( self::TABLE )->where( 'unit_id', $unit )->where( 'resource_type', $type )
                 ->where( 'resource_id', $id )->exists() ) {
@@ -496,6 +516,8 @@ final class Recorder
                 if( $this->unitId !== null ) {
                     Log::warning( 'Webhooks: a transaction is still open at the end of a unit of work; '
                         . 'its changes are left to webhooks:deliver' );
+
+                    $this->unlockUnit( $this->unitId );
                 }
 
                 $this->unitId = null;
@@ -565,6 +587,9 @@ final class Recorder
                 . get_class( $e ) . ': ' . $e->getMessage() );
 
             return 0;
+        } finally {
+            // what is left, if anything, is the sweep's now
+            $this->unlockUnit( $unit );
         }
     }
 
@@ -579,7 +604,96 @@ final class Recorder
     {
         $before = now()->subSeconds( $olderThanSeconds );
 
-        return $this->emit( fn( Builder $q ) => $q->where( 'created_at', '<', $before ) );
+        return $this->emit( fn( Builder $q ) => self::orphaned( $q->where( 'created_at', '<', $before ) ) );
+    }
+
+    /**
+     * Narrow pending rows to those of units of work which are no longer running: no connection
+     * holds the unit's lock. Where named locks are not available, every row is taken to be.
+     *
+     * @param  Builder  $q  a query on the pending rows
+     *
+     * @return Builder
+     */
+    public static function orphaned( Builder $q ): Builder
+    {
+        if( !self::namedLocks() ) {
+            return $q;
+        }
+
+        return $q->whereRaw( 'IS_USED_LOCK(CONCAT(?, `unit_id`)) IS NULL', [ self::UNIT_LOCK ] );
+    }
+
+    /**
+     * The name of the lock a running unit of work holds.
+     *
+     * @param  string  $unit  the unit's id
+     *
+     * @return string
+     */
+    public static function unitLock( string $unit ): string
+    {
+        return self::UNIT_LOCK . $unit;
+    }
+
+    /**
+     * Mark a unit of work as running, until unlockUnit(). Never throws: without the lock the
+     * sweep goes by the age of the unit's rows alone.
+     *
+     * A named lock is held by the connection - the writing one, not a read replica - and released
+     * when it ends, so a process which dies cannot leave it behind. A unit's id is unique, so its
+     * lock needs no database in its name.
+     *
+     * @param  string  $unit
+     *
+     * @return bool  whether the lock is held
+     */
+    private function lockUnit( string $unit ): bool
+    {
+        if( !self::namedLocks() ) {
+            return false;
+        }
+
+        try {
+            return (int)( DB::connection()->selectOne( 'SELECT GET_LOCK(?, 0) AS l', [ self::unitLock( $unit ) ], false )->l ?? 0 ) === 1;
+        } catch( Throwable $e ) {
+            Log::warning( "Webhooks: could not mark unit {$unit} as running; its changes are recorded nonetheless: "
+                . get_class( $e ) . ': ' . $e->getMessage() );
+
+            return false;
+        }
+    }
+
+    /**
+     * Release the lock of a unit of work, if it holds it. Never throws.
+     *
+     * @param  string  $unit
+     *
+     * @return void
+     */
+    private function unlockUnit( string $unit ): void
+    {
+        if( !$this->unitLocked ) {
+            return;
+        }
+
+        $this->unitLocked = false;
+
+        try {
+            DB::connection()->selectOne( 'SELECT RELEASE_LOCK(?) AS l', [ self::unitLock( $unit ) ], false );
+        } catch( Throwable $e ) {
+            Log::warning( "Webhooks: could not release the lock of unit {$unit}: " . get_class( $e ) . ': ' . $e->getMessage() );
+        }
+    }
+
+    /**
+     * Whether the database has named locks (MySQL and MariaDB).
+     *
+     * @return bool
+     */
+    private static function namedLocks(): bool
+    {
+        return in_array( DB::connection()->getDriverName(), [ 'mysql', 'mariadb' ], true );
     }
 
     /**
@@ -728,7 +842,7 @@ final class Recorder
     {
         $db = DB::connection();
 
-        if( !in_array( $db->getDriverName(), [ 'mysql', 'mariadb' ], true ) ) {
+        if( !self::namedLocks() ) {
             return $callback();
         }
 
