@@ -826,7 +826,8 @@ it and changes nothing:
   route servers and reverse DNS follow when they next pull their configuration.
 - **The MACs go without a notification each.** As `DELETE /connection/{vi}` does, the configured
   MACs are deleted in bulk: no `Layer2Address\Deleted` event per MAC, unlike
-  `DELETE /vlan-interface/{vli}`.
+  `DELETE /vlan-interface/{vli}`. With webhooks enabled, each connection's `connection.deleted`
+  carries its MACs as they were before.
 - **Nothing stops a new connection afterwards.** `POST /member/{cust}/connection`, onboarding and
   the web wizard all accept a member which has left.
 - **No quarantine for what it releases.** The IP addresses and switch ports are free for the next
@@ -1741,12 +1742,13 @@ A single remaining port stays a single-member LAG. An interface in a core link i
 ### Removing a connection
 
 `DELETE /connection/{vi}` removes the virtual interface with its physical interfaces, VLAN
-interfaces and MAC addresses, in one transaction; its addresses return to the VLAN's pool, and
-the answer is `{"deleted": true, "warnings": []}`. A reseller fanout link of one of its ports is
+interfaces and MAC addresses, in one transaction; its addresses return to the VLAN's pool, and the
+answer is `{"deleted": true, "warnings": []}`. A reseller fanout link of one of its ports is
 removed as `DELETE /physical-interface/{pi}` removes it, and `warnings` names it. It refuses with
 `409` if the virtual interface belongs to a core bundle. Removing the same connection twice gives
 `200`, then `404`. The configured MACs go in bulk, without the `Layer2Address\Deleted` event that
-`DELETE /vlan-interface/{vli}` raises for each of them.
+`DELETE /vlan-interface/{vli}` raises for each of them; with webhooks enabled, the
+`connection.deleted` carries them, with the VLAN interfaces and ports, as they were before.
 
 ## VLAN interfaces and MAC addresses
 
