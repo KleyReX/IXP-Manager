@@ -111,7 +111,7 @@ info:
     - `202` for a request which queued a job rather than doing the work itself, with `Location`
       where to follow it (`POST /member/{cust}/irrdb/refresh` with a queue worker). `503` when
       the installation, or a service it relies on - the mail server, bgpq3 / bgpq4 and the
-      IRRDB - cannot do what was asked; `500` only for the unexpected.
+      IRRDB, a switch polled by SNMP - cannot do what was asked; `500` only for the unexpected.
     - Where a caller has to tell several `409` or `503` of an endpoint apart, the body carries
       `reason` next to `message`: a fixed snake_case word, an `enum` in the operation's schema.
     - Validation failures carry `message` and an `errors` object keyed by field. Errors raised
