@@ -68,7 +68,13 @@ class RestrictSourceAddress
     {
         $source = (string)$r->ip();
 
-        if( !SourceAddressAllowList::permits( $source, config( 'ixp_api.provisioning.allowed_ips', '' ) ) ) {
+        // env() turns the words true and false into booleans. A scalar is read as the string PHP
+        // makes of it - false an empty list, true the entry `1`, which matches nothing - and
+        // anything else, null included, is left to fail on the type of permits()
+        /** @var mixed $list */
+        $list = config( 'ixp_api.provisioning.allowed_ips', '' );
+
+        if( !SourceAddressAllowList::permits( $source, is_scalar( $list ) ? (string)$list : $list ) ) {
             return self::refuse( $r, $source, 'the configured allow-list' );
         }
 
