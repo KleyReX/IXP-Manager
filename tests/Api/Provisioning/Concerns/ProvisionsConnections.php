@@ -1,7 +1,4 @@
 <?php
-
-namespace Tests\Api\Provisioning\Concerns;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -21,6 +18,10 @@ namespace Tests\Api\Provisioning\Concerns;
  *
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
+
+declare(strict_types=1);
+
+namespace Tests\Api\Provisioning\Concerns;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;

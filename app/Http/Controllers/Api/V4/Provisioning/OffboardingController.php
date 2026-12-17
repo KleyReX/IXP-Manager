@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Http\Controllers\Api\V4\Provisioning;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -21,6 +18,10 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  *
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
+
+declare(strict_types=1);
+
+namespace IXP\Http\Controllers\Api\V4\Provisioning;
 
 use DateTime;
 

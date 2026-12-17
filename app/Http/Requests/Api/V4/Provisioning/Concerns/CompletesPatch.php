@@ -1,7 +1,4 @@
 <?php
-
-namespace IXP\Http\Requests\Api\V4\Provisioning\Concerns;
-
 /*
  * Copyright (C) 2026 KleyReX. All Rights Reserved.
  *
@@ -21,6 +18,10 @@ namespace IXP\Http\Requests\Api\V4\Provisioning\Concerns;
  *
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
+
+declare(strict_types=1);
+
+namespace IXP\Http\Requests\Api\V4\Provisioning\Concerns;
 
 /**
  * PATCH semantics for an API request which extends a web form request.
