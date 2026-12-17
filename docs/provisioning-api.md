@@ -1592,8 +1592,9 @@ half-provisioned member. Here the whole order lands or none of it does.
 ```
 
 Sections are nested because `name` means something different for a member, a user and a virtual
-interface. `user` and `connection` are optional. Each section is validated with the rules of its
-own endpoint, and, as there, a `cust` or `id` key in a section is ignored.
+interface. `user` and `connection` are optional; sent as `null`, they count as left out. Each
+section is validated with the rules of its own endpoint, and, as there, a `cust` or `id` key in a
+section is ignored.
 
 **`reference` makes retries safe.** It is the caller's own order identifier, any non-empty
 string of up to 191 characters. Apart from surrounding whitespace, which is trimmed, references

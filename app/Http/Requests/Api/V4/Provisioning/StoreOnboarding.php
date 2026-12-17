@@ -146,9 +146,9 @@ class StoreOnboarding extends FormRequest
     }
 
     /**
-     * Strip keys which would shadow a route model, and apply the defaults the connection
-     * section would get at its own endpoint - after taking the fingerprint of the order as the
-     * caller sent it.
+     * Remove optional sections sent as null, strip keys which would shadow a route model, and
+     * apply the defaults the connection section would get at its own endpoint - after taking the
+     * fingerprint of the order as the caller sent it.
      *
      * The section rules come from StoreCustomer, StoreUser and StoreConnection instances built
      * by create(), whose own prepareForValidation() never runs - so the key stripping those
@@ -164,6 +164,15 @@ class StoreOnboarding extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->orderFingerprint();
+
+        // An optional section sent as null is a section left out. Present, it would be validated
+        // with the rules of its section as if it were an empty one:
+        foreach( [ 'user', 'connection' ] as $section ) {
+            if( $this->has( $section ) && $this->input( $section ) === null ) {
+                $this->getInputSource()->remove( $section );
+                $this->query->remove( $section );
+            }
+        }
 
         foreach( [ 'member', 'user', 'connection' ] as $section ) {
             if( is_array( $data = $this->input( $section ) ) && ( array_key_exists( 'cust', $data ) || array_key_exists( 'id', $data ) ) ) {

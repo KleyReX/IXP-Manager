@@ -214,6 +214,36 @@ class OnboardingTest extends TestCase
     }
 
     /**
+     * A section sent as null is a section left out, as the specification allows - a generated
+     * client may serialise an unset optional field that way.
+     *
+     * Regression test: a null section was validated with the rules of the section, as if it
+     * were an empty one, and the order was refused with a 422.
+     */
+    public function testNullSectionsAreLeftOut(): void
+    {
+        $order = $this->order( 'null', [ 'user' => null, 'connection' => null ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user', null )
+            ->assertJsonPath( 'connection', null );
+
+        $cust = Customer::where( 'shortname', self::PREFIX . 'null' )->first();
+
+        $this->assertNotNull( $cust );
+        $this->assertNull( User::where( 'username', self::PREFIX . 'nulluser' )->first() );
+        $this->assertSame( 0, VirtualInterface::where( 'custid', $cust->id )->count() );
+
+        // and the null sections are the same order as the sections left out:
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'member.id', $cust->id );
+    }
+
+    /**
      * The same reference twice must return the first result, not create a second member.
      */
     public function testRepeatedReferenceIsIdempotent(): void

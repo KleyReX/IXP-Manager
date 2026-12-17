@@ -5190,8 +5190,9 @@ paths:
         errors are therefore keyed `member.shortname`, `user.privs`, `connection.ipv4address`
         and so on.
 
-        `member` is required. `user` and `connection` are optional. `custid` is dropped from the
-        user and connection rule sets: it comes from the member this very request is creating.
+        `member` is required. `user` and `connection` are optional; sent as `null`, they count as
+        left out. `custid` is dropped from the user and connection rule sets: it comes from the
+        member this very request is creating.
         A `cust` or `id` key in any section is removed before validation, as the dedicated
         endpoints remove it - the requests whose rules are reused here never run their own
         `prepareForValidation()`.
@@ -8597,12 +8598,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/UserInput'
             - type: 'null'
-          description: Optional. Omit the key entirely to create no user.
+          description: Optional. Omit the key, or send null, to create no user.
         connection:
           oneOf:
             - $ref: '#/components/schemas/ConnectionInput'
             - type: 'null'
-          description: Optional. Omit the key entirely to create no connection.
+          description: Optional. Omit the key, or send null, to create no connection.
 
     OnboardingMemberRef:
       type: object
