@@ -414,9 +414,13 @@ class OnboardingTest extends TestCase
         DB::table( 'provisioning_references' )->where( 'reference', $order[ 'reference' ] )
             ->update( [ 'created_by' => $this->getCustAdminUser()->id ] );
 
+        $before = [ DB::table( 'cust' )->count(), DB::table( 'provisioning_references' )->count() ];
+
         $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
             ->assertStatus( 409 )
             ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'another user' ) );
+
+        $this->assertSame( $before, [ DB::table( 'cust' )->count(), DB::table( 'provisioning_references' )->count() ] );
     }
 
     /**
@@ -701,6 +705,47 @@ class OnboardingTest extends TestCase
             ->assertJsonPath( 'member.id', $member );
 
         $this->assertRaced( 'racerepeat' );
+    }
+
+    /**
+     * A reference which another order recorded while this one was being written is refused
+     * from the controller's catch, as by its check before: 409, and nothing of the order stays.
+     */
+    public function testAReferenceRecordedMeanwhileForAnotherOrderIsRefused(): void
+    {
+        $member = $this->earlierMember( 'raceother' );
+
+        $order = $this->order( 'raceorder' );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $this->recordBeforeTheTransaction( $order[ 'reference' ], $member, $this->order( 'raceelse' ) );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'different order' ) );
+
+        $this->assertRaced( 'raceorder' );
+        $this->assertSame( 1, DB::table( 'provisioning_references' )->where( 'reference', $order[ 'reference' ] )->count() );
+    }
+
+    /**
+     * Likewise a reference which another user's key recorded meanwhile.
+     */
+    public function testAReferenceRecordedMeanwhileByAnotherUserIsRefused(): void
+    {
+        $member = $this->earlierMember( 'raceuser' );
+
+        $order = $this->order( 'raceowner' );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $this->recordBeforeTheTransaction( $order[ 'reference' ], $member, $order, [ 'created_by' => $this->getCustAdminUser()->id ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'another user' ) );
+
+        $this->assertRaced( 'raceowner' );
+        $this->assertSame( 1, DB::table( 'provisioning_references' )->where( 'reference', $order[ 'reference' ] )->count() );
     }
 
     /**
