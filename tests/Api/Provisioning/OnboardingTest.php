@@ -70,6 +70,7 @@ class OnboardingTest extends TestCase
         DB::table( 'password_resets' )->where( 'email', 'like', self::PREFIX . '%' )->delete();
 
         DB::table( 'provisioning_references' )->where( 'reference', 'like', self::PREFIX . '%' )->delete();
+        DB::table( 'provisioning_references' )->where( 'reference', '0' )->delete();
 
         $custIds = DB::table( 'cust' )->where( 'shortname', 'like', self::PREFIX . '%' )->pluck( 'id' );
         $userIds = DB::table( 'user' )->where( 'username', 'like', self::PREFIX . '%' )->pluck( 'id' );
@@ -227,6 +228,30 @@ class OnboardingTest extends TestCase
             ->assertJsonPath( 'member.id', $id );
 
         $this->assertSame( 1, Customer::where( 'shortname', self::PREFIX . 'c' )->count() );
+    }
+
+    /**
+     * "0" is a reference like any other: it is recorded, and a repeat is answered from it.
+     *
+     * Regression test: the controller tested the reference for truthiness, and "0" is false in
+     * PHP - nothing was recorded, the 201 still echoed the reference, and the retry ended on a
+     * 422 for the shortname the first call had taken.
+     */
+    public function testReferenceZeroIsAReference(): void
+    {
+        $order = $this->order( 'zero', [ 'reference' => '0' ] );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $first = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order );
+        $first->assertStatus( 201 )->assertJsonPath( 'reference', '0' );
+
+        $this->assertSame( 1, DB::table( 'provisioning_references' )->where( 'reference', '0' )->count() );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 200 )
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'reference', '0' )
+            ->assertJsonPath( 'member.id', $first->json( 'member.id' ) );
     }
 
     /**

@@ -88,9 +88,10 @@ class OnboardingController extends Common
      */
     public function store( StoreOnboarding $r ): JsonResponse
     {
-        $reference = $r->input( 'reference' );
+        // Any non-empty string is a reference - "0" included, which PHP would read as false:
+        $reference = is_string( $input = $r->input( 'reference' ) ) && $input !== '' ? $input : null;
 
-        if( $reference && ( $replay = ProvisioningReference::replay( $reference ) ) ) {
+        if( $reference !== null && ( $replay = ProvisioningReference::replay( $reference ) ) ) {
             return response()->json( $replay );
         }
 
@@ -107,11 +108,11 @@ class OnboardingController extends Common
             //
             // Telling the second case "use a new reference" would be actively harmful: the
             // caller would burn an order number and retry onto the same occupied port.
-            if( $reference && ( $replay = ProvisioningReference::replay( $reference ) ) ) {
+            if( $reference !== null && ( $replay = ProvisioningReference::replay( $reference ) ) ) {
                 return response()->json( $replay );
             }
 
-            if( $reference && str_contains( $e->getMessage(), 'provisioning_references' ) ) {
+            if( $reference !== null && str_contains( $e->getMessage(), 'provisioning_references' ) ) {
                 // The reference is taken but its customer is gone - deleted after the fact.
                 return response()->json( [
                     'message' => 'This reference has been used before and the member it created no longer '
@@ -135,7 +136,7 @@ class OnboardingController extends Common
         }
 
         Log::notice( "Provisioning API: onboarded {$result['customer']->name} (id {$result['customer']->id})"
-            . ( $reference ? " for reference {$reference}" : '' ) . ' as ' . Auth::user()->username );
+            . ( $reference !== null ? " for reference {$reference}" : '' ) . ' as ' . Auth::user()->username );
 
         return response()->json( [
             'created'    => true,
@@ -167,7 +168,7 @@ class OnboardingController extends Common
         $user = isset( $validated[ 'user' ] ) ? $this->createUser( $validated[ 'user' ], $cust ) : null;
         $vi   = isset( $validated[ 'connection' ] ) ? $this->createConnection( $validated[ 'connection' ], $cust ) : null;
 
-        if( $reference ) {
+        if( $reference !== null ) {
             // One row per kind of thing created - the unique index is (reference, model_type) for
             // exactly this. The member row is what makes a repeat a repeat; the user and
             // connection rows let the replay report them, which matters most in the case
