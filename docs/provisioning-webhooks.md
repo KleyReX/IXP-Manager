@@ -161,17 +161,24 @@ example must verify (with the clock at `1614265330`):
 | `400`, `405`, `410`, `413`, `415`, `422` | the receiver rejects the event itself: given up at once, not retried - unless it rejected the events before as well, see below |
 | anything else - `5xx`, `408`, `409`, `429`, `401`/`403`/`404` (typical while a receiver deploys), a `3xx`, a timeout, a connection or TLS error | retried |
 
-Keep `400` and `422` for a correctly signed event the receiver refuses on its merits. A request
-that does not verify is `401`, an error of the receiver's own `5xx`: both are retried, so a
-secret not yet rotated on the receiver's side or a clock that is off costs time, not events.
-Note that some webhook libraries' examples answer a failed verification with `400` - here that
-would give the event up.
+Keep `400` and `422` for a correctly signed event the receiver would have to process but
+cannot. An event it has no use for - a type it does not handle, a resource that does not concern
+it - is answered with `2xx` and changes nothing, or is not sent at all
+(`IXP_WEBHOOKS_EXCLUDE_EVENTS`). A request that does not verify is `401`, an error of the
+receiver's own `5xx`: both are retried, so a secret not yet rotated on the receiver's side or a
+clock that is off costs time, not events. Note that some webhook libraries' examples answer a
+failed verification with `400` - here that would give the event up.
 
 As a safeguard, a receiver that rejects every event is taken to be broken rather than the
 events: once the last three deliveries an endpoint finished were all rejected, a further
 rejection is retried on the schedule like any other failure and holds back the queue, instead of
-the whole backlog becoming dead letters within a minute. `webhooks:status --check` reports it;
-the first event the receiver accepts ends it.
+the whole backlog becoming dead letters within a minute. `webhooks:status --check` reports it.
+Everything behind the held event waits until the receiver accepts it, or until it is given up
+on at `IXP_WEBHOOKS_MAX_AGE_HOURS` - and the next event rejected is held in turn. Rejecting
+events merely of no use to the receiver, such as the ports of a new switch, would therefore stop
+the queue for days. Once the receiver accepts the held event, `php artisan webhooks:retry --now`
+sends it at once rather than at its next scheduled attempt; the events rejected before it are
+dead letters (`webhooks:retry --failed`).
 
 ## The envelope
 

@@ -70,7 +70,8 @@ use IXP\Models\{
  * all rejected, a rejection is no longer taken at its word: the head is retried on the schedule
  * and holds back the queue, as for any other failure, instead of the whole backlog turning into
  * dead letters within a minute. webhooks:status --check reports it. The first delivery the
- * receiver accepts again ends that.
+ * receiver accepts again ends that. A receiver must therefore answer 2xx to the events it has no
+ * use for, rather than reject them.
  *
  * The body is sent exactly as stored; only the timestamp and the signatures are made per attempt.
  * TLS certificates are verified. Bodies are never logged, and neither are secrets or full URLs:
@@ -405,7 +406,8 @@ final class Deliverer
         Log::warning( "Webhooks: could not deliver {$what}, attempt {$d->attempts}: {$reason}; next attempt at "
             . $next->toDateTimeString()
             . ( $held ? '; the receiver rejected the ' . self::REJECTION_STREAK . ' events before as well, so the queue '
-                . 'is held rather than every event given up on - check its signature verification and clock' : '' ) );
+                . 'is held rather than every event given up on - check its signature verification and clock, and that '
+                . 'it answers 2xx to events it has no use for' : '' ) );
 
         return WebhookDelivery::STATUS_RETRYING;
     }

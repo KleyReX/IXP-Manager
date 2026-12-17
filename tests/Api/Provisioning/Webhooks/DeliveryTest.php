@@ -301,6 +301,7 @@ class DeliveryTest extends TestCase
 
         $this->artisan( 'webhooks:status --check' )
             ->expectsOutputToContain( 'the receiver rejects every event (HTTP 400), the queue is held' )
+            ->expectsOutputToContain( 'answers 2xx to events it has no use for' )
             ->assertFailed();
 
         // the retry is rejected as well: still held, nothing more given up on

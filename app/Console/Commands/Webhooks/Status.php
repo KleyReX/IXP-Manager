@@ -128,7 +128,7 @@ class Status extends Command
 
                 if( $head->status === WebhookDelivery::STATUS_RETRYING && in_array( $head->last_http_status, Deliverer::PERMANENT, true ) ) {
                     $problems[] = "endpoint {$name}: the receiver rejects every event (HTTP {$head->last_http_status}), the queue is held - "
-                        . 'check its signature verification and clock';
+                        . 'check its signature verification and clock, and that it answers 2xx to events it has no use for';
                 }
 
                 if( $waiting >= (int)$this->option( 'max-wait' ) ) {
