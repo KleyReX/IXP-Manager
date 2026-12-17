@@ -30,19 +30,21 @@ upgrade must not be able to expose an installation to something it did not choos
 which IXP Manager's migrations create and extend: run `php artisan migrate` with the update, as
 after any upgrade. Without the table an order with a reference fails.
 
-Further keys under `ixp_api.provisioning`: `require_api_key` (default true), `allowed_ips`
-(comma-separated addresses and CIDR ranges, empty means unrestricted; an entry which is neither,
-such as `192.0.2.0/` or `10.0.0.0/x`, matches nothing and is logged as an error), `rate_limit`
-(default 60 a minute per user — the owner of the key, so several keys of one user share it —
-zero disables), `manage_superusers` (default false: superusers are left to the web UI, see
+Further keys under `ixp_api.provisioning`: `require_api_key` (`IXP_API_PROVISIONING_REQUIRE_KEY`,
+default true), `allowed_ips` (`IXP_API_PROVISIONING_ALLOWED_IPS`, comma-separated addresses and
+CIDR ranges, empty means unrestricted; an entry which is neither, such as `192.0.2.0/` or
+`10.0.0.0/x`, matches nothing and is logged as an error), `rate_limit`
+(`IXP_API_PROVISIONING_RATE_LIMIT`, default 60 a minute per user — the owner of the key, so
+several keys of one user share it — zero disables), `manage_superusers`
+(`IXP_API_PROVISIONING_MANAGE_SUPERUSERS`, default false: superusers are left to the web UI, see
 *Superusers*), `orderable_port_types` (`IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES`, default
 `0,1`: the switch port types which can be ordered - see *Switches, infrastructures and free
-ports*), `duplicate_asn` (`IXP_API_PROVISIONING_DUPLICATE_ASN`, default `allow`: whether a
-new member may have an AS number another member holds - see *An AS number in use*),
-`auto_ip.exclude` (`IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, default empty: addresses and networks
-`"auto"` never hands out - see *Creating a connection*), `snmp_poll.timeout_ms`, `.retries` and
-`.deadline` (`IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS`, `_RETRIES`, `_DEADLINE`, defaults 1000,
-5 and 0 for none: the bounds of an SNMP poll of a switch - see *Discovering switch ports (SNMP)*),
+ports*), `duplicate_asn` (`IXP_API_PROVISIONING_DUPLICATE_ASN`, default `allow`: whether a new
+member may have an AS number another member holds - see *An AS number in use*), `auto_ip.exclude`
+(`IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, default empty: addresses and networks `"auto"` never
+hands out - see *Creating a connection*), `snmp_poll.timeout_ms`, `.retries` and `.deadline`
+(`IXP_API_PROVISIONING_SNMP_POLL_TIMEOUT_MS`, `_RETRIES`, `_DEADLINE`, defaults 1000, 5 and 0 for
+none: the bounds of an SNMP poll of a switch - see *Discovering switch ports (SNMP)*),
 `readiness.snmp_max_age_minutes` (`IXP_API_PROVISIONING_READINESS_SNMP_MAX_AGE_MINUTES`, default
 60: how old the stored state of a switch port may be - see *Readiness*) and
 `readiness.irrdb_max_age_hours` (`IXP_API_PROVISIONING_READINESS_IRRDB_MAX_AGE_HOURS`, default
