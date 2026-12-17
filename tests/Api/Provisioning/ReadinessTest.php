@@ -569,6 +569,10 @@ class ReadinessTest extends TestCase
         $this->assertSame( 'warn', $check[ 'status' ] );
         $this->assertSame( [ 'ifAdminStatus', 'ifOperStatus', 'ifHighSpeed', 'speed', 'lastSnmpPoll' ], array_keys( $check[ 'data' ] ) );
         $this->assertSame( [ Iface::IF_ADMIN_STATUS_UP, Iface::IF_OPER_STATUS_UP, 1000, 10000 ], array_slice( array_values( $check[ 'data' ] ), 0, 4 ) );
+
+        // the SNMP community decides whether the switch is polled, but is not in the answer
+        $this->assertSame( 'warn', $link( [ 'ifHighSpeed' => 1000 ], [], [ 'snmppasswd' => 'readiness-snmp-community' ] )[ 'status' ] );
+        $this->assertStringNotContainsString( 'readiness-snmp-community', $this->readiness( $c )->getContent() );
     }
 
     // ------------------------------------------------------------------------------ addresses
