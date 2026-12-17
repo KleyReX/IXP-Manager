@@ -637,10 +637,19 @@ paths:
         The change is validated as the web edit form validates it: `UpdateCustomer` completes
         the request with the member's current values and runs the result through the rules
         `POST /member` uses - the web rules plus the declared delta, held to them by
-        `RulesParityTest`. One deliberate leniency: a field which is empty today and not sent
-        is not filled in, so a member whose `nocemail` or `peeringpolicy` was never set - which
-        the web form would insist on - can still be given a leave date. A value that is sent,
-        or already stored, is validated in full.
+        `RulesParityTest`.
+
+        A stored value which is not sent never fails the change. Members created before a rule
+        was tightened, or outside the web form, hold values the rules refuse today - a shortname
+        from before the format `^[a-z0-9]+$` was enforced, a NOC phone number with a slash, an
+        empty `nocemail`. What the rules find wrong with a field which is not sent is ignored and
+        the field keeps its value; a field which is empty today and not sent is not filled in.
+        The reseller checks across fields still see the completed request. A value that is sent
+        is validated in full, also when it is the stored one sent back - except the shortname's
+        format, which the web rule checks only when the shortname changes.
+
+        Only the fields sent are written. The reseller is left alone unless `isResold` or
+        `reseller` is sent; the web edit form clears it on every save outside reseller mode.
 
         Fields outside the edit form (`id`, `creator`, the company detail ids, ...) are
         ignored; a `cust` or `id` key is removed before validation, as at `POST /member`. The
@@ -6043,8 +6052,12 @@ components:
         shortname:
           type: string
           maxLength: 30
-          pattern: '[a-z0-9]+'
-          description: Must be unique across `cust.shortname`; a clash is `422`.
+          pattern: '^[a-z0-9]+$'
+          description: |
+            Lower-case letters and digits only. Must be unique across `cust.shortname`; a clash
+            is `422`. A member may hold a shortname from before the format was enforced: such a
+            shortname is not checked for the format as long as it is not changed - sent back
+            unchanged, or not sent at all, by `PATCH /member/{cust}`.
         status:
           type: integer
           enum: [ 1, 2, 3 ]
@@ -6165,8 +6178,9 @@ components:
       title: MemberUpdate
       description: |
         The body of `PATCH /member/{cust}`: any subset of `MemberInput`'s fields. Nothing is
-        required. A field left out keeps its value; a field sent as `null` is cleared. The
-        definitions are `MemberInput`'s - see there for each rule.
+        required. A field left out keeps its value, and its stored value is not held against
+        the change; a field sent as `null` is cleared. The definitions are `MemberInput`'s - see
+        there for each rule.
       properties:
         name:
           $ref: '#/components/schemas/MemberInput/properties/name'

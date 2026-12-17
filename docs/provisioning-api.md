@@ -245,10 +245,22 @@ is therefore just:
 ```
 
 The change is validated as the web edit form validates it: the request is completed with the
-member's current values and the result runs through the same rules. One deliberate leniency:
-a field which is empty today and not sent is not filled in, so a member whose `nocemail` or
-`peeringpolicy` was never set — which the web form would insist on — can still be given a leave
-date. A value that is sent, or already stored, is validated in full.
+member's current values and the result runs through the same rules. **A stored value which is not
+sent never fails the change.** Members created before a rule was tightened, or outside the web
+form, hold values the rules refuse today — a shortname with capitals, a hyphen or a dot from
+before the format `^[a-z0-9]+$` was enforced, a NOC phone number with a slash or more than 25
+characters, an empty `nocemail` or `peeringpolicy`. What the rules find wrong with a field which
+is not sent is ignored, and the field keeps its value; a field which is empty today and not sent
+is not filled in at all. The reseller checks across fields still see the completed request, so
+`{"isReseller": false}` is refused while the member has resold members.
+
+A value that is sent is validated in full, also when it is the stored value sent back. The one
+exception is the web form's own: the shortname's format is checked only when the shortname is
+changed — `required`, the maximum length of 30 and uniqueness always.
+
+Only the fields sent are written. The reseller in particular is left alone unless `isResold` or
+`reseller` is sent; the web edit form, which shows those fields only in reseller mode, clears it
+on every save otherwise.
 
 The response is the member as `GET /member/{cust}` returns it, plus `changed`: the attributes
 which actually changed, empty if the PATCH matched what was stored. Fields outside the edit form
@@ -1637,10 +1649,10 @@ payloads to the web and to the API and asserts that the same fields fail.
 
 PATCH requests are completed with the record's current values before validation, so a change is
 validated as the web edit form would validate the whole record. The completion is for
-validation: the values it fills in are the stored ones, so only what the caller sent can change.
-Contacts, billing details, connections, physical interfaces and VLAN interfaces go further and
-write only the fields sent, so that a change another request made to a different field in the
-meantime is not undone by values read before it.
+validation only: members, contacts, billing details, connections, physical interfaces and VLAN
+interfaces write only the fields sent, so that a change another request made to a different
+field in the meantime is not undone by values read before it. For members, what the rules find
+wrong with a stored value which is not sent is ignored as well — see *Changing a member*.
 
 ### Members
 

@@ -193,8 +193,9 @@ class MemberController extends Controller
      *
      * Mirrors CustomerController@update. Fields the request does not mention keep their value
      * - UpdateCustomer fills them in before validation, so the change is validated as the web
-     * edit form would validate it - and only validated fields reach the model. The response
-     * names the attributes which actually changed, so that a caller can log what it did.
+     * edit form would validate it - and only the validated fields the caller sent reach the
+     * model. The response names the attributes which actually changed, so that a caller can log
+     * what it did.
      *
      * @param  UpdateCustomer  $r
      * @param  Customer        $cust
@@ -205,9 +206,8 @@ class MemberController extends Controller
     {
         try {
             DB::transaction( function() use ( $r, $cust ) {
-                $cust->update( array_merge( $r->validated(), [
+                $cust->update( array_merge( $r->memberAttributes(), [
                     'lastupdatedby'     => Auth::id(),
-                    'reseller'          => $r->boolean( 'isResold' ) ? $r->input( 'reseller' ) : null,
                 ] ) );
 
                 // ApiAuthenticate refuses a key whose user's default member is not active, with

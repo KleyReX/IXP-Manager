@@ -32,10 +32,10 @@ namespace IXP\Http\Requests\Api\V4\Provisioning\Concerns;
  * As there, a field which is currently empty and not sent stays absent rather than being
  * filled in as null.
  *
- * What differs from UpdateCustomer is what gets written: sent() names the fields the caller
- * actually sent, and the controllers write only those. The completed values exist to satisfy
- * the rules. Written back, they would undo a change another request made between this
- * request's validation and its transaction.
+ * What gets written is narrower: sent() names the fields the caller actually sent, and the
+ * controllers write only those. The completed values exist to satisfy the rules. Written back,
+ * they would undo a change another request made between this request's validation and its
+ * transaction.
  *
  * @author     KleyReX
  * @category   IXP

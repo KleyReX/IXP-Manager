@@ -233,8 +233,7 @@ class MemberUpdateTest extends TestCase
 
     /**
      * A field which is empty today and not sent must not block a change to another field,
-     * even where the web rules would refuse it empty. This is the one place the API is more
-     * lenient than the edit form - see UpdateCustomer.
+     * even where the web rules would refuse it empty - see UpdateCustomer.
      */
     public function testAnEmptyLegacyFieldDoesNotBlockAnUnrelatedChange(): void
     {
@@ -272,6 +271,100 @@ class MemberUpdateTest extends TestCase
             ->getJson( "/admin/api/v4/provisioning/member/{$cust->id}" )
             ->assertJsonPath( 'member.is_current', true )
             ->assertJsonPath( 'member.dateleave', null );
+    }
+
+    /**
+     * Stored values which the rules refuse today - written before upstream tightened them, or
+     * outside the web form - must not block a change to another field. The shortname format
+     * (^[a-z0-9]+$ since #1205), IsPhone and max:25 for the NOC phones, a required field left
+     * empty: none of it is the caller's to fix when it changes the leave date.
+     */
+    public function testStoredValuesTheRulesRefuseDoNotBlockAnUnrelatedChange(): void
+    {
+        $cust   = $this->createMember( 'provupdstale' );
+        $legacy = [
+            'shortname'         => 'Legacy-Net.1',
+            'abbreviatedName'   => '',
+            'nocphone'          => '069/123456-0',
+            'noc24hphone'       => '+49 69 1234567 (24h, ask for the NOC)',
+            'peeringmacro'      => 'not a macro',
+            'peeringemail'      => 'not-an-address',
+            'datejoin'          => null,
+        ];
+
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( $legacy );
+
+        $this->patchMember( $cust->id, [ 'dateleave' => '2026-12-31' ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'dateleave' ] );
+
+        $this->patchMember( $cust->id, [ 'maxprefixes' => 300, 'status' => Customer::STATUS_NOTCONNECTED ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'maxprefixes', 'status' ] );
+
+        $row = array_intersect_key( (array)DB::table( 'cust' )->where( 'id', $cust->id )->first(), $legacy );
+
+        ksort( $legacy );
+        ksort( $row );
+
+        $this->assertSame( $legacy, $row, 'a stored value the PATCH did not send was changed' );
+    }
+
+    /**
+     * What is sent is validated in full - a stored value sent back unchanged included. The
+     * shortname is the exception the web rule itself makes: its format is checked only when it
+     * changes.
+     */
+    public function testSentValuesAreValidatedInFull(): void
+    {
+        $cust = $this->createMember( 'provupdsent' );
+
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [ 'shortname' => 'Legacy-Net.2', 'nocphone' => '069/123456-0' ] );
+
+        $this->patchMember( $cust->id, [ 'nocphone' => '069/123456-0' ] )
+            ->assertStatus( 422 )->assertJsonValidationErrors( [ 'nocphone' ] );
+
+        $this->patchMember( $cust->id, [ 'nocphone' => '069/7654321' ] )
+            ->assertStatus( 422 )->assertJsonValidationErrors( [ 'nocphone' ] );
+
+        $this->patchMember( $cust->id, [ 'shortname' => 'Legacy-Net.3' ] )
+            ->assertStatus( 422 )->assertJsonValidationErrors( [ 'shortname' ] );
+
+        $this->patchMember( $cust->id, [ 'shortname' => 'Legacy-Net.2', 'maxprefixes' => 300 ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'maxprefixes' ] );
+
+        $this->patchMember( $cust->id, [ 'shortname' => 'legacynet2', 'nocphone' => '+49 69 7654321' ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'shortname', 'nocphone' ] );
+    }
+
+    /**
+     * A PATCH writes what it was sent and nothing else. The reseller in particular: with
+     * reseller mode off the web edit form has no reseller fields and clears the reseller on
+     * every save; a PATCH which sends neither `isResold` nor `reseller` leaves it alone.
+     */
+    public function testTheResellerIsLeftAloneUnlessItIsSent(): void
+    {
+        config( [ 'ixp.reseller.enabled' => false ] );
+
+        $reseller = $this->createMember( 'provupdrslr' );
+        DB::table( 'cust' )->where( 'id', $reseller->id )->update( [ 'isReseller' => 1 ] );
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->post( '/admin/api/v4/provisioning/member', array_merge( $this->payload( 'provupdrsld' ),
+                [ 'isResold' => 1, 'reseller' => $reseller->id ] ) )
+            ->assertStatus( 201 );
+
+        $cust = Customer::where( 'shortname', 'provupdrsld' )->firstOrFail();
+
+        $this->patchMember( $cust->id, [ 'dateleave' => '2026-12-31' ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'dateleave' ] );
+
+        $this->assertSame( $reseller->id, (int)$cust->fresh()->reseller );
+
+        $this->patchMember( $cust->id, [ 'isResold' => false ] )
+            ->assertOk()->assertJsonPath( 'changed', [ 'reseller' ] );
+
+        $this->assertNull( $cust->fresh()->reseller );
     }
 
     public function testUnknownMemberIs404(): void
