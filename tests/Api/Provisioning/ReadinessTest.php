@@ -275,6 +275,11 @@ class ReadinessTest extends TestCase
         $this->filterByIrrdb( $c, now(), false );
 
         $this->assertSame( self::QUERIES, $this->queriesOf( $c->fresh() ) );
+
+        // IRRDB data never fetched: one more, for whether the scheduled update takes the member in
+        DB::table( 'irrdb_update_logs' )->where( 'cust_id', $c->id )->delete();
+
+        $this->assertSame( self::QUERIES + 1, $this->queriesOf( $c->fresh() ) );
     }
 
     // ------------------------------------------------------------------------------ member
@@ -767,6 +772,53 @@ class ReadinessTest extends TestCase
         $check = $this->checkOf( $this->readiness( $c ), 'irrdb.prefixes:ipv4' );
         $this->assertSame( 'pending', $check[ 'status' ] );
         $this->assertSame( now()->startOfDay()->toIso8601String(), $check[ 'data' ][ 'eligible_since' ] );
+    }
+
+    public function test_irrdb_data_the_scheduled_update_does_not_fetch_stays_pending(): void
+    {
+        $c = $this->readyMember( 'readyirrdbunsched' );
+        $this->filterByIrrdb( $c, null, false, now()->subDays( 3 ) );
+
+        $cases = [
+            // the member checks which say why
+            'not connected'  => [ [ 'status' => Customer::STATUS_NOTCONNECTED ],                  'member.status',  'pending' ],
+            'joins tomorrow' => [ [ 'datejoin' => now()->addDay()->format( 'Y-m-d' ) ],          'member.current', 'pending' ],
+            'suspended'      => [ [ 'status' => Customer::STATUS_SUSPENDED ],                     'member.status',  'not_ready' ],
+        ];
+
+        foreach( $cases as $label => [ $member, $why, $verdict ] ) {
+            DB::table( 'cust' )->where( 'id', $c->id )->update( $member );
+
+            $r = $this->readiness( $c );
+
+            foreach( [ 'irrdb.prefixes:ipv4', 'irrdb.prefixes:ipv6', 'irrdb.asns:ipv4', 'irrdb.asns:ipv6' ] as $key ) {
+                $check = $this->checkOf( $r, $key );
+
+                $this->assertSame( 'pending', $check[ 'status' ], "{$label}: {$key}" );
+                $this->assertTrue( $check[ 'data' ][ 'expected' ], "{$label}: {$key}" );
+                $this->assertNull( $check[ 'data' ][ 'updated_at' ], "{$label}: {$key}" );
+                $this->assertStringContainsString( 'POST member/{cust}/irrdb/refresh', $check[ 'message' ], "{$label}: {$key}" );
+            }
+
+            $this->assertNotSame( 'pass', $this->checkOf( $r, $why )[ 'status' ], $label );
+            $r->assertJsonPath( 'readiness.verdict', $verdict );
+
+            DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'status' => Customer::STATUS_NORMAL, 'datejoin' => now()->subYear()->format( 'Y-m-d' ) ] );
+        }
+
+        // once the scheduled update takes the member in, the time counts as before
+        $r = $this->readiness( $c );
+        $this->assertSame( 'fail', $this->checkOf( $r, 'irrdb.prefixes:ipv4' )[ 'status' ] );
+        $r->assertJsonPath( 'readiness.verdict', 'not_ready' );
+
+        // ... and for data it has fetched once, the member's status does not matter
+        DB::table( 'irrdb_update_logs' )->insert( [ 'cust_id' => $c->id, 'prefix_v4' => now()->subHour(), 'created_at' => now(), 'updated_at' => now() ] );
+        DB::table( 'irrdb_prefix' )->insert( [ 'customer_id' => $c->id, 'prefix' => '192.0.2.0/24', 'protocol' => 4, 'first_seen' => now(), 'last_seen' => now() ] );
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'status' => Customer::STATUS_NOTCONNECTED ] );
+
+        $r = $this->readiness( $c );
+        $this->assertSame( 'pass', $this->checkOf( $r, 'irrdb.prefixes:ipv4' )[ 'status' ] );
+        $this->assertSame( 'pending', $this->checkOf( $r, 'irrdb.prefixes:ipv6' )[ 'status' ] );
     }
 
     public function test_irrdb_data_updated_long_ago_or_updated_to_nothing(): void

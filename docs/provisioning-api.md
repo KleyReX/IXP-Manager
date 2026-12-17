@@ -2810,7 +2810,7 @@ for `ready` and `ready_with_warnings`. `counts` has every status, with `0` for n
 | `addresses.mac` | VLAN interface | `warn` without a configured MAC address | `vlan`, `mac_count` |
 | `irrdb.source` | member | `fail` for a member IRRDB filtered as a route server client (`rsclient` and `irrdbfilter` on a VLAN interface) without an IRRDB source - the route servers accept none of its prefixes, as the web UI warns when such a VLAN interface is saved; `skip` for one which is not | `irrdb` (`cust.irrdb`), `source` (the source's `source`, such as `RIPE`) |
 | `irrdb.filtering` | member | `warn` for a route server client which is not IRRDB filtered on every VLAN interface; `skip` for a member which is no route server client | `fully_filtered`, `more_specifics_allowed` (`rsmorespecifics` on a VLAN interface) |
-| `irrdb.prefixes`, `irrdb.asns` | protocol | from the stored IRRDB data and when the IRRDB tasks last updated it: `pending` before the first update is recorded, for up to `irrdb_max_age_hours` after `eligible_since` - `fail` after; `fail` with an update recorded and nothing stored; `warn` for an update older than `irrdb_max_age_hours`; `skip` where the tasks do not query the IRRDB (no source, or no IRRDB filtered route server client over the protocol) | `expected`, `stored`, `updated_at`, `eligible_since`, `query`, `max_age_hours` |
+| `irrdb.prefixes`, `irrdb.asns` | protocol | from the stored IRRDB data and when the IRRDB tasks last updated it: `pending` before the first update is recorded, for up to `irrdb_max_age_hours` after `eligible_since` - `fail` after - and for as long as the scheduled update does not take the member in; `fail` with an update recorded and nothing stored; `warn` for an update older than `irrdb_max_age_hours`; `skip` where the tasks do not query the IRRDB (no source, or no IRRDB filtered route server client over the protocol) | `expected`, `stored`, `updated_at`, `eligible_since`, `query`, `max_age_hours` |
 | `route_server.configured` | VLAN interface and protocol | `pass` when the route server configuration of the VLAN and protocol is generated with the VLAN interface; `pending` when it is not yet - it takes members which are current and neither suspended nor associate members, on a connected port, which the checks above report; `skip` for a VLAN interface which is no route server client, a protocol not enabled, and a VLAN without a route server for the protocol | `vlan`, `routers` (the ids of the VLAN's route servers for the protocol), `included` |
 | `route_server.deployed` | VLAN interface, protocol and route server | `pass` when the route server has reported an update of its configuration since `changed_at`; `pending` when it has not, yet - `paused` and `updating` say whether its updates are paused or one is under way; `unknown` when it has never reported one; `skip` while the VLAN interface is not in the configuration | `handle`, `last_updated`, `last_update_started`, `paused`, `updating`, `changed_at` |
 
@@ -2820,7 +2820,11 @@ An associate member has no connections: all checks after `users.admin` are skipp
 (`irrdb:update-prefix-db` and `irrdb:update-asn-db`, every six hours) and
 `POST /member/{cust}/irrdb/refresh` query the IRRDB for the protocol - `filtered` of
 `GET /member/{cust}/irrdb` and an IRRDB source; `query` is what they ask for, the member's AS
-macro or AS number. `updated_at` is when an update was last recorded - only an update which
+macro or AS number. The scheduled update takes in only members which are current, have the
+status normal and are not associate members (`Customer::currentActive( true )`, as the commands
+select members without `--id` or `--asn`): for any other, data never fetched is `pending` for as
+long as that lasts - `member.current` and `member.status` say why - and the refresh fetches it
+at once. `updated_at` is when an update was last recorded - only an update which
 found something is - and `stored` whether anything is stored now: an indexed lookup, not a
 count; `GET /member/{cust}/irrdb` counts. `eligible_since` is the latest of the member's
 creation, its join date (from 00:00) and the last change of one of its IRRDB filtered route
@@ -2829,8 +2833,9 @@ server client VLAN interfaces (their `updated_at`): what is not fetched within
 something stops it. A change of the member's own record does not start the time again - IXP
 Manager saves the records of members listed in PeeringDB or MANRS every day
 (`ixp-manager:update-in-peeringdb`, `ixp-manager:update-in-manrs`), so their `updated_at` says
-nothing about IRRDB. After setting the member's IRRDB source or AS macro, refresh its data
-(`POST /member/{cust}/irrdb/refresh`) rather than wait for the scheduled update.
+nothing about IRRDB. After setting the member's IRRDB source or AS macro, or its status to
+normal, refresh its data (`POST /member/{cust}/irrdb/refresh`) rather than wait for the
+scheduled update.
 
 **Route servers.** The route servers of a VLAN interface are the routers of its VLAN and
 protocol of type route server, quarantine ones not included. `route_server.configured` asks the
@@ -2873,7 +2878,7 @@ UI's IRRDB diagnostics call the data stale).
 
 The answer costs a fixed number of queries, however many connections the member has - about
 thirty - plus one for each VLAN and protocol in which it is a route server client with a route
-server.
+server, and one where IRRDB data is expected but has never been fetched.
 
 ## Validation
 

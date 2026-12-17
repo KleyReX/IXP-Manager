@@ -59,8 +59,9 @@ use OSS_SNMP\MIBS\Iface;
  * Reads the database only, and writes nothing: no switch, route server or other system is
  * asked, and nothing is locked. The checks call what IXP Manager decides these things with
  * rather than restating it - the member predicates of Customer, MemberPresenter's `is_current`,
- * the checks of VirtualInterfaceDiagnosticSuite, MemberIrrdb for what the IRRDB tasks do, and
- * VlanInterfaceAggregator for what route server configuration is generated from.
+ * the checks of VirtualInterfaceDiagnosticSuite, MemberIrrdb for what the IRRDB tasks do and
+ * Customer::currentActive() for whom the scheduled one takes in, and VlanInterfaceAggregator
+ * for what route server configuration is generated from.
  *
  * Every check has an id from CHECKS and exactly the data keys listed there. A check which
  * applies to connections, interfaces or VLAN interfaces is reported once per subject; where a
@@ -601,14 +602,22 @@ final class ReadinessInspector
             } ),
         ];
 
-        $filtered = null;
+        $filtered  = null;
+        $scheduled = null;
+
+        // whether the scheduled IRRDB update takes the member in: the members irrdb:update-prefix-db
+        // and irrdb:update-asn-db select without --id or --asn (UpdateDb::resolveCustomers()) -
+        // asked once, and only where it decides
+        $isScheduled = function() use( $c, &$scheduled ): bool {
+            return $scheduled ??= Customer::currentActive( true )->whereKey( $c->id )->exists();
+        };
 
         foreach( [ 'prefix' => 'irrdb.prefixes', 'asn' => 'irrdb.asns' ] as $type => $id ) {
             foreach( MemberIrrdb::PROTOCOLS as $p ) {
-                $checks[] = $this->check( $id, $c, function() use( $c, $vlis, $type, $p, &$filtered ) {
+                $checks[] = $this->check( $id, $c, function() use( $c, $vlis, $type, $p, &$filtered, $isScheduled ) {
                     $filtered ??= MemberIrrdb::filtered( $c );
 
-                    return $this->irrdbData( $c, $vlis, $type, $p, $c->irrdbConfig !== null && $filtered[ "ipv{$p}" ] );
+                    return $this->irrdbData( $c, $vlis, $type, $p, $c->irrdbConfig !== null && $filtered[ "ipv{$p}" ], $isScheduled );
                 }, 'member', null, $p );
             }
         }
@@ -629,15 +638,20 @@ final class ReadinessInspector
      * update-in-manrs save every member they find listed every day, which would start the time
      * again every day.
      *
+     * Never updated is pending without a time limit for a member the scheduled update does not
+     * take in - one which is not current, or whose status is not normal: the member checks
+     * report why.
+     *
      * @param  Customer                         $c
      * @param  Collection<int,VlanInterface>    $vlis
-     * @param  string                           $type      `prefix` or `asn`
+     * @param  string                           $type         `prefix` or `asn`
      * @param  int                              $p
      * @param  bool                             $expected
+     * @param  Closure(): bool                  $isScheduled  whether the scheduled update takes the member in
      *
      * @return array{0: Status, 1: string, 2: array<string,mixed>}
      */
-    private function irrdbData( Customer $c, Collection $vlis, string $type, int $p, bool $expected ): array
+    private function irrdbData( Customer $c, Collection $vlis, string $type, int $p, bool $expected, Closure $isScheduled ): array
     {
         $maxAge  = config( 'ixp_api.provisioning.readiness.irrdb_max_age_hours', 24 );
         $updated = MemberIrrdb::updatedAt( $c )[ $type ][ "ipv{$p}" ];
@@ -664,6 +678,10 @@ final class ReadinessInspector
         return match( true ) {
             !$c->irrdbConfig        => [ Status::Skip, 'The member has no IRRDB source.', $data ],
             !$expected              => [ Status::Skip, "The member is not an IRRDB filtered route server client over IPv{$p}.", $data ],
+            $updated === null && !$isScheduled()
+                                    => [ Status::Pending, "The member's IRRDB {$what} have not been fetched yet, and the scheduled IRRDB update "
+                                            . 'does not fetch them: it takes current members with status normal only, which the member '
+                                            . 'checks report on. POST member/{cust}/irrdb/refresh fetches them now.', $data ],
             $updated === null && $since !== null && $since->gte( now()->subHours( $maxAge ) )
                                     => [ Status::Pending, "The member's IRRDB {$what} have not been fetched yet - the scheduled IRRDB update "
                                             . 'or POST member/{cust}/irrdb/refresh fetches them.', $data ],
