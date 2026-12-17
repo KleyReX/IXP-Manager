@@ -29,7 +29,8 @@ use IXP\Http\Requests\User\Store;
 use IXP\Models\Customer;
 use IXP\Support\Provisioning\{
     Superusers,
-    UsersByEmail
+    UsersByEmail,
+    WelcomeEmail
 };
 
 /**
@@ -46,6 +47,10 @@ use IXP\Support\Provisioning\{
  * It also adds `existing_email`, `allow` (the default) or `refuse`: whether a user may be
  * created for an address which already has an account. The web leaves that question to its
  * create wizard, which asks first; see UsersByEmail.
+ *
+ * And `send_welcome_email`, default true: whether the user is sent the welcome email - which the
+ * web always sends, and IXP Manager's `user:create` only with `--send-welcome-email`. See
+ * WelcomeEmail.
  *
  * The inherited withValidator() refuses superuser privileges on a member which is not
  * internal. On top of that, superuser privileges are refused altogether unless this API
@@ -69,8 +74,9 @@ class StoreUser extends Store
     public static function delta(): array
     {
         return [
-            'enabled'        => 'boolean',
-            'existing_email' => UsersByEmail::RULE,
+            'enabled'            => 'boolean',
+            'existing_email'     => UsersByEmail::RULE,
+            'send_welcome_email' => WelcomeEmail::RULE,
         ];
     }
 

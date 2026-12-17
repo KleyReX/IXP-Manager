@@ -349,7 +349,7 @@ class MemberContractTest extends TestCase
 
     /**
      * Creating a user must persist the user, the customer link and fire the event which
-     * sends the welcome email - without that event the account is unreachable.
+     * sends the welcome email, unless the caller asked for none (see WelcomeEmailTest).
      */
     public function testUserCreationPersistsAndSendsWelcome(): void
     {

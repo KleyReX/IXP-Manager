@@ -192,7 +192,9 @@ class OnboardingController extends Common
         // not have sent the member a welcome email telling them to set a password. A mail
         // which fails is reported in the 201, not as a 500 for an order which has landed - and
         // whose retry would only be answered with the replay.
-        $welcome = $result[ 'user' ] instanceof User ? WelcomeEmail::toNewUser( $result[ 'user' ] ) : null;
+        $welcome = $result[ 'user' ] instanceof User
+            ? WelcomeEmail::toNewUser( $result[ 'user' ], $r->boolean( 'user.send_welcome_email', true ) )
+            : null;
 
         if( $result[ 'vi' ] ) {
             $this->warnIfIrrdbFilteringButNoIrrdbSourceSet( $result[ 'vi' ]->vlanInterfaces()->firstOrFail() );

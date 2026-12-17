@@ -2295,9 +2295,11 @@ paths:
         Mirrors `UserController@store`, in one transaction, and then fires `UserCreated`.
 
         **The password is random and is never returned.** The account is activated by the
-        welcome email, which carries a password reset token — firing the event is therefore not
-        optional, since without it the user has no way in. The event is fired only after the
-        transaction has committed, so a later failure cannot leave a welcome email sent for a
+        welcome email, which carries a password reset token. `send_welcome_email: false` leaves
+        it out - the event is then not fired, as `user:create` does not fire it without
+        `--send-welcome-email`. The account is not lost without the mail: the user sets a
+        password with "Forgot password" on the login page, giving their username. The event is
+        fired only after the transaction has committed, so a later failure cannot leave a welcome email sent for a
         user which was rolled back. A mail which fails then - the mail server is down, say - is
         logged and reported as `welcome_email: failed` in the `201`: the user exists all the
         same, and a `500` would have the caller retry into a taken username.
@@ -7682,7 +7684,8 @@ components:
       description: |
         The body of `POST /member/{cust}/user`, and the `user` section of `POST /onboarding`.
 
-        Validated by `StoreUser`, which is `IXP\Http\Requests\User\Store` plus `enabled`.
+        Validated by `StoreUser`, which is `IXP\Http\Requests\User\Store` plus `enabled`,
+        `existing_email` and `send_welcome_email`.
 
         `custid` is **not** part of the payload: at the dedicated endpoint
         `prepareForValidation()` overwrites it from the route, and at the onboarding endpoint
@@ -7739,6 +7742,15 @@ components:
             `refuse` creates nothing and answers `409` with the ids of those users - link one of
             them with `POST /member/{cust}/user/{u}` instead. Not atomic: two requests at the
             same moment can still each create a user.
+        send_welcome_email:
+          type: boolean
+          default: true
+          description: |
+            Whether to send the welcome email, which carries the link to set a password. `false`
+            leaves it out - the user can still set a password with "Forgot password" on the
+            login page - and the answer says `welcome_email: skipped`. `null`, an empty string
+            and the word "false" are refused with `422`. Like any field the endpoint does not
+            know, a misspelt one is ignored and the mail goes out: `welcome_email` shows it.
 
     ExistingEmailConflict:
       type: object
@@ -7856,7 +7868,7 @@ components:
     WelcomeEmailStatus:
       type: string
       title: WelcomeEmailStatus
-      enum: [ sent, failed ]
+      enum: [ sent, failed, skipped ]
       description: |
         What became of the welcome email to a user created by `POST /member/{cust}/user` or
         `POST /onboarding`. It is sent once the user has been committed.
@@ -7865,6 +7877,7 @@ components:
           `MAIL_MAILER=log` or `array` nobody receives it, and it is `sent`.
         - `failed`: sending it failed, and the failure is in the IXP Manager log. The user exists
           all the same.
+        - `skipped`: `send_welcome_email` was `false`.
 
     Connection:
       type: object

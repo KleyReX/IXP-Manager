@@ -152,6 +152,80 @@ class WelcomeEmailTest extends TestCase
     }
 
     /**
+     * `send_welcome_email: false` leaves the mail out - and with it the password reset token,
+     * which only the mail would issue. The user and the link are created as always.
+     */
+    public function testTheWelcomeEmailCanBeLeftOut(): void
+    {
+        Mail::fake();
+        Event::fake( [ UserCreatedEvent::class ] );
+
+        $cust = $this->member( 'skip' );
+
+        $id = $this->createUser( $cust, 'skip', [ 'send_welcome_email' => false ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'user.username', self::PREFIX . 'skip' )
+            ->assertJsonPath( 'user.enabled', true )
+            ->assertJsonPath( 'welcome_email', 'skipped' )
+            ->json( 'user.id' );
+
+        $this->assertNotNull( User::find( $id ) );
+        $this->assertTrue( CustomerToUser::where( 'customer_id', $cust->id )->where( 'user_id', $id )->exists() );
+        $this->assertSame( 0, DB::table( 'password_resets' )->where( 'email', self::PREFIX . 'skip@example.com' )->count() );
+
+        Event::assertNotDispatched( UserCreatedEvent::class );
+        Mail::assertNothingSent();
+    }
+
+    /**
+     * `true` is the default, sent or not - and a form-encoded "0" is false, as for `enabled`.
+     */
+    public function testSendWelcomeEmailTakesTheBooleansOfAForm(): void
+    {
+        Mail::fake();
+
+        $cust = $this->member( 'form' );
+
+        $this->createUser( $cust, 'formtrue', [ 'send_welcome_email' => true ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'sent' );
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->post( "/admin/api/v4/provisioning/member/{$cust->id}/user", [
+                'name'                  => 'Welcome Email Test User',
+                'username'              => self::PREFIX . 'formzero',
+                'email'                 => self::PREFIX . 'formzero@example.com',
+                'privs'                 => User::AUTH_CUSTUSER,
+                'send_welcome_email'    => '0',
+            ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'skipped' );
+
+        Mail::assertSent( UserCreatedMailable::class, 1 );
+    }
+
+    /**
+     * Anything but a boolean is refused, and nothing is created: a null, an empty string or the
+     * word "false" is never read as false - nor as the default.
+     */
+    public function testAnInvalidSendWelcomeEmailIsRefused(): void
+    {
+        Mail::fake();
+
+        $cust = $this->member( 'invalid' );
+
+        foreach( [ null, '', 'false', 'abc', [] ] as $i => $value ) {
+            $this->createUser( $cust, "invalid{$i}", [ 'send_welcome_email' => $value ] )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'send_welcome_email' ] );
+
+            $this->assertNull( User::where( 'username', self::PREFIX . "invalid{$i}" )->first() );
+        }
+
+        Mail::assertNothingSent();
+    }
+
+    /**
      * A mail server which refuses the mail leaves the user created: the answer is the 201 for
      * that user, with the failure in `welcome_email` and in the log.
      *
@@ -209,6 +283,38 @@ class WelcomeEmailTest extends TestCase
 
         Mail::assertSent( UserCreatedMailable::class, fn( UserCreatedMailable $m ) =>
             $m->hasTo( self::PREFIX . 'onb@example.com' ) && !$m->resend );
+    }
+
+    /**
+     * The user section takes `send_welcome_email` as the dedicated endpoint does.
+     */
+    public function testAnOrderCanLeaveTheWelcomeEmailOut(): void
+    {
+        Mail::fake();
+        Event::fake( [ UserCreatedEvent::class ] );
+
+        $response = $this->onboard( $this->order( 'onbskip', [ 'user' => [ 'send_welcome_email' => false ] ] ) )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'skipped' );
+
+        $this->assertNotNull( User::find( $response->json( 'user.id' ) ) );
+
+        Event::assertNotDispatched( UserCreatedEvent::class );
+        Mail::assertNothingSent();
+    }
+
+    public function testAnOrderWithAnInvalidSendWelcomeEmailIsRefused(): void
+    {
+        Mail::fake();
+
+        $this->onboard( $this->order( 'onbinv', [ 'user' => [ 'send_welcome_email' => 'no' ] ] ) )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'user.send_welcome_email' ] );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'onbinv' )->first() );
+        $this->assertNull( User::where( 'username', self::PREFIX . 'onbinvuser' )->first() );
+
+        Mail::assertNothingSent();
     }
 
     /**

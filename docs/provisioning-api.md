@@ -772,8 +772,10 @@ person, and those under `/member/{cust}/user` one member's users.
 ### Creating a user
 
 `POST /member/{cust}/user` creates a user for the member and sends the welcome email carrying the
-password reset link — without it the account cannot be used. The password is random and never
-returned. The customer comes from the route, so a `custid` in the body is ignored. The API takes
+link to set a password. The password is random and never returned. `send_welcome_email: false`
+(default `true`) leaves the mail out - for a user who is to be invited later, say - as
+`php artisan user:create` does without `--send-welcome-email`. The account is not lost without
+it: the user sets a password with *Forgot password* on the login page, giving their username. The customer comes from the route, so a `custid` in the body is ignored. The API takes
 `enabled` (boolean, default true); the web form's inverted `disabled` field is not reproduced.
 `privs` 3 (superuser) is accepted only on an internal member, as in the web, and only where the
 API manages superusers (see *Superusers*). `existing_email` (`allow`, the default, or `refuse`)
@@ -792,6 +794,10 @@ of the welcome email:
   and with `MAIL_MAILER=log` or `array` nobody receives it.
 - `failed` — sending it failed: the mail server is down, say. The user exists all the same, and
   the failure is in the IXP Manager log.
+- `skipped` — `send_welcome_email` was `false`.
+
+Like any field this endpoint does not know, a misspelt `send_welcome_email` is ignored, and the
+mail goes out; `welcome_email` in the answer shows it.
 
 The mail is sent once the user has been committed, so a mail which fails can no longer turn the
 answer into a `500` whose retry finds the username taken.
@@ -1826,7 +1832,7 @@ interface. `user` and `connection` are optional; sent as `null`, they count as l
 section is validated with the rules of its own endpoint, and, as there, a `cust` or `id` key in a
 section is ignored. `user.existing_email: refuse` refuses the whole order with `409` when the
 address has an account already (see *Finding a user before creating one*); a replay is answered
-before that check.
+before that check. `user.send_welcome_email: false` leaves the welcome email out.
 
 
 **`reference` makes retries safe.** It is the caller's own order identifier, any non-empty
@@ -1951,8 +1957,8 @@ leave behind.
 
 ### Users
 
-`POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled` and
-`existing_email`; its refusal of
+`POST /member/{cust}/user` extends the web's `User\Store` and adds `enabled`, `existing_email`
+and `send_welcome_email`; its refusal of
 superuser privileges (see *Superusers*) is an after-hook next to the web's, not a changed rule, as
 in the link requests and the onboarding order. `PATCH /user/{u}` extends the web edit request
 (`User\Update`) and adds `enabled` as well. `DELETE /user/{u}` extends the web delete request and
@@ -2133,6 +2139,11 @@ the same moment queues rather than deadlocks.
 - **No duplicate endpoint for VLAN interfaces.** The web's "duplicate VLAN interface" is
   `POST /connection/{vi}/vlan-interface` plus `POST /vlan-interface/{vli}/mac` here — or, to move
   rather than copy, `PATCH` with `vlanid`.
+- **No queue for the welcome email.** It is sent while the request runs, so that
+  `welcome_email` can say what became of it and nothing depends on a queue worker. A mail server
+  which keeps it waiting keeps the answer waiting; a caller which cannot wait creates the user
+  with `send_welcome_email: false`. Neither is there a setting which leaves the mail out for
+  every user: that is decided per request.
 - **Reference data is not changed here.** No endpoint changes a VLAN, a switch, a facility, a
   rack or a vendor, and an IRRDB source can be found or created but not changed or deleted;
   those remain web UI operations.

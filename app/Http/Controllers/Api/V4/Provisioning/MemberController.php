@@ -252,8 +252,10 @@ class MemberController extends Controller
      * Create a portal user for a member.
      *
      * Mirrors UserController@store. The password is random and never returned: the account is
-     * activated by the welcome email, which carries a password reset token. Firing
-     * UserCreatedEvent is therefore not optional - without it the user has no way in.
+     * activated by the welcome email, which carries a password reset token. The caller may do
+     * without the mail (`send_welcome_email: false`), as `user:create` does without its
+     * `--send-welcome-email`: the user then sets a password with "Forgot password" on the login
+     * page, which takes the username.
      *
      * The welcome email is sent once the user has been committed, and `welcome_email` in the
      * answer says what became of it (see WelcomeEmail): a mail which fails is logged and
@@ -308,7 +310,7 @@ class MemberController extends Controller
 
         // only once the transaction has committed, or a later failure would still have sent
         // the welcome email - and a mail which fails is reported, not a 500 for a user who exists:
-        $welcome = WelcomeEmail::toNewUser( $user );
+        $welcome = WelcomeEmail::toNewUser( $user, $r->boolean( 'send_welcome_email', true ) );
 
         // the same representation as GET member/{cust}/user/{u}: a superset of the fields this
         // endpoint has always returned

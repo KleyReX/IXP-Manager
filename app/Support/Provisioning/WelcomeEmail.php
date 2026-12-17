@@ -34,9 +34,15 @@ use IXP\Models\User;
  * synchronously. It is fired through SideEffect, so that a mail which fails once the user has
  * been committed is reported as `failed` in a 201 rather than as a 500 for a user who exists.
  *
- *   - `sent`    the mail was handed to the mailer without an error - not a confirmation of
- *               delivery. With MAIL_MAILER=log or array nobody receives it, and it is `sent`;
- *   - `failed`  sending it failed, and the failure was logged.
+ * The caller may do without it, with `send_welcome_email: false`. The event is then not fired at
+ * all, which is how IXP Manager's own `user:create` leaves the mail out unless asked for it
+ * (`--send-welcome-email`). The account is not lost without the mail: its password reset link is
+ * only a shortcut to "Forgot password" on the login page, which takes the username.
+ *
+ *   - `sent`     the mail was handed to the mailer without an error - not a confirmation of
+ *                delivery. With MAIL_MAILER=log or array nobody receives it, and it is `sent`;
+ *   - `failed`   sending it failed, and the failure was logged;
+ *   - `skipped`  the caller asked for no welcome email.
  *
  * @author     KleyReX
  * @category   IXP
@@ -57,15 +63,31 @@ final class WelcomeEmail
     public const string FAILED = 'failed';
 
     /**
-     * Send the welcome email to a user who has just been created. Call it once the user has
-     * been committed.
+     * The caller asked for no welcome email.
+     */
+    public const string SKIPPED = 'skipped';
+
+    /**
+     * The rule of `send_welcome_email`, which defaults to true. A boolean, as `enabled`: null,
+     * an empty string or the word "false" are refused rather than read as false.
+     */
+    public const string RULE = 'boolean';
+
+    /**
+     * Send the welcome email to a user who has just been created, unless the caller asked for
+     * none. Call it once the user has been committed.
      *
      * @param  User  $user
+     * @param  bool  $wanted  the request's `send_welcome_email`
      *
      * @return string  one of the constants of this class
      */
-    public static function toNewUser( User $user ): string
+    public static function toNewUser( User $user, bool $wanted ): string
     {
+        if( !$wanted ) {
+            return self::SKIPPED;
+        }
+
         return SideEffect::event( "sending the welcome email to user {$user->username} (id {$user->id})",
             new UserCreatedEvent( $user ) ) ? self::SENT : self::FAILED;
     }
