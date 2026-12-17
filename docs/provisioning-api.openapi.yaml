@@ -1886,6 +1886,7 @@ paths:
                 value:
                   dateleave: '2026-11-30'
                   dry_run: true
+                  expect_shortname: example
                   reason: Contract 4711 terminated
       responses:
         '200':
@@ -2060,8 +2061,9 @@ paths:
         '422':
           description: |
             The body failed validation: a `dateleave` which is not a `Y-m-d` calendar date, a
-            `dry_run` which is not a boolean, a `reason` which is not a string of at most 255
-            characters - or a key this endpoint does not know. Nothing was changed.
+            `dry_run` which is not a boolean, an `expect_shortname` which is not the member's
+            shortname, a `reason` which is not a string of at most 255 characters - or a key this
+            endpoint does not know. Nothing was changed.
           content:
             application/json:
               schema:
@@ -2072,7 +2074,7 @@ paths:
                   dateleave:
                     - The dateleave does not match the format Y-m-d.
                   dryrun:
-                    - "Unknown parameter 'dryrun'. This endpoint accepts: dateleave, dry_run, reason. Nothing was changed."
+                    - "Unknown parameter 'dryrun'. This endpoint accepts: dateleave, dry_run, expect_shortname, reason. Nothing was changed."
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -6860,6 +6862,15 @@ components:
             `"true"`/`"false"` (also `"yes"`/`"no"`, `"on"`/`"off"`) are accepted too; anything
             else is a `422`, never read as false.
           example: true
+        expect_shortname:
+          type: string
+          minLength: 1
+          description: |
+            The shortname of the member the caller means. Not exactly the shortname of `{cust}`:
+            `422`, and nothing is changed. Present, it must be a non-empty string - empty or
+            null is a `422` too. Recommended for unattended clients: it turns a wrong member id
+            into a refusal instead of the offboarding of another member.
+          example: example
         reason:
           type: [ string, 'null' ]
           maxLength: 255

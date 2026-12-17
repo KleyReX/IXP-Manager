@@ -574,6 +574,9 @@ class OffboardingTest extends TestCase
             'reason'    => [ str_repeat( 'x', 256 ), [ 'text' ] ],
             'dryrun'    => [ true ],
             'status'    => [ Customer::STATUS_SUSPENDED ],
+
+            // an empty one is not "no expectation": the caller's variable was empty
+            'expect_shortname'  => [ null, '', ' ', [ 'offbinvalid' ], 42 ],
         ];
 
         foreach( $cases as $field => $values ) {
@@ -585,10 +588,41 @@ class OffboardingTest extends TestCase
         }
 
         $this->offboard( $cust->id, [ 'dryrun' => true ] )
-            ->assertJsonPath( 'errors.dryrun.0', fn( $m ) => str_contains( $m, 'This endpoint accepts: dateleave, dry_run, reason' ) );
+            ->assertJsonPath( 'errors.dryrun.0', fn( $m ) => str_contains( $m, 'This endpoint accepts: dateleave, dry_run, expect_shortname, reason' ) );
 
         $this->assertEquals( $before, $this->snapshot(), 'a refused request changed something' );
         $this->assertNotNull( VirtualInterface::find( $vi->id ) );
+    }
+
+    /**
+     * `expect_shortname` catches a wrong member id: one which does not match is a 422 naming
+     * the member's real shortname, and nothing changes - in a dry run as well. One which matches
+     * changes nothing about the request. Without it, the request goes ahead as before.
+     */
+    public function testAnExpectedShortnameMustMatch(): void
+    {
+        $cust = $this->createMember( 'offbexpect' );
+        $vi   = $this->createConnection( $cust->id, $this->freePort( 1 ) );
+
+        $before = $this->snapshot();
+
+        foreach( [ [], [ 'dry_run' => true ] ] as $body ) {
+            $this->offboard( $cust->id, array_merge( $body, [ 'expect_shortname' => 'heanet' ] ) )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ 'expect_shortname' ] )
+                ->assertJsonPath( 'errors.expect_shortname.0', "Member {$cust->id} has the shortname 'offbexpect', not 'heanet'. "
+                    . 'Nothing was changed.' );
+        }
+
+        // the shortname is compared as it is, not case-insensitively
+        $this->offboard( $cust->id, [ 'expect_shortname' => 'OFFBEXPECT' ] )->assertStatus( 422 );
+
+        $this->assertEquals( $before, $this->snapshot(), 'a refused offboarding changed something' );
+
+        $this->offboard( $cust->id, [ 'expect_shortname' => 'offbexpect', 'dry_run' => true ] )->assertOk();
+        $this->offboard( $cust->id, [ 'expect_shortname' => 'offbexpect' ] )
+            ->assertOk()
+            ->assertJsonPath( 'removed.connections.0.id', $vi->id );
     }
 
     public function testAnUnknownMemberIs404(): void

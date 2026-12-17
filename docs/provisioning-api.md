@@ -361,18 +361,24 @@ member half gone. Here all of it happens or none of it, and a dry run shows whic
 Every field is optional:
 
 ```json
-{ "dateleave": "2026-11-30", "dry_run": true, "reason": "Contract 4711 terminated" }
+{ "dateleave": "2026-11-30", "dry_run": true, "expect_shortname": "example", "reason": "Contract 4711 terminated" }
 ```
 
 | field | meaning |
 | --- | --- |
 | `dateleave` | `Y-m-d`, a real calendar date. Default: today - unless the member already has a leave date of today or earlier, which is then kept (below). Past and future dates are accepted, and so is one before `datejoin`: an order cancelled before the member joined. |
 | `dry_run` | Boolean, default `false`. `true` answers what the request would do and does nothing. `1`/`0` and the strings `"true"`/`"false"` are accepted as well. |
+| `expect_shortname` | The shortname of the member the caller means. If it is not exactly the shortname of `{cust}`, the answer is `422` and nothing is changed. Sent empty or `null`, it is a `422` as well. |
 | `reason` | Up to 255 characters. Written to the log line of the offboarding and nowhere else; line breaks and other control characters become spaces. |
 
 **Any other key is a `422`.** On purpose: a misspelt `dry_run` - `dryrun`, `dry-run` - must not
 turn a preview into the real thing. There is no `status` either: an offboarded member is
 *Not Connected*.
+
+**Unattended clients should send `expect_shortname`.** The offboarding cannot be undone through
+the API, and the member id is all that names its target. A wrong id - a mapping error in the
+calling system, a stale cache - would otherwise take the wrong member off the exchange;
+with `expect_shortname` it is a `422` instead.
 
 **What the leave date means.** IXP Manager reads it on two clocks, which disagree about the day
 itself:
@@ -476,7 +482,7 @@ the real request.
   the key stops working on that day.
 
 `404` for an unknown member, `403` for a key which is not a superuser's, `422` for a malformed
-body.
+body or a member whose shortname is not `expect_shortname`.
 
 #### What stays behind
 

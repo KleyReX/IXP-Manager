@@ -27,12 +27,16 @@ use Auth;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
-use IXP\Models\User;
+use IXP\Models\{
+    Customer,
+    User
+};
 
 /**
  * Provisioning API - OffboardMember request
  *
- * The body of POST member/{cust}/offboard: `dateleave`, `dry_run` and `reason`, all optional.
+ * The body of POST member/{cust}/offboard: `dateleave`, `dry_run`, `expect_shortname` and
+ * `reason`, all optional.
  *
  * There is no web request to extend: IXP Manager has no offboarding action. The web closes a
  * member by setting the leave date in the edit form, whose rule for it is misnamed (`dateleft`)
@@ -43,6 +47,10 @@ use IXP\Models\User;
  * A key this endpoint does not know is refused rather than ignored, as on GET member. Here it is
  * a matter of safety rather than convenience: a misspelt `dry_run` - `dryrun`, `dry-run` - would
  * otherwise turn the preview the caller asked for into the real, destructive request.
+ *
+ * `expect_shortname` is the caller's statement of which member it means. It guards against a
+ * wrong id - a mapping error in the calling system - and is compared exactly with the shortname
+ * of the member the route resolved; a mismatch is a 422 like any other invalid input.
  *
  * @author     KleyReX
  * @category   IXP
@@ -79,14 +87,19 @@ class OffboardMember extends FormRequest
     public function rules(): array
     {
         return [
-            'dateleave' => 'nullable|date_format:Y-m-d',
-            'dry_run'   => 'nullable|boolean',
-            'reason'    => 'nullable|string|max:' . self::REASON_MAX,
+            'dateleave'         => 'nullable|date_format:Y-m-d',
+            'dry_run'           => 'nullable|boolean',
+            'expect_shortname'  => 'string',
+            'reason'            => 'nullable|string|max:' . self::REASON_MAX,
         ];
     }
 
     /**
-     * Refuse keys this endpoint does not know.
+     * Refuse keys this endpoint does not know, and a member other than the one expected.
+     *
+     * `expect_shortname` is not nullable: present, it must be a string - an empty one, which the
+     * global middleware turns into null, is a caller whose variable was empty, not one without an
+     * expectation.
      *
      * @param  Validator  $validator
      *
@@ -98,6 +111,14 @@ class OffboardMember extends FormRequest
             foreach( array_diff( array_keys( $this->all() ), array_keys( $this->rules() ) ) as $unknown ) {
                 $validator->errors()->add( (string)$unknown, "Unknown parameter '{$unknown}'. This endpoint accepts: "
                     . implode( ', ', array_keys( $this->rules() ) ) . '. Nothing was changed.' );
+            }
+
+            $expected = $this->input( 'expect_shortname' );
+            $cust     = $this->route( 'cust' );
+
+            if( is_string( $expected ) && $cust instanceof Customer && $expected !== $cust->shortname ) {
+                $validator->errors()->add( 'expect_shortname', "Member {$cust->id} has the shortname '{$cust->shortname}', "
+                    . "not '{$expected}'. Nothing was changed." );
             }
         } );
     }
