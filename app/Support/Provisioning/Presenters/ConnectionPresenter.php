@@ -32,7 +32,7 @@ use IXP\Models\{
  * Provisioning API - representation of a connection (a virtual interface)
  *
  * An explicit field list rather than the model's toArray(): the response shape is a contract
- * with the caller and must not change because a column was added upstream. No secrets are
+ * with the caller and must not change because a column was added to the table. No secrets are
  * involved at this level; the VLAN interface's BGP MD5 secrets are deliberately not reported.
  *
  * Two shapes, and every key of the first is in the second with the same value:

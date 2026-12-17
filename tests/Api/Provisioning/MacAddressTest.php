@@ -305,7 +305,7 @@ class MacAddressTest extends TestCase
      * The events read the acting user's current customer and would throw without one - after
      * the MAC was written. That cannot happen through these endpoints: ApiAuthenticate refuses
      * a key whose user has no active current customer, before any controller runs (and the
-     * superuser privilege is derived from that customer as well). Should upstream ever drop
+     * superuser privilege is derived from that customer as well). Should ApiAuthenticate ever drop
      * that check, this test fails, and MacAddressController has to guard the events.
      */
     public function testAKeyWithoutACurrentCustomerNeverReachesTheEvents(): void

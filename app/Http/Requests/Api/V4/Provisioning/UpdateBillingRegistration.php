@@ -52,7 +52,7 @@ use IXP\Support\Provisioning\Presenters\BillingRegistrationPresenter;
  * every field it does not mention, so that it is validated like the web form, which always
  * posts everything; a field sent as null is cleared; a field which is empty today and not sent
  * stays absent. A stored value the caller does not send is never a reason to refuse the change
- * - a billing telephone number from before upstream added IsPhone, a country written as a name
+ * - a billing telephone number from before the web added IsPhone, a country written as a name
  * rather than an ISO 3166 code - so what the rules find wrong with a field which was not sent is
  * dropped. Only the fields sent are written.
  *
@@ -197,7 +197,7 @@ class UpdateBillingRegistration extends BillingInformation
     protected function prepareForValidation(): void
     {
         // BillingInformation does not read `$this->cust` today; stripped all the same, so that
-        // a rule upstream adds which does cannot be handed the body's value instead of the
+        // a rule added later which does cannot be handed the body's value instead of the
         // route member (see StripsInputKeys):
         $this->stripInputKeys( 'cust', 'id' );
 

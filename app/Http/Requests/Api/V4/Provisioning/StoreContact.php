@@ -53,7 +53,7 @@ use IXP\Rules\IsPhone;
  * StoreUser does, because the web rule requires the field and a body which disagrees with
  * the route must not win.
  *
- * Known upstream limitation, shared with the web form: `position` is validated to 255
+ * A known limitation, shared with the web form: `position` is validated to 255
  * characters but the column is varchar(50), and the database connection runs with strict mode
  * off, so a longer position is silently cut to 50 characters rather than refused.
  *

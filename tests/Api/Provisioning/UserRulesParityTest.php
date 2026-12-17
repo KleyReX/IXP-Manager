@@ -41,8 +41,8 @@ use Tests\TestCase;
 
 /**
  * Assert that the user and member link endpoints validate as the web UI does, plus a declared
- * delta or override and nothing else - the guard for upstream merges, as RulesParityTest is
- * for members and connections.
+ * delta or override and nothing else - the guard against changes to the web rules, as
+ * RulesParityTest is for members and connections.
  *
  * Where the web validates in a form request, the rules are compared: UpdateUser and DeleteUser
  * inherit theirs, StoreCustomerToUser delegates to a web request which is final. Where the web
@@ -50,8 +50,8 @@ use Tests\TestCase;
  * linking a user), there are no rules to compare, so the same values are sent to both entry
  * points and the outcomes compared instead.
  *
- * If a test here fails after a merge, upstream has changed a rule or a check we mirror. Decide
- * deliberately whether to follow, then update the delta, the override or the API request.
+ * If a test here fails, a web rule or a check the API mirrors has changed. Decide deliberately
+ * whether to follow, then update the delta, the override or the API request.
  *
  * @author     KleyReX
  * @category   IXP
@@ -133,7 +133,7 @@ class UserRulesParityTest extends TestCase
 
         $this->assertEmpty(
             array_intersect_key( UpdateUser::delta(), $this->webUpdate( self::COMPLETE )->rules() ),
-            'The user update delta shadows a rule which already exists upstream.'
+            'The user update delta shadows a rule which the web request already has.'
         );
 
         $this->assertSame( [ 'enabled' ], array_keys( UpdateUser::delta() ) );
@@ -185,7 +185,7 @@ class UserRulesParityTest extends TestCase
 
         $this->assertEmpty(
             array_intersect_key( DeleteUser::delta(), ( new WebDeleteUser )->rules() ),
-            'The user delete delta shadows a rule which already exists upstream.'
+            'The user delete delta shadows a rule which the web request already has.'
         );
     }
 
@@ -220,7 +220,7 @@ class UserRulesParityTest extends TestCase
 
         $this->assertEmpty(
             array_intersect_key( StoreCustomerToUser::delta(), WebStoreLink::create( '/', 'POST', [] )->rules() ),
-            'The link delta shadows a rule which already exists upstream.'
+            'The link delta shadows a rule which the web request already has.'
         );
 
         $this->assertSame( StoreUser::delta()[ 'send_welcome_email' ], StoreCustomerToUser::delta()[ 'send_welcome_email' ],
@@ -228,8 +228,8 @@ class UserRulesParityTest extends TestCase
     }
 
     /**
-     * An override must replace a rule upstream has - otherwise it is a rule we believe we are
-     * overriding but are not.
+     * An override must replace a rule the web request has - otherwise it is a rule the API
+     * seems to override but does not.
      */
     public function testLinkOverridesReplaceExistingRules(): void
     {
@@ -238,7 +238,7 @@ class UserRulesParityTest extends TestCase
         $web = WebStoreLink::create( '/', 'POST', [] )->rules();
 
         foreach( StoreCustomerToUser::overriddenFields() as $field ) {
-            $this->assertArrayHasKey( $field, $web, "'{$field}' is declared as an override but upstream has no such rule." );
+            $this->assertArrayHasKey( $field, $web, "'{$field}' is declared as an override but the web request has no such rule." );
         }
     }
 

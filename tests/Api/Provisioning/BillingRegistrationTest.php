@@ -360,7 +360,7 @@ class BillingRegistrationTest extends TestCase
 
     /**
      * No stored value the PATCH does not send is held against it - the same rule as PATCH
-     * member/{cust}. A billing telephone number written before upstream added IsPhone and max:25
+     * member/{cust}. A billing telephone number written before the web added IsPhone and max:25
      * must not stop the registered name from being changed. What is sent is validated in full,
      * a stored value sent back included.
      */

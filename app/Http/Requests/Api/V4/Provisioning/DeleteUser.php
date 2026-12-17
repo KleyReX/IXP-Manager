@@ -31,7 +31,7 @@ use IXP\Http\Requests\User\Delete;
  * The web delete request: no rules, and checks which apply to custadmins only (a custadmin may
  * delete only a user of their own member who has no other member). A provisioning key is always
  * a superuser's, so for this API the inherited checks are a no-op today. Extending rather than
- * bypassing keeps it that way only for as long as upstream agrees: should User\Delete ever gain
+ * bypassing keeps it that way only for as long as the web agrees: should User\Delete ever gain
  * a check which applies to superusers, it applies here too, and UserRulesParityTest notices a
  * rule.
  *

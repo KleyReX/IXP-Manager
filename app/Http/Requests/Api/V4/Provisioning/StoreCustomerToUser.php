@@ -44,7 +44,7 @@ use IXP\Support\Provisioning\{
  * The web request behind "add an existing user to a member", User\CustomerToUser\Store, is
  * declared `final`, so this class cannot extend it the way the other provisioning requests
  * extend theirs. It delegates instead: authorize() and rules() are the web request's own,
- * evaluated against this request's input, so a rule changed upstream still applies here
+ * evaluated against this request's input, so a changed web rule still applies here
  * without anyone restating it. UserRulesParityTest compares the two exactly as RulesParityTest
  * does for the inheriting requests.
  *

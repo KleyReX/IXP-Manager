@@ -41,7 +41,7 @@ use Tests\TestCase;
  * so this test watches it three ways:
  *
  *   - it captures the rules checkForm() hands to the validator and compares them with
- *     StoreContact::webRules() - a rule changed upstream fails here at merge time;
+ *     StoreContact::webRules() - a changed web rule fails here;
  *   - it sends the same invalid payloads to the web form and to the API and asserts that the
  *     same fields fail;
  *   - it creates and changes contacts both ways and compares the rows and group links left
@@ -51,8 +51,8 @@ use Tests\TestCase;
  * the API validates `roles`, which the web does not; a PATCH completes the fields it does not
  * mention, where the web form requires them; and `creator` survives an edit.
  *
- * If this test fails after a merge, upstream has changed the contact form. Decide deliberately
- * whether to follow, then update StoreContact.
+ * If this test fails, the web contact form has changed. Decide deliberately whether to follow,
+ * then update StoreContact.
  *
  * @author     KleyReX
  * @category   IXP

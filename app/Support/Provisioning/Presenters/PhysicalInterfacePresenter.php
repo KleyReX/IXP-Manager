@@ -28,7 +28,7 @@ use IXP\Models\PhysicalInterface;
  * Provisioning API - representation of a physical interface
  *
  * An explicit field list rather than the model's toArray(): the response shape is a contract
- * with the caller and must not change because a column was added upstream.
+ * with the caller and must not change because a column was added to the table.
  *
  * Two shapes, one a prefix of the other:
  *

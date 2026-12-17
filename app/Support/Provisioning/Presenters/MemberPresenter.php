@@ -64,7 +64,7 @@ final class MemberPresenter
     /**
      * Name of the computed column withIsCurrent() adds to a query.
      *
-     * Prefixed so that it cannot collide with a column upstream might add to `cust`.
+     * Prefixed so that it cannot collide with a column added to `cust` later.
      */
     public const string IS_CURRENT_ATTRIBUTE = 'provisioning_is_current';
 
@@ -171,7 +171,7 @@ final class MemberPresenter
      *
      * Customer declares datejoin/dateleave in $dates, which Laravel no longer honours - the
      * attributes therefore arrive as raw strings, not Carbon instances. Accept either, so that
-     * this keeps working if upstream moves them to $casts.
+     * this keeps working if Customer moves them to $casts.
      *
      * A stored date which is no calendar date is null. MySQL without strict mode - IXP Manager's
      * setting - stores a date it cannot read as 0000-00-00 instead of refusing it, and Carbon

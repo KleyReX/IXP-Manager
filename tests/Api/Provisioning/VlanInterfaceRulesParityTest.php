@@ -41,8 +41,8 @@ use Tests\TestCase;
  * rules branch on ipv4enabled, ipv6enabled and ixp_fe.vlaninterfaces.hostname_required, so
  * every combination is compared.
  *
- * If this test fails after a merge, upstream has changed a rule. Decide deliberately whether to
- * follow, then update the delta, the overrides or UpdateVlanInterface::FIELDS.
+ * If this test fails, a web rule has changed. Decide deliberately whether to follow, then
+ * update the delta, the overrides or UpdateVlanInterface::FIELDS.
  *
  * @author     KleyReX
  * @category   IXP
@@ -106,7 +106,7 @@ class VlanInterfaceRulesParityTest extends TestCase
         foreach( array_keys( self::REQUESTS ) as $class ) {
             $this->assertEmpty(
                 array_intersect_key( $class::delta(), $web->rules() ),
-                "The {$class} delta shadows a rule which already exists upstream - it belongs in overrides()."
+                "The {$class} delta shadows a rule which the web request already has - it belongs in overrides()."
             );
         }
 
@@ -115,8 +115,8 @@ class VlanInterfaceRulesParityTest extends TestCase
     }
 
     /**
-     * An entry in overriddenFields() which upstream no longer has is a rule we think we are
-     * overriding but are not.
+     * An entry in overriddenFields() which the web request no longer has is a rule the API
+     * seems to override but does not.
      */
     public function testEveryOverrideReplacesAnExistingRule(): void
     {
@@ -124,7 +124,7 @@ class VlanInterfaceRulesParityTest extends TestCase
 
         foreach( array_keys( self::REQUESTS ) as $class ) {
             foreach( $class::overriddenFields() as $field ) {
-                $this->assertArrayHasKey( $field, $web->rules(), "'{$field}' is declared as an override but upstream has no such rule." );
+                $this->assertArrayHasKey( $field, $web->rules(), "'{$field}' is declared as an override but the web request has no such rule." );
             }
         }
     }
@@ -202,8 +202,8 @@ class VlanInterfaceRulesParityTest extends TestCase
 
     /**
      * Every field of the web edit form is a field of PATCH - but the connection, which does not
-     * change. A field upstream adds to the form fails this test, so that whether PATCH takes it
-     * is decided rather than forgotten.
+     * change. A field added to the form fails this test, so that whether PATCH takes it is
+     * decided rather than forgotten.
      */
     public function testEveryFieldOfTheWebFormIsUpdatable(): void
     {

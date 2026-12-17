@@ -35,16 +35,16 @@ use IXP\Rules\IdnValidate;
  *
  * There is no web form request to extend: the web UI validates an IRRDB source inline, in
  * IrrdbConfigController::checkForm(). webRules() reproduces those rules verbatim, and
- * IrrdbSourceTest sends the same invalid payloads to the web form and to this endpoint and asserts
- * that the same fields fail. That behavioural test is the guard RulesParityTest is for the other
- * requests: if upstream changes the inline rules, it fails, and the difference is dealt with
+ * IrrdbSourceTest sends the same invalid payloads to the web form and to this endpoint and
+ * asserts that the same fields fail. That behavioural test is the guard RulesParityTest is for
+ * the other requests: if the inline rules change, it fails, and the difference is dealt with
  * deliberately.
  *
- * The other IRRDB source request upstream has, Api\V4\IrrdbConfig\Store, is deliberately not
- * followed. It is the AJAX helper of the web customer form, validates differently from the web
- * form (host optional with a whois.radb.net default, an unanchored source regex which accepts
- * nearly anything) and is final. Where the two disagree the web form is what an operator sees,
- * so that is the reference.
+ * The other IRRDB source request, Api\V4\IrrdbConfig\Store, is deliberately not followed. It is
+ * the AJAX helper of the web customer form, validates differently from the web form (host
+ * optional with a whois.radb.net default, an unanchored source regex which accepts nearly
+ * anything) and is final. Where the two disagree the web form is what an operator sees, so that
+ * is the reference.
  *
  * Two differences from the web form, both deliberate:
  *

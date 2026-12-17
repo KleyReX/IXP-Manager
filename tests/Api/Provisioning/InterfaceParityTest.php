@@ -41,11 +41,10 @@ use Tests\TestCase;
 
 /**
  * The connection and physical interface endpoints validate as the web forms do, plus a
- * declared delta and nothing else - in the manner of RulesParityTest, which this package may
- * not touch.
+ * declared delta and nothing else - in the manner of RulesParityTest.
  *
  * Two kinds of test. The rules tests subtract the delta and compare what remains with the web
- * request's rules: if upstream changes a rule these requests inherit, they fail at merge time.
+ * request's rules: if a web rule these requests inherit changes, they fail.
  * The behavioural tests send the same invalid payloads to the web routes and to the API and
  * assert the same fields fail - and, for the checks VirtualInterfaceController and
  * PhysicalInterfaceController make inline rather than in their requests, that both refuse
@@ -83,7 +82,7 @@ class InterfaceParityTest extends TestCase
     {
         $this->assertEmpty(
             array_intersect_key( UpdateConnection::delta(), WebStoreVirtualInterface::create( '/', 'PUT', [] )->rules() ),
-            'The connection delta shadows a rule which already exists upstream.'
+            'The connection delta shadows a rule which the web request already has.'
         );
     }
 
@@ -125,7 +124,7 @@ class InterfaceParityTest extends TestCase
     {
         $this->assertEmpty(
             array_intersect_key( StorePhysicalInterface::delta(), WebStorePhysicalInterface::create( '/', 'POST', [] )->rules() ),
-            'The physical interface delta shadows a rule which already exists upstream.'
+            'The physical interface delta shadows a rule which the web request already has.'
         );
     }
 

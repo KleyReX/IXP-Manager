@@ -330,7 +330,7 @@ class PortalUserTest extends TestCase
             ->assertJsonPath( 'user.links.0.created_by.type', 'migration-script' )
             ->assertJsonPath( 'user.links.0.last_login_from', '127.0.0.1' );
 
-        // the representation is an explicit field list - a column added upstream must not
+        // the representation is an explicit field list - a column added to the table must not
         // appear here on its own:
         $this->assertSame(
             [ 'id', 'username', 'name', 'email', 'authorisedMobile', 'enabled', 'custid', 'peeringdb_id',

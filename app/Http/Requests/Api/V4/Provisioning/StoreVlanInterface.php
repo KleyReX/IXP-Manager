@@ -36,7 +36,7 @@ use IXP\Models\{
  *
  * Adds a VLAN interface to an existing connection. Extends the request behind the web UI's
  * "add VLAN interface" and "edit VLAN interface" forms (IXP\Http\Requests\StoreVlanInterface),
- * so a rule changed upstream applies here too; see StoreCustomer for the reasoning behind the
+ * so a changed web rule applies here too; see StoreCustomer for the reasoning behind the
  * delta() / overrides() split and VlanInterfaceRulesParityTest for the check that keeps it
  * honest.
  *
@@ -82,7 +82,7 @@ class StoreVlanInterface extends WebStoreVlanInterface
      *
      * Request::__get() reads the input before the route, so a body key `vli` would replace the
      * route model in any inherited code reading `$this->vli`. None does today; the keys go
-     * anyway, so that one added upstream later cannot be fooled.
+     * anyway, so that one added later cannot be fooled.
      */
     protected const array ROUTE_PARAMETERS = [ 'vi', 'vli' ];
 
@@ -107,7 +107,7 @@ class StoreVlanInterface extends WebStoreVlanInterface
      * that the two cannot disagree about a value the `boolean` rule accepts.
      *
      * The hostnames: the web rule itself, taken from the parent so that it keeps following
-     * upstream, with `bail` in front. Without it every rule of the field runs even after one
+     * the web, with `bail` in front. Without it every rule of the field runs even after one
      * has failed, and IdnValidate hands its value to idn_to_ascii(), which throws a TypeError
      * for anything but a string - `"ipv4hostname": ["x"]` is a 500. With it, `string` refuses
      * such a value first. Nothing else changes: for a string, the same rules run in the same
@@ -192,7 +192,7 @@ class StoreVlanInterface extends WebStoreVlanInterface
      * and connection.
      *
      * Note there is no parent::withValidator() call: the web request does not define one, and
-     * Laravel only invokes the hook when it exists. Should upstream add one, it has to be
+     * Laravel only invokes the hook when it exists. Should it gain one, it has to be
      * chained in here by hand.
      *
      * @param  \Illuminate\Contracts\Validation\Validator  $validator

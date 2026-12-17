@@ -36,12 +36,11 @@ use IXP\Support\Provisioning\Presenters\BillingRegistrationPresenter;
 use Tests\TestCase;
 
 /**
- * Assert that the members package's requests validate exactly as the web forms do, plus a
- * declared delta and nothing else - the same guard as RulesParityTest, for the requests that
- * package does not cover.
+ * Assert that the member requests validate exactly as the web forms do, plus a declared delta
+ * and nothing else - the same guard as RulesParityTest, for the requests it does not cover.
  *
- * If this test fails after an upstream merge, upstream has changed a rule or a field we rely
- * on. Decide deliberately whether to follow, then update the delta or the field lists.
+ * If this test fails, a web rule or field the API relies on has changed. Decide deliberately
+ * whether to follow, then update the delta or the field lists.
  *
  * @author     KleyReX
  * @category   IXP
@@ -75,14 +74,14 @@ class MemberRulesParityTest extends TestCase
 
         $this->assertEmpty(
             array_intersect_key( UpdateBillingRegistration::delta(), $web->rules() ),
-            'The billing delta shadows a rule which already exists upstream.'
+            'The billing delta shadows a rule which the web request already has.'
         );
     }
 
     /**
      * The fields a PATCH writes are exactly the validated ones: every rule names a field the
-     * request maps to a column, and every mapped field has a rule. A field upstream adds to
-     * the web form fails here instead of being validated and then silently not written.
+     * request maps to a column, and every mapped field has a rule. A field added to the web
+     * form fails here instead of being validated and then silently not written.
      */
     public function testEveryValidatedFieldIsWrittenAndEveryWrittenFieldIsValidated(): void
     {

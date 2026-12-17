@@ -36,7 +36,7 @@ use Tests\TestCase;
  * The web UI validates an IRRDB source inline in IrrdbConfigController::checkForm(), so there is
  * no form request for RulesParityTest to compare against. testValidationMatchesTheWebForm is the
  * replacement: it sends the same invalid payloads to the web form and to the API and asserts that
- * the same fields fail. If upstream changes those inline rules, that test fails.
+ * the same fields fail. If those inline rules change, that test fails.
  *
  * Every request carries its key explicitly rather than through withHeader(): the parity tests
  * alternate between a web session and the API, and RequireApiKey forgets the session's user on
