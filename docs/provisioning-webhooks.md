@@ -431,7 +431,9 @@ other event, answer `2xx`, change nothing.
 - The first attempt is made at the end of the request or command that made the change (see
   `IXP_WEBHOOKS_DELIVER_AFTER_RESPONSE`), retries by `webhooks:deliver`, every minute.
 - After a failed attempt, the next comes after 1, 5 and 15 minutes, 1, 2, 4, 8 and 12 hours, then
-  24 hours, each give or take 10 %. A `429` or `503` with `Retry-After` is honoured, up to an hour.
+  24 hours, each give or take 10 %. A `429` or `503` with `Retry-After` can make the wait longer,
+  up to an hour, but not shorter: a receiver answering `Retry-After: 60` during a long maintenance
+  still gets its attempts spread over the three days.
 - After `IXP_WEBHOOKS_MAX_ATTEMPTS` (11) attempts, or once the event has waited
   `IXP_WEBHOOKS_MAX_AGE_HOURS` (72), the delivery is given up on - the dead letter, status
   `failed`, logged as an error. `php artisan webhooks:retry --failed` puts dead letters back once

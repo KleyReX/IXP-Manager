@@ -87,14 +87,16 @@ class BackoffTest extends TestCase
     }
 
     /**
-     * A receiver's Retry-After wins over the schedule - in seconds or as a date - up to an hour.
+     * A receiver's Retry-After makes the wait longer than the schedule's - in seconds or as a
+     * date - up to an hour, but never shorter.
      */
     public function testRetryAfter(): void
     {
         $this->assertSame( 120, Backoff::delay( 1, '120' ) );
-        $this->assertSame( 120, Backoff::delay( 9, '120' ), 'also when the schedule would wait longer' );
+        $this->assertSame( 86400, Backoff::delay( 9, '120', 0.5 ), 'not sooner than the schedule' );
+        $this->assertSame( 54, Backoff::delay( 1, '0', 0.0 ), 'not sooner than the schedule, jitter included' );
         $this->assertSame( 3600, Backoff::delay( 1, '86400' ), 'capped at an hour' );
-        $this->assertSame( 1, Backoff::delay( 1, '0' ), 'never sooner than a second' );
+        $this->assertSame( 7200, Backoff::delay( 5, '86400', 0.5 ), 'the cap does not shorten the schedule either' );
 
         $date = gmdate( 'D, d M Y H:i:s \G\M\T', time() + 600 );
 

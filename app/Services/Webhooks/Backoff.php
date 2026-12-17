@@ -34,9 +34,12 @@ namespace IXP\Services\Webhooks;
  * Each delay is spread by up to 10 % either way, so that the deliveries held back by one outage
  * do not all come due in the same second when it ends.
  *
- * A receiver which answers 429 or 503 with Retry-After is taken at its word, up to an hour: it
- * knows better than this schedule when it can take the next request, and an hour is short enough
- * that a careless header cannot park the queue for a day.
+ * A receiver which answers 429 or 503 with Retry-After is not asked again before the time it
+ * names, up to an hour: it knows when it can take the next request. It cannot make the wait
+ * shorter than the schedule's, though - a receiver in maintenance mode answering "Retry-After: 60"
+ * for half an hour would otherwise use up every attempt in a few minutes, and the schedule exists
+ * to spread them over days. An hour is short enough that a careless header cannot park the queue
+ * for a day.
  *
  * @author     KleyReX
  * @category   IXP
@@ -78,7 +81,8 @@ final class Backoff
     }
 
     /**
-     * The delay to wait before the next attempt.
+     * The delay to wait before the next attempt: the schedule's, or the receiver's Retry-After
+     * (at most an hour) if that is longer.
      *
      * @param  int          $failedAttempts  1 after the first failure
      * @param  string|null  $retryAfter      the receiver's Retry-After header, if it sent one
@@ -88,14 +92,16 @@ final class Backoff
      */
     public static function delay( int $failedAttempts, ?string $retryAfter = null, ?float $random = null ): int
     {
-        if( $retryAfter !== null && ( $seconds = self::retryAfter( $retryAfter ) ) !== null ) {
-            return max( 1, min( $seconds, self::RETRY_AFTER_CAP ) );
-        }
-
         $random ??= mt_rand() / mt_getrandmax();
         $random   = min( max( $random, 0.0 ), 1.0 );
 
-        return max( 1, (int)round( self::base( $failedAttempts ) * ( 1 + self::JITTER * ( 2 * $random - 1 ) ) ) );
+        $scheduled = max( 1, (int)round( self::base( $failedAttempts ) * ( 1 + self::JITTER * ( 2 * $random - 1 ) ) ) );
+
+        if( $retryAfter !== null && ( $seconds = self::retryAfter( $retryAfter ) ) !== null ) {
+            return max( $scheduled, min( $seconds, self::RETRY_AFTER_CAP ) );
+        }
+
+        return $scheduled;
     }
 
     /**

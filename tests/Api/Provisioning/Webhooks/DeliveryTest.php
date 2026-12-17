@@ -32,7 +32,10 @@ use IXP\Models\{
     WebhookEvent
 };
 
-use IXP\Services\Webhooks\Signer;
+use IXP\Services\Webhooks\{
+    Backoff,
+    Signer
+};
 
 use Tests\Api\Provisioning\Webhooks\Concerns\UsesWebhooks;
 use Tests\TestCase;
@@ -285,19 +288,68 @@ class DeliveryTest extends TestCase
     }
 
     /**
-     * 429 and 503 may say when to come back.
+     * 429 and 503 may say when to come back - up to an hour later.
      */
     public function testRetryAfterIsHonoured(): void
     {
         $this->enable( [], [], false );
 
-        Http::fake( [ self::URL => Http::response( '', 429, [ 'Retry-After' => '120' ] ) ] );
+        Http::fakeSequence( self::URL )
+            ->push( '', 429, [ 'Retry-After' => '120' ] )
+            ->push( '', 429, [ 'Retry-After' => '7200' ] );
 
         $this->recordEvent();
         $this->deliverWebhooks();
 
-        $this->assertEqualsWithDelta( now()->addSeconds( 120 )->getTimestamp(),
-            WebhookDelivery::firstOrFail()->next_attempt_at->getTimestamp(), 2 );
+        $delivery = WebhookDelivery::firstOrFail();
+
+        $this->assertEqualsWithDelta( now()->addSeconds( 120 )->getTimestamp(), $delivery->next_attempt_at->getTimestamp(), 2 );
+
+        $this->travelTo( $delivery->next_attempt_at );
+        $this->deliverWebhooks();
+
+        $this->assertEqualsWithDelta( now()->addHour()->getTimestamp(), $delivery->fresh()->next_attempt_at->getTimestamp(), 2,
+            'capped at an hour' );
+    }
+
+    /**
+     * A Retry-After shorter than the schedule does not shorten it: a receiver in maintenance mode
+     * answering "Retry-After: 60" for days still gets its attempts spread over the schedule, and
+     * the delivery is given up on no sooner than without the header.
+     */
+    public function testAShortRetryAfterDoesNotUseUpTheAttempts(): void
+    {
+        $this->enable( [], [], false );
+
+        Http::fake( [ self::URL => Http::response( 'maintenance', 503, [ 'Retry-After' => '60' ] ) ] );
+
+        $this->recordEvent();
+
+        $start    = now();
+        $delivery = WebhookDelivery::firstOrFail();
+
+        for( $attempt = 1; $attempt <= 10; $attempt++ ) {
+            $this->deliverWebhooks();
+
+            $delivery->refresh();
+
+            $this->assertSame( WebhookDelivery::STATUS_RETRYING, $delivery->status, "after attempt {$attempt}" );
+            $this->assertSame( $attempt, $delivery->attempts );
+            $this->assertGreaterThanOrEqual( (int)floor( Backoff::base( $attempt ) * ( 1 - Backoff::JITTER ) ),
+                $delivery->next_attempt_at->getTimestamp() - now()->getTimestamp(), "the wait after attempt {$attempt}" );
+
+            $this->travelTo( $delivery->next_attempt_at );
+        }
+
+        $this->deliverWebhooks();
+
+        $delivery->refresh();
+
+        $this->assertSame( WebhookDelivery::STATUS_FAILED, $delivery->status );
+        $this->assertSame( 11, $delivery->attempts );
+        $this->assertGreaterThanOrEqual( (int)( array_sum( array_map( [ Backoff::class, 'base' ], range( 1, 10 ) ) ) * ( 1 - Backoff::JITTER ) ),
+            now()->getTimestamp() - $start->getTimestamp(), 'given up after days, not minutes' );
+        Http::assertSentCount( 11 );
     }
 
     /**
