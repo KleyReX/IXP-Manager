@@ -31,8 +31,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-use IXP\Events\User\UserCreated as UserCreatedEvent;
-
 use IXP\Http\Controllers\Api\V4\Controller;
 
 use IXP\Http\Requests\Api\V4\Provisioning\{
@@ -57,7 +55,8 @@ use IXP\Support\Provisioning\Presenters\{
 
 use IXP\Support\Provisioning\{
     SelfLockout,
-    UsersByEmail
+    UsersByEmail,
+    WelcomeEmail
 };
 
 /**
@@ -256,6 +255,10 @@ class MemberController extends Controller
      * activated by the welcome email, which carries a password reset token. Firing
      * UserCreatedEvent is therefore not optional - without it the user has no way in.
      *
+     * The welcome email is sent once the user has been committed, and `welcome_email` in the
+     * answer says what became of it (see WelcomeEmail): a mail which fails is logged and
+     * reported as `failed` in the 201, since the user exists all the same.
+     *
      * With `existing_email: refuse`, an address which has an account already is a 409 with the
      * ids of its users, and nothing is created - see UsersByEmail.
      *
@@ -298,16 +301,21 @@ class MemberController extends Controller
             return [ $user, $c2u ];
         } );
 
-        // only once the transaction has committed, or a later failure would still have sent
-        // the welcome email:
-        event( new UserCreatedEvent( $user ) );
-
+        // logged before the mail, so that the creation is on record even when the process ends
+        // while the mail server keeps it waiting:
         Log::notice( "Provisioning API: created user {$user->username} for {$cust->name} as "
             . Auth::user()->username );
 
+        // only once the transaction has committed, or a later failure would still have sent
+        // the welcome email - and a mail which fails is reported, not a 500 for a user who exists:
+        $welcome = WelcomeEmail::toNewUser( $user );
+
         // the same representation as GET member/{cust}/user/{u}: a superset of the fields this
         // endpoint has always returned
-        return response()->json( [ 'user' => UserPresenter::forMember( $user, $c2u ) ], 201 );
+        return response()->json( [
+            'user'          => UserPresenter::forMember( $user, $c2u ),
+            'welcome_email' => $welcome,
+        ], 201 );
     }
 
     /**

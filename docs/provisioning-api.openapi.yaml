@@ -2298,7 +2298,9 @@ paths:
         welcome email, which carries a password reset token — firing the event is therefore not
         optional, since without it the user has no way in. The event is fired only after the
         transaction has committed, so a later failure cannot leave a welcome email sent for a
-        user which was rolled back.
+        user which was rolled back. A mail which fails then - the mail server is down, say - is
+        logged and reported as `welcome_email: failed` in the `201`: the user exists all the
+        same, and a `500` would have the caller retry into a taken username.
 
         The customer comes from the route: `StoreUser::prepareForValidation()` overwrites any
         `custid` in the body with the route's customer, and removes any `id` from the body - a
@@ -2341,16 +2343,20 @@ paths:
       responses:
         '201':
           description: |
-            The user was created and the welcome email dispatched.
+            The user was created. `welcome_email` says what became of the welcome email - a
+            mail which failed does not undo the creation.
           content:
             application/json:
               schema:
                 type: object
-                required: [ user ]
+                required: [ user, welcome_email ]
                 properties:
                   user:
                     $ref: '#/components/schemas/MemberUser'
+                  welcome_email:
+                    $ref: '#/components/schemas/WelcomeEmailStatus'
               example:
+                welcome_email: sent
                 user:
                   id: 314
                   username: examplenet-noc
@@ -5841,7 +5847,8 @@ paths:
         '201':
           description: |
             The order landed in full. `user` and `connection` are `null` when those sections
-            were not supplied. The welcome email is dispatched after the commit, never inside it.
+            were not supplied. The welcome email is dispatched after the commit, never inside it,
+            and `welcome_email` says what became of it - `null` for an order without a user.
           content:
             application/json:
               schema:
@@ -5860,6 +5867,7 @@ paths:
                       username: examplenet-noc
                     connection:
                       id: 501
+                    welcome_email: sent
                     warnings: []
                 memberOnly:
                   summary: Member only, no reference
@@ -5871,6 +5879,7 @@ paths:
                       shortname: exampleassoc
                     user: null
                     connection: null
+                    welcome_email: null
                     warnings: []
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -7844,6 +7853,19 @@ components:
           minimum: 0
           description: How many more sends to this user the hourly limit allows.
 
+    WelcomeEmailStatus:
+      type: string
+      title: WelcomeEmailStatus
+      enum: [ sent, failed ]
+      description: |
+        What became of the welcome email to a user created by `POST /member/{cust}/user` or
+        `POST /onboarding`. It is sent once the user has been committed.
+
+        - `sent`: handed to the mailer without an error. Not a confirmation of delivery - with
+          `MAIL_MAILER=log` or `array` nobody receives it, and it is `sent`.
+        - `failed`: sending it failed, and the failure is in the IXP Manager log. The user exists
+          all the same.
+
     Connection:
       type: object
       title: Connection
@@ -9320,7 +9342,7 @@ components:
       type: object
       title: OnboardingResult
       description: The `201` response — the whole order landed.
-      required: [ created, reference, member, user, connection, warnings ]
+      required: [ created, reference, member, user, connection, welcome_email, warnings ]
       properties:
         created:
           type: boolean
@@ -9347,6 +9369,11 @@ components:
             id:
               type: integer
               description: '`virtualinterface.id`.'
+        welcome_email:
+          oneOf:
+            - $ref: '#/components/schemas/WelcomeEmailStatus'
+            - type: 'null'
+          description: What became of the welcome email to the user created. Null without a `user` section.
         warnings:
           $ref: '#/components/schemas/Warnings'
 
@@ -9359,6 +9386,9 @@ components:
         `user` and `connection` are **absent**, never null, when there is nothing to report:
         the original call did not create one, it has since been deleted, or the reference was
         recorded by an earlier version of this API, which kept the member only.
+
+        There is no `welcome_email`: a replay sends no mail, and what became of the original
+        call's is not kept.
       required: [ created, reference, member ]
       properties:
         created:

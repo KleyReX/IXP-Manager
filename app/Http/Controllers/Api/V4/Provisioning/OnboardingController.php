@@ -31,8 +31,6 @@ use Illuminate\Support\Str;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Validation\ValidationException;
 
-use IXP\Events\User\UserCreated as UserCreatedEvent;
-
 use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\{
     CollectsAlerts,
     LagBookkeeping
@@ -61,6 +59,7 @@ use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\ReferenceConflict;
 use IXP\Support\Provisioning\UniqueIndex;
 use IXP\Support\Provisioning\UsersByEmail;
+use IXP\Support\Provisioning\WelcomeEmail;
 
 /**
  * Provisioning API - Onboarding Controller
@@ -82,7 +81,9 @@ use IXP\Support\Provisioning\UsersByEmail;
  *
  * What POST member/{cust}/connection returns as `warnings` - the IRRDB warning for a route
  * server client whose member has no IRRDB source, what the LAG bookkeeping reported - is
- * returned here too.
+ * returned here too, and what POST member/{cust}/user returns as `welcome_email`: what became
+ * of the welcome email to the user created, null for an order without one. A replay sends no
+ * mail and has no `welcome_email`.
  *
  * @author     KleyReX
  * @category   APIv4
@@ -182,26 +183,29 @@ class OnboardingController extends Common
 
         Cache::forget( 'admin_home_customers' );
 
+        // logged before the mail, so that the order is on record even when the process ends
+        // while the mail server keeps it waiting:
+        Log::notice( "Provisioning API: onboarded {$result['customer']->name} (id {$result['customer']->id})"
+            . ( $reference !== null ? " for reference {$reference}" : '' ) . ' as ' . Auth::user()->username );
+
         // Events after the commit, never inside it: an onboarding which is rolled back must
-        // not have sent the member a welcome email telling them to set a password.
-        if( $result[ 'user' ] instanceof User ) {
-            event( new UserCreatedEvent( $result[ 'user' ] ) );
-        }
+        // not have sent the member a welcome email telling them to set a password. A mail
+        // which fails is reported in the 201, not as a 500 for an order which has landed - and
+        // whose retry would only be answered with the replay.
+        $welcome = $result[ 'user' ] instanceof User ? WelcomeEmail::toNewUser( $result[ 'user' ] ) : null;
 
         if( $result[ 'vi' ] ) {
             $this->warnIfIrrdbFilteringButNoIrrdbSourceSet( $result[ 'vi' ]->vlanInterfaces()->firstOrFail() );
         }
 
-        Log::notice( "Provisioning API: onboarded {$result['customer']->name} (id {$result['customer']->id})"
-            . ( $reference !== null ? " for reference {$reference}" : '' ) . ' as ' . Auth::user()->username );
-
         return response()->json( [
-            'created'    => true,
-            'reference'  => $reference,
-            'member'     => [ 'id' => $result[ 'customer' ]->id, 'shortname' => $result[ 'customer' ]->shortname ],
-            'user'       => $result[ 'user' ] ? [ 'id' => $result[ 'user' ]->id, 'username' => $result[ 'user' ]->username ] : null,
-            'connection' => $result[ 'vi' ] ? [ 'id' => $result[ 'vi' ]->id ] : null,
-            'warnings'   => self::collectAlerts(),
+            'created'       => true,
+            'reference'     => $reference,
+            'member'        => [ 'id' => $result[ 'customer' ]->id, 'shortname' => $result[ 'customer' ]->shortname ],
+            'user'          => $result[ 'user' ] ? [ 'id' => $result[ 'user' ]->id, 'username' => $result[ 'user' ]->username ] : null,
+            'connection'    => $result[ 'vi' ] ? [ 'id' => $result[ 'vi' ]->id ] : null,
+            'welcome_email' => $welcome,
+            'warnings'      => self::collectAlerts(),
         ], 201 );
     }
 

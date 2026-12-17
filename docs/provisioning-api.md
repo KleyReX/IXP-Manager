@@ -781,7 +781,20 @@ decides whether a user may be created for an address which has an account alread
 section.
 
 The answer is `201` with the member's view of the user, as `GET /member/{cust}/user/{u}` returns
-it — a superset of the fields this endpoint has always returned.
+it — a superset of the fields this endpoint has always returned — and `welcome_email`, what became
+of the welcome email:
+
+```json
+{ "user": { "id": 314, "username": "examplenet-noc", "...": "..." }, "welcome_email": "sent" }
+```
+
+- `sent` — handed to the mail server without an error. That is not a confirmation of delivery,
+  and with `MAIL_MAILER=log` or `array` nobody receives it.
+- `failed` — sending it failed: the mail server is down, say. The user exists all the same, and
+  the failure is in the IXP Manager log.
+
+The mail is sent once the user has been committed, so a mail which fails can no longer turn the
+answer into a `500` whose retry finds the username taken.
 
 ### Finding a user before creating one
 
@@ -1844,7 +1857,10 @@ are compared by user only.
 
 The `201` answer carries `warnings`, as `POST /member/{cust}/connection` does - a member created
 without an IRRDB source whose connection is a route server client with IRRDB filtering is the
-usual one.
+usual one - and `welcome_email`, as `POST /member/{cust}/user` does: what became of the welcome
+email to the user created, `null` for an order without a user. A mail which fails leaves the
+order in place. A replay sends no mail and carries no `welcome_email`: what became of the first
+call's mail is not kept.
 
 This endpoint does not orchestrate anything beyond the database. Rolling configuration out to
 switches, regenerating route server configuration and updating reverse DNS remain the caller's
@@ -2131,7 +2147,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 38 paths with 59 operations, 76 schemas, every field derived from the controllers,
+build step. 38 paths with 59 operations, 79 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
