@@ -41,9 +41,9 @@ use Tests\TestCase;
  * Assert that the provisioning API writes member notes as the web UI does.
  *
  * NoteController mirrors Api\V4\Customer\Note\CustomerNotesController rather than calling it, so
- * a change to the web controller would not reach the API by itself. This test creates, changes and deletes
- * notes both ways and compares the rows left behind and the events fired - the events are what
- * sends the emails.
+ * a change to the web controller would not reach the API by itself. This test creates, changes
+ * and deletes notes both ways and compares the rows left behind and the events fired - the
+ * events are what sends the emails.
  *
  * Deliberate differences are not compared here but tested in NoteTest: the API validates title
  * and text, changes only the fields a PATCH sends, names the visibility `private` rather than
