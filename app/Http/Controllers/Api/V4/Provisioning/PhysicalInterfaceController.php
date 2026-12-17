@@ -114,7 +114,8 @@ class PhysicalInterfaceController extends Common
      *   - a port on another switch than the connection's other ports - 422, or 409 when they
      *     were moved there while this request waited for the connection's lock;
      *   - a port on another infrastructure than the connection's VLANs - 422
-     *     (ConnectionController::infrastructureRejection());
+     *     (ConnectionController::infrastructureRejection()), or 409 when a VLAN interface of
+     *     another infrastructure was added while this request waited for the connection's lock;
      *   - a second port on a connection which is not LAG framed - 409. The switch
      *     configuration export renders only the first port of such a connection, so the new
      *     port would never be configured. LAG framing is switched on with PATCH
@@ -157,8 +158,10 @@ class PhysicalInterfaceController extends Common
                 $vi->refresh();
 
                 // again, on what is there now: the request this one waited for may have moved
-                // one of the other ports to another switch
-                if( $error = self::lagSwitchRejection( $vi, $sp ) ) {
+                // one of the other ports to another switch, or given a connection which had no
+                // VLAN interface one in a VLAN of another infrastructure
+                if( ( $error = self::lagSwitchRejection( $vi, $sp ) )
+                        || ( $error = ConnectionController::connectionInfrastructureRejection( $vi, $sp ) ) ) {
                     throw new ConnectionConflict( $error . ' Nothing was created.' );
                 }
 
@@ -265,10 +268,10 @@ class PhysicalInterfaceController extends Common
      * On the web a move is a side effect of the edit form, which checks nothing about the
      * target: a taken port ends in a 500 on the unique index. Here the target passes the same
      * gate as a new connection's port, must be on the infrastructure of the connection's VLANs,
-     * and must keep a LAG on one switch, which is checked again under the connection's lock (409
-     * if a concurrent move has changed that). The connection's
-     * channel group is validated again afterwards: the new switch may already use it, which
-     * the web does not notice. Asking for the port the interface is already on moves nothing.
+     * and must keep a LAG on one switch; the last two are checked again under the connection's
+     * lock (409 if a concurrent request has changed that). The connection's channel group is
+     * validated again afterwards: the new switch may already use it, which the web does not
+     * notice. Asking for the port the interface is already on moves nothing.
      *
      * The new port becomes a peering port, or a reseller port if the old one was. The old one
      * keeps its type, as on the web, and is free for the next order.
@@ -320,7 +323,8 @@ class PhysicalInterfaceController extends Common
                     $this->lockConnection( $vi, $switchIds );
 
                     // again, on what is there now - see store()
-                    if( $moving && ( $error = self::lagSwitchRejection( $vi, $sp, $pi ) ) ) {
+                    if( $moving && ( ( $error = self::lagSwitchRejection( $vi, $sp, $pi ) )
+                            || ( $error = ConnectionController::connectionInfrastructureRejection( $vi, $sp ) ) ) ) {
                         throw new ConnectionConflict( $error . ' Nothing was moved.' );
                     }
                 }

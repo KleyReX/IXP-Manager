@@ -29,7 +29,8 @@ use IXP\Models\{
     IPv4Address,
     PhysicalInterface,
     SwitchPort,
-    VirtualInterface
+    VirtualInterface,
+    VlanInterface
 };
 
 use Tests\Api\Provisioning\Concerns\{
@@ -107,6 +108,13 @@ class ConnectionLockingTest extends TestCase
      */
     private const string PORTS_OF = '/^select \* from `switchport` where `id` in \(select `switchportid` from '
         . '`physicalinterface` where `virtualinterfaceid` = \?\) order by `id` asc$/';
+
+    /**
+     * The VLANs of a connection, as ConnectionController::connectionInfrastructureRejection()
+     * reads them.
+     */
+    private const string VLANS_OF = '/^select \* from `vlan` where `id` in \(select `vlanid` from `vlaninterface` '
+        . 'where `virtualinterfaceid` = \?\)$/';
 
     /**
      * lagSwitchRejection() for a port which is moving: the other ports' switches.
@@ -560,5 +568,65 @@ class ConnectionLockingTest extends TestCase
 
         $this->assertTrue( $ran, 'the simulated competing request never ran' );
         $this->assertSame( 1, (int)$vli->fresh()->vlanid );
+    }
+
+    /**
+     * Give a connection a VLAN interface - what the request this one waits for did.
+     *
+     * @param  VirtualInterface  $vi
+     * @param  int               $vlanId
+     *
+     * @return void
+     */
+    private function addVlanInterfaceIn( VirtualInterface $vi, int $vlanId ): void
+    {
+        VlanInterface::create( [ 'virtualinterfaceid' => $vi->id, 'vlanid' => $vlanId ] );
+    }
+
+    /**
+     * The other way round: a port on switch 1 for a connection without a port and without a
+     * VLAN interface - nothing to refuse when checked. The request this one waited for gave the
+     * connection a VLAN interface in VLAN 2, infrastructure 2.
+     */
+    public function testAPortForAConnectionGivenAVlanMeanwhileIsAConflict(): void
+    {
+        $vi = $this->connectionWithoutPort();
+
+        DB::table( 'vlaninterface' )->where( 'virtualinterfaceid', $vi->id )->delete();
+
+        $this->interveneBeforeTransaction( self::VLANS_OF, 1, fn() => $this->addVlanInterfaceIn( $vi, 2 ), $ran );
+
+        $this->provisioning( 'POST', "connection/{$vi->id}/physical-interface", [
+            'switch' => self::SWITCH, 'switchportid' => $this->freePort( self::SWITCH )->id, 'speed' => 10000,
+        ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( $m ) => str_starts_with( $m, 'VLAN Peering LAN 2 belongs to infrastructure 2' )
+                && str_ends_with( $m, 'Nothing was created.' ) );
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertSame( 0, PhysicalInterface::where( 'virtualinterfaceid', $vi->id )->count() );
+    }
+
+    /**
+     * A move of a connection's port to switch 2, infrastructure 2, while the connection had no
+     * VLAN interface. The request this one waited for gave it one in VLAN 1, infrastructure 1 -
+     * which fitted the port where it was.
+     */
+    public function testAMoveOfAPortWhoseConnectionWasGivenAVlanMeanwhileIsAConflict(): void
+    {
+        $vi = $this->createConnection( 5, $this->freePort( self::SWITCH ) );
+        $pi = $this->onlyPhysicalInterface( $vi );
+
+        DB::table( 'vlaninterface' )->where( 'virtualinterfaceid', $vi->id )->delete();
+
+        $this->interveneBeforeTransaction( self::VLANS_OF, 1, fn() => $this->addVlanInterfaceIn( $vi, 1 ), $ran );
+
+        $this->provisioning( 'POST', "physical-interface/{$pi->id}/move", [ 'switch' => 2, 'switchportid' => $this->freePort( 2 )->id ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( $m ) => str_starts_with( $m, 'VLAN Peering LAN 1 belongs to infrastructure 1' )
+                && str_ends_with( $m, 'Nothing was moved.' ) );
+
+        $this->assertTrue( $ran, 'the simulated competing request never ran' );
+        $this->assertSame( (int)$pi->switchportid, (int)$pi->fresh()->switchportid );
     }
 }

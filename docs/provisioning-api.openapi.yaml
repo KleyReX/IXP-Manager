@@ -3495,7 +3495,9 @@ paths:
           `GET /port/free` offers (a physical interface, the port or its switch inactive, a type
           which is not orderable) - `422`, as for `POST /member/{cust}/connection`;
         - the port's switch belongs to another infrastructure than the connection's VLANs -
-          `422`;
+          `422`; `409` when a concurrent request gave the connection, which had no VLAN interface
+          until then, a VLAN of another infrastructure while this one waited for the
+          connection's lock;
         - the port is on another switch than the connection's other ports - `422`, a LAG cannot
           span switches; `409` when a concurrent request moved them there while this one waited
           for the connection's lock;
@@ -3557,7 +3559,8 @@ paths:
           description: |
             The connection's state refuses another port, or another request took the switch port
             between the check and the insert, or moved a port of the connection to another switch
-            while this one waited for its lock. Nothing was created.
+            or gave the connection a VLAN of another infrastructure while this one waited for its
+            lock. Nothing was created.
           content:
             application/json:
               schema:
@@ -3834,8 +3837,9 @@ paths:
         target: a taken port ends in a `500` on the unique index. Here the target passes the
         gate of `POST /member/{cust}/connection` (`422`) - a port on another infrastructure than
         the connection's VLANs included - a LAG member stays on the switch of the LAG's other
-        members (`422`), and the connection's channel group is validated again on the
-        new switch, which may already use it (`409`, rolled back). Asking for the port the
+        members (`422`), and the connection's channel group is validated again on the new
+        switch, which may already use it (`409`, rolled back). The infrastructure and the LAG's
+        switch are checked again under the connection's lock (`409`). Asking for the port the
         interface is already on moves nothing.
 
         The new port becomes a peering port, or a reseller port if the old one was. The old port
@@ -3894,8 +3898,9 @@ paths:
         '409':
           description: |
             The channel group is in use on the new switch, the port was taken by a concurrent
-            request, a concurrent request moved another port of the connection to another switch,
-            or the interface is on a fanout port or in a core link. Nothing was moved.
+            request, a concurrent request moved another port of the connection to another switch
+            or gave the connection a VLAN of another infrastructure than the new port's, or the
+            interface is on a fanout port or in a core link. Nothing was moved.
           content:
             application/json:
               schema:
