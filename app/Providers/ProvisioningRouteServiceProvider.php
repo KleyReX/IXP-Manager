@@ -31,6 +31,7 @@ use IXP\Http\Middleware\Provisioning\RequireApiKey;
 use IXP\Http\Middleware\Provisioning\RestrictKeySourceAddress;
 use IXP\Http\Middleware\Provisioning\RestrictSourceAddress;
 use IXP\Http\Middleware\Provisioning\ThrottleByKeyOwner;
+use IXP\Http\Middleware\Provisioning\UseApplicationUrl;
 use IXP\Models\User;
 
 /**
@@ -157,7 +158,9 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
      * RecordWebhookOrigin comes after that, so that only an authenticated, permitted request
      * stamps its origin on the outgoing webhooks - and after `api/v4`'s SubstituteBindings, so
      * that the models of the route are resolved when it touches them. ThrottleByKeyOwner comes
-     * last, so that it counts per user and only what got that far.
+     * last, so that it counts per user and only what got that far. UseApplicationUrl, which
+     * makes the links in the mails a request sends start with APP_URL, guards nothing; it runs
+     * ahead of the guards, next to ForceJsonResponse.
      *
      * None of the provisioning middleware is in the kernel's $middlewarePriority, so the order
      * given here is the order they run in.
@@ -168,6 +171,7 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
     {
         return [
             ForceJsonResponse::class,
+            UseApplicationUrl::class,
             RestrictSourceAddress::class,
             RequireApiKey::class,
             'api/v4',

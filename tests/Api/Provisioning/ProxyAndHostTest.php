@@ -22,8 +22,11 @@ namespace Tests\Api\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Support\Facades\Mail;
+
 use IXP\Http\Requests\Request;
 use IXP\Models\Contact;
+use IXP\Models\User;
 
 use Tests\TestCase;
 use Tests\Trait\SetsTrustedProxy;
@@ -129,5 +132,41 @@ class ProxyAndHostTest extends TestCase
             ->assertStatus( 400 );
 
         $this->assertNotSame( 'Untrusted host', Contact::findOrFail( 2 )->position );
+    }
+
+    /**
+     * The link to set a password in the welcome email starts with APP_URL - scheme included -
+     * whatever host and scheme the calling system used: the person it is mailed to cannot reach
+     * an internal name.
+     *
+     * Regression test: the link was built from the request, and pointed to the internal name.
+     */
+    public function test_links_in_mails_start_with_app_url(): void
+    {
+        $this->app[ 'env' ] = 'production';
+
+        config( [
+            'app.url'          => 'https://ixp.example.com',
+            'trusthosts.hosts' => 'ixp-internal.example.com',
+            'mail.default'     => 'array',
+        ] );
+
+        $this->postJson( 'http://ixp-internal.example.com/admin/api/v4/provisioning/member/2/user', [
+            'name'      => 'Host Test User',
+            'username'  => 'provhosttest',
+            'email'     => 'provhosttest@example.com',
+            'privs'     => User::AUTH_CUSTUSER,
+        ], [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'welcome_email', 'sent' );
+
+        $messages = Mail::mailer( 'array' )->getSymfonyTransport()->messages();
+
+        $this->assertCount( 1, $messages );
+
+        $html = (string)$messages->first()->getOriginalMessage()->getHtmlBody();
+
+        $this->assertStringContainsString( 'https://ixp.example.com/password/reset/', $html );
+        $this->assertStringNotContainsString( 'ixp-internal.example.com', $html );
     }
 }

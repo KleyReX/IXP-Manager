@@ -58,6 +58,11 @@ The host name the calling system uses must be the host of `APP_URL` or be listed
 `TRUSTED_HOSTS`. A request for any other host name - an internal alias, an IP address - is
 refused with `400` and changes nothing (except with `APP_ENV=local`).
 
+Links in the mails a request sends - the link to set a password in the welcome email - start
+with `APP_URL`, its scheme included, whatever host name and scheme the calling system used: the
+person they are mailed to cannot be expected to reach an internal name. Mails sent from the
+console link to `APP_URL` as well.
+
 ## Authentication
 
 Every endpoint requires a **superuser** API key, passed in the header:
