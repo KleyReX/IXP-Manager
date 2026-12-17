@@ -143,6 +143,26 @@ class RulesParityTest extends TestCase
     }
 
     /**
+     * For an associate member the web rules cover the common fields only. Every other field a
+     * PATCH may change must then be one StoreCustomer refuses - or `reseller`, which it checks
+     * for every type - rather than one validated() drops without a word.
+     */
+    public function testEveryUpdatableFieldOfAnAssociateIsValidatedOrRefused(): void
+    {
+        $rules = UpdateCustomer::create( '/', 'PATCH', [ 'type' => Customer::TYPE_ASSOCIATE ] )->rules();
+
+        $this->assertEqualsCanonicalizing(
+            array_values( array_diff( UpdateCustomer::FIELDS, array_keys( $rules ), [ 'reseller' ] ) ),
+            StoreCustomer::notForAssociates()
+        );
+
+        $this->assertEqualsCanonicalizing( [
+            'autsys', 'maxprefixes', 'maxprefixesv6', 'peeringemail', 'peeringmacro', 'peeringmacrov6', 'peeringpolicy',
+            'irrdb', 'nocphone', 'noc24hphone', 'nocemail', 'nochours', 'nocwww',
+        ], StoreCustomer::notForAssociates(), 'The fields which do not apply to an associate member have changed: update the documentation.' );
+    }
+
+    /**
      * User rules must match.
      */
     public function testUserRulesMatchWebForm(): void

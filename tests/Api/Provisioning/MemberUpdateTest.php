@@ -440,6 +440,37 @@ class MemberUpdateTest extends TestCase
         $this->assertSame( Customer::TYPE_FULL, (int)$reseller->fresh()->type );
     }
 
+    /**
+     * A field which does not apply to an associate member is refused when the PATCH would
+     * change it - it would not be stored. Sent back as stored, as a caller which read the member
+     * and changed something else would, it is no change and is accepted.
+     */
+    public function testFieldsWhichDoNotApplyToAnAssociateAreRefused(): void
+    {
+        $cust = $this->createMember( 'provupdassoc' );
+
+        DB::table( 'cust' )->where( 'id', $cust->id )->update( [ 'type' => Customer::TYPE_ASSOCIATE ] );
+
+        $before = (array)DB::table( 'cust' )->where( 'id', $cust->id )->first();
+
+        foreach( [ [ 'nocemail' => 'new-noc@example.com' ], [ 'autsys' => 65599 ], [ 'autsys' => null ], [ 'nocphone' => '+49 69 1234567' ] ] as $change ) {
+            $this->patchMember( $cust->id, $change )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( array_keys( $change ) );
+        }
+
+        $this->assertEquals( $before, (array)DB::table( 'cust' )->where( 'id', $cust->id )->first() );
+
+        $this->patchMember( $cust->id, [ 'name' => 'Renamed Associate', 'autsys' => 65551, 'nocemail' => 'noc@example.com', 'nocphone' => null ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'name' ] );
+
+        // and to a full member, the fields apply again:
+        $this->patchMember( $cust->id, [ 'type' => Customer::TYPE_FULL, 'autsys' => 65599 ] )
+            ->assertOk()
+            ->assertJsonPath( 'changed', [ 'type', 'autsys' ] );
+    }
+
     public function testUnknownMemberIs404(): void
     {
         $this->patchMember( 99999999, [ 'dateleave' => '2026-11-01' ] )->assertNotFound();

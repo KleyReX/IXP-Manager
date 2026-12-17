@@ -129,23 +129,27 @@ class MemberContractTest extends TestCase
     }
 
     /**
-     * Base payload for creating a customer. Shortname must be unique per call.
+     * Base payload for creating a customer. Shortname must be unique per call. An associate
+     * member gets the common fields only - the others do not apply to it.
      */
-    private function customerPayload( string $shortname ): array
+    private function customerPayload( string $shortname, int $type = Customer::TYPE_FULL ): array
     {
-        return [
+        $common = [
             'name'              => "Provisioning Test {$shortname}",
             'shortname'         => $shortname,
             'abbreviatedName'   => $shortname,
-            'type'              => Customer::TYPE_FULL,
+            'type'              => $type,
             'status'            => Customer::STATUS_NORMAL,
             'datejoin'          => '2026-01-01',
+        ];
+
+        return $type === Customer::TYPE_ASSOCIATE ? $common : array_merge( $common, [
             'autsys'            => 65550,
             'maxprefixes'       => 100,
             'maxprefixesv6'     => 100,
             'peeringemail'      => 'peering@example.com',
             'nocemail'          => 'noc@example.com',
-        ];
+        ] );
     }
 
     private function fetchCustomer( string $shortname ): ?Customer
@@ -281,7 +285,7 @@ class MemberContractTest extends TestCase
         ];
 
         foreach( $refused as $case => $fields ) {
-            $key()->postJson( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( 'provtestrsld' ), $fields ) )
+            $key()->postJson( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( 'provtestrsld', $fields[ 'type' ] ?? Customer::TYPE_FULL ), $fields ) )
                 ->assertStatus( 422 )
                 ->assertJsonValidationErrors( [ 'reseller' ] );
 
@@ -291,11 +295,37 @@ class MemberContractTest extends TestCase
         $this->assertSame( $details, DB::table( 'company_billing_detail' )->count(), 'a refused member left a detail record behind' );
 
         foreach( [ Customer::TYPE_FULL => 'provtestrsldf', Customer::TYPE_ASSOCIATE => 'provtestrslda' ] as $type => $shortname ) {
-            $key()->postJson( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( $shortname ),
+            $key()->postJson( '/admin/api/v4/provisioning/member', array_merge( $this->customerPayload( $shortname, $type ),
                 [ 'type' => $type, 'isResold' => true, 'reseller' => $reseller->id ] ) )
                 ->assertStatus( 201 )
                 ->assertJsonPath( 'member.reseller', $reseller->id );
         }
+    }
+
+    /**
+     * The web rules for an associate member cover the common fields only, and validated()
+     * dropped the AS number, the peering and the NOC fields of one without a word. Sent with a
+     * value, they are refused now; null or empty is no value and is accepted.
+     */
+    public function testFieldsWhichDoNotApplyToAnAssociateAreRefused(): void
+    {
+        $key = fn() => $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER );
+
+        foreach( [ 'autsys' => 65550, 'nocemail' => 'noc@example.com', 'peeringpolicy' => 'open', 'nochours' => '24x7', 'maxprefixes' => 0 ] as $field => $value ) {
+            $key()->postJson( '/admin/api/v4/provisioning/member', array_merge(
+                $this->customerPayload( 'provtestassoc', Customer::TYPE_ASSOCIATE ), [ $field => $value ] ) )
+                ->assertStatus( 422 )
+                ->assertJsonValidationErrors( [ $field ] )
+                ->assertJsonPath( "errors.{$field}.0", fn( string $m ) => str_contains( $m, 'does not apply to an associate member' ) );
+
+            $this->assertNull( $this->fetchCustomer( 'provtestassoc' ) );
+        }
+
+        $key()->postJson( '/admin/api/v4/provisioning/member', array_merge(
+            $this->customerPayload( 'provtestassoc', Customer::TYPE_ASSOCIATE ), [ 'autsys' => null, 'nocemail' => '', 'corpwww' => 'https://www.example.com' ] ) )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'member.autsys', null )
+            ->assertJsonPath( 'member.corpwww', 'https://www.example.com' );
     }
 
     /**

@@ -262,6 +262,10 @@ Only the fields sent are written. The reseller in particular is left alone unles
 `reseller` is sent; the web edit form, which shows those fields only in reseller mode, clears it
 on every save otherwise.
 
+For an associate member the AS number, the peering and the NOC fields do not apply (see
+*Validation*): a PATCH which would change one of them is refused with `422`. The stored value
+sent back unchanged is accepted, so a member read with `GET` can be sent back as a whole.
+
 The response is the member as `GET /member/{cust}` returns it, plus `changed`: the attributes
 which actually changed, empty if the PATCH matched what was stored. Fields outside the edit form
 (`id`, `creator`, the company detail ids, ...) are ignored.
@@ -1684,6 +1688,16 @@ one; the API applies both to every type. An unknown reseller of an associate mem
 a `422` rather than a database error, and `{"type": 2, "isReseller": false}` cannot take the flag
 from a reseller which still has resold members. The `member` section of `POST /onboarding` gets
 the same checks, and stores the reseller of a resold associate member as `POST /member` does.
+
+For an associate member (`type` 2) the web rules cover the common fields only — `name`, `type`,
+`shortname`, `corpwww`, `datejoin`, `status` and `abbreviatedName` — and the API adds its delta.
+`autsys`, `maxprefixes`, `maxprefixesv6`, `peeringemail`, `peeringmacro`, `peeringmacrov6`,
+`peeringpolicy`, `irrdb`, `nocphone`, `noc24hphone`, `nocemail`, `nochours` and `nocwww` are not
+validated for one, and since the API writes validated fields only, they were dropped without a
+word. They are refused instead: sent with a value which would not be stored, each is `422` —
+in `POST /member`, `PATCH /member/{cust}` and the `member` section of `POST /onboarding`. `null`
+or an empty string is no value and is accepted, and so is the stored value sent back by a PATCH.
+The web form, which writes `$r->all()`, stores them for an associate member unvalidated.
 
 `UpdateBillingRegistration` extends the web's `Customer\BillingInformation`; its delta is
 `purchaseOrderRequired` (boolean), which the web form posts but no web rule validates — the

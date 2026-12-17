@@ -797,8 +797,8 @@ class OnboardingTest extends TestCase
         $refused = [
             'ra' => [ 'isResold' => true, 'reseller' => $notReseller->id ],
             'rb' => [ 'reseller' => $reseller->id ],
-            'rc' => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => 'abc' ],
-            'rd' => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => 99999999 ],
+            'rc' => [ 'type' => Customer::TYPE_ASSOCIATE, 'autsys' => null, 'isResold' => true, 'reseller' => 'abc' ],
+            'rd' => [ 'type' => Customer::TYPE_ASSOCIATE, 'autsys' => null, 'isResold' => true, 'reseller' => 99999999 ],
         ];
 
         foreach( $refused as $suffix => $fields ) {
@@ -812,12 +812,32 @@ class OnboardingTest extends TestCase
             $this->assertNull( Customer::where( 'shortname', self::PREFIX . $suffix )->first() );
         }
 
-        $order = $this->order( 're', [ 'member' => [ 'type' => Customer::TYPE_ASSOCIATE, 'isResold' => true, 'reseller' => $reseller->id ] ] );
+        $order = $this->order( 're', [ 'member' => [ 'type' => Customer::TYPE_ASSOCIATE, 'autsys' => null, 'isResold' => true, 'reseller' => $reseller->id ] ] );
         unset( $order[ 'user' ], $order[ 'connection' ] );
 
         $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
 
         $this->assertSame( $reseller->id, (int)Customer::where( 'shortname', self::PREFIX . 're' )->firstOrFail()->reseller );
+    }
+
+    /**
+     * The member section refuses fields which do not apply to an associate member, as POST
+     * member does - the order's AS number among them.
+     */
+    public function testOnboardingRefusesFieldsWhichDoNotApplyToAnAssociate(): void
+    {
+        $order = $this->order( 'as', [ 'member' => [ 'type' => Customer::TYPE_ASSOCIATE ] ] );
+        unset( $order[ 'user' ], $order[ 'connection' ] );
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'member.autsys' ] );
+
+        $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'as' )->first() );
+
+        $order[ 'member' ][ 'autsys' ] = null;
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )->assertStatus( 201 );
     }
 
     /**

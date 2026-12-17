@@ -144,7 +144,8 @@ class MemberListTest extends TestCase
     public function testFilterByStatusAndType(): void
     {
         $suspended = $this->createMember( 'provlistsusp', [ 'status' => Customer::STATUS_SUSPENDED ] );
-        $associate = $this->createMember( 'provlistassoc', [ 'type' => Customer::TYPE_ASSOCIATE ] );
+        $associate = $this->createMember( 'provlistassoc', [ 'type' => Customer::TYPE_ASSOCIATE,
+            'autsys' => null, 'peeringemail' => null, 'nocemail' => null ] );
 
         $this->assertSame( [ $suspended->id ], $this->ids( $this->list( [ 'status' => Customer::STATUS_SUSPENDED ] )->assertOk() ) );
         $this->assertSame( [ $associate->id ], $this->ids( $this->list( [ 'type' => Customer::TYPE_ASSOCIATE ] )->assertOk() ) );

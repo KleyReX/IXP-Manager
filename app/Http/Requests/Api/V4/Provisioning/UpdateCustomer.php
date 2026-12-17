@@ -137,6 +137,27 @@ class UpdateCustomer extends StoreCustomer
     }
 
     /**
+     * Whether a field's value differs from the stored one. Empty and null count as the same,
+     * and a value as its string form - the database hands back 65551 for "65551".
+     *
+     * @param  string  $field
+     *
+     * @return bool
+     */
+    #[\Override]
+    protected function wouldChange( string $field ): bool
+    {
+        $value  = $this->input( $field );
+        $stored = ( $cust = $this->route( 'cust' ) ) instanceof Customer ? $cust->getAttribute( $field ) : null;
+
+        if( blank( $value ) || blank( $stored ) ) {
+            return blank( $value ) !== blank( $stored );
+        }
+
+        return !( is_scalar( $value ) && is_scalar( $stored ) && (string)$value === (string)$stored );
+    }
+
+    /**
      * The validated fields the caller sent, keyed by column.
      *
      * `isResold` is no column: sent, or with `reseller`, it decides whether the reseller is

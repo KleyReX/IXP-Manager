@@ -406,9 +406,11 @@ paths:
 
         Two notes on the payload:
 
-        - **`type: 2` (Associate) validates far less.** `Customer\Store::rules()` returns only
-          the common fields for an associate member; the AS number, prefix limits, peering and
-          NOC fields are then not validated at all.
+        - **`type: 2` (Associate) takes the common fields only.** `Customer\Store::rules()`
+          returns only those for an associate member. The AS number, the prefix limits, the
+          peering and the NOC fields do not apply to it and are not stored: sent with a value,
+          each is `422` rather than being dropped in silence. `null` or an empty string is
+          accepted.
         - **`dateleft` and `md5support` are accepted but do nothing.** The upstream rules use
           those names, while the columns are `dateleave` and `MD5Support`. Both spellings pass
           validation; only the correctly-cased ones are fillable and reach the database. The
@@ -454,7 +456,7 @@ paths:
                   corpwww: https://www.example.net/
                   activepeeringmatrix: true
               associate:
-                summary: An associate member — only the common fields are validated
+                summary: An associate member — the common fields only
                 value:
                   name: Example Association e.V.
                   shortname: exampleassoc
@@ -6030,9 +6032,11 @@ components:
         of `dateleave`, `MD5Support`, `isReseller`, `isResold`, `activepeeringmatrix` and
         `peeringdb_oauth`.
 
-        **When `type` is `2` (Associate) only the common fields below are validated at all** -
-        `autsys` through `reseller` have no rules in that case and are passed straight to
-        `Customer::create()`, where only fillable columns survive.
+        **When `type` is `2` (Associate), `autsys` through `nocwww` do not apply.** The web
+        rules do not validate them for such a member, and the API does not store them: sent
+        with a value, each is `422`. `null` or an empty string is accepted, and on
+        `PATCH /member/{cust}` so is the stored value sent back unchanged. `reseller` is
+        checked for every type.
 
         Unknown fields are dropped: the controller passes `$r->validated()`, never `$r->all()`.
         A `cust` or `id` key is removed before validation - the inherited rules read the member
@@ -6104,7 +6108,7 @@ components:
         autsys:
           type: integer
           minimum: 1
-          description: 'AS number. Not validated when `type` is `2`.'
+          description: 'AS number. Does not apply when `type` is `2`: a value is then `422`.'
         maxprefixes:
           type: [ integer, 'null' ]
           minimum: 0

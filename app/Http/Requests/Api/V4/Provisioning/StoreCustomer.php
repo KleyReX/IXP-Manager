@@ -61,6 +61,10 @@ use IXP\Models\Customer;
  * skip an associate member; here they run for every type, so that a change of type cannot
  * sidestep them and a reseller sent for an associate member is checked at all.
  *
+ * For an associate member the web rules cover the common fields only, so validated() dropped
+ * the AS number, the peering and the NOC fields of one without a word. A value for one of
+ * them is refused instead (see notForAssociates()).
+ *
  * @author     KleyReX
  * @category   IXP
  * @package    IXP\Http\Requests\Api\V4\Provisioning
@@ -153,36 +157,77 @@ class StoreCustomer extends Store
      * associate members and accepts any member; the web form offers resellers only. For an
      * associate member it was not checked at all, and an unknown id ended on the foreign key.
      *
+     * A field which does not apply to an associate member is refused for one when it is sent
+     * with a value which would not be stored - see wouldChange().
+     *
      * Public for the same reason as fieldErrors().
      *
      * @return array<string,string>
      */
     public function crossFieldErrors(): array
     {
+        $errors = [];
+
+        if( ( $message = $this->resellerError() ) !== null ) {
+            $errors[ 'reseller' ] = $message;
+        }
+
+        if( $this->input( 'type' ) == Customer::TYPE_ASSOCIATE ) {
+            foreach( self::notForAssociates() as $field ) {
+                if( $this->wasSent( $field ) && $this->wouldChange( $field ) ) {
+                    $errors[ $field ] = "The {$field} does not apply to an associate member and would not be stored.";
+                }
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * The fields the inherited rules validate for a full member but not for an associate one -
+     * the AS number, the peering and the NOC fields. Not `reseller`, which this class checks for
+     * every type.
+     *
+     * @return array<int,string>
+     */
+    public static function notForAssociates(): array
+    {
+        $fields = fn( int $type ): array => array_keys( Store::create( '/', 'POST', [ 'type' => $type ] )->rules() );
+
+        return array_values( array_diff( $fields( Customer::TYPE_FULL ), $fields( Customer::TYPE_ASSOCIATE ), [ 'reseller' ] ) );
+    }
+
+    /**
+     * What is wrong with a `reseller` the caller sent, if anything.
+     *
+     * @return string|null
+     */
+    private function resellerError(): ?string
+    {
         if( !$this->wasSent( 'reseller' ) || blank( $reseller = $this->input( 'reseller' ) ) ) {
-            return [];
+            return null;
         }
 
         if( !$this->boolean( 'isResold' ) ) {
-            return [ 'reseller' => 'A reseller is set for a resold member only: send isResold as true with it.' ];
+            return 'A reseller is set for a resold member only: send isResold as true with it.';
         }
 
         $target = is_int( $reseller ) || ( is_string( $reseller ) && ctype_digit( $reseller ) )
             ? Customer::find( (int)$reseller ) : null;
 
         if( !$target ) {
-            return [ 'reseller' => 'The selected reseller is invalid.' ];
+            return 'The selected reseller is invalid.';
         }
 
         if( ( $cust = $this->route( 'cust' ) ) instanceof Customer && (int)$target->id === (int)$cust->id ) {
-            return [ 'reseller' => 'A member cannot be its own reseller.' ];
+            return 'A member cannot be its own reseller.';
         }
 
         if( !$target->isReseller ) {
-            return [ 'reseller' => 'The selected reseller is not a reseller: isReseller is not set for it.' ];
+            return 'The selected reseller is not a reseller: isReseller is not set for it.';
         }
 
-        return [];
+        return null;
     }
 
     /**
@@ -195,6 +240,19 @@ class StoreCustomer extends Store
     protected function wasSent( string $field ): bool
     {
         return $this->exists( $field );
+    }
+
+    /**
+     * Whether a field's value, if it were stored, would change the member. On creation any
+     * value but null or an empty string would.
+     *
+     * @param  string  $field
+     *
+     * @return bool
+     */
+    protected function wouldChange( string $field ): bool
+    {
+        return filled( $this->input( $field ) );
     }
 
     /**
