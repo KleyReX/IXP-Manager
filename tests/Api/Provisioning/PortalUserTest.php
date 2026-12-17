@@ -1173,16 +1173,58 @@ class PortalUserTest extends TestCase
     }
 
     /**
-     * Any failure of the mail is a 503 and is logged, not only the transport's: a legacy
-     * address the mailer refuses fails before the mail server is asked.
+     * An address the mailer would refuse - stored by an older version, or written to the
+     * database directly - is a 409, as no address is: no retry can send the mail until the
+     * address is corrected. Refused before the mail is built, so no new token is issued, and
+     * nothing counts against the limit.
      *
-     * Regression test: only the transport's exceptions were caught, and such an address was a 500.
+     * Regression test: it was the 503 of a mail server which is down, which tells a caller to
+     * retry - and every retry issued a new token and logged an error.
+     */
+    public function testAnAddressNoMailCanBeSentToIsRefused(): void
+    {
+        // a mailer which builds the mail, as a real one does - a fake one never asks for the
+        // address in the form the mail needs:
+        config( [ 'mail.default' => 'array' ] );
+
+        $user = $this->getCustUser();
+
+        foreach( [ 'not an address', "noc@example.com\nBcc: x@example.com" ] as $address ) {
+            DB::table( 'user' )->where( 'id', $user->id )->update( [ 'email' => $address ] );
+
+            $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email" )
+                ->assertStatus( 409 )
+                ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'not one a mail can be sent to' ) );
+
+            $this->assertSame( 0, DB::table( 'password_resets' )->where( 'email', $address )->count() );
+        }
+
+        $this->assertCount( 0, Mail::mailer( 'array' )->getSymfonyTransport()->messages() );
+
+        DB::table( 'user' )->where( 'id', $user->id )->update( [ 'email' => 'noc@example.com' ] );
+
+        $this->api()->postJson( self::BASE . "/user/{$user->id}/welcome-email" )
+            ->assertOk()
+            ->assertJsonPath( 'remaining', PortalUserController::WELCOME_EMAIL_LIMIT - 1 );
+
+        $this->assertCount( 1, Mail::mailer( 'array' )->getSymfonyTransport()->messages() );
+    }
+
+    /**
+     * Any failure of the mail is a 503 and is logged, not only the transport's: a mailer which
+     * is misconfigured fails before the mail server is asked.
+     *
+     * Regression test: only the transport's exceptions were caught, and any other failure of the
+     * mail was a 500.
      */
     public function testAnyFailureOfTheMailIs503(): void
     {
         $user = $this->getCustUser();
 
-        DB::table( 'user' )->where( 'id', $user->id )->update( [ 'email' => 'not an address' ] );
+        config( [
+            'mail.mailers.provtest-misconfigured' => [ 'transport' => 'provtest-unknown' ],
+            'mail.default'                        => 'provtest-misconfigured',
+        ] );
 
         Log::spy();
 

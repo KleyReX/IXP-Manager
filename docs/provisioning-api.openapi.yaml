@@ -1945,9 +1945,12 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Refused, nothing sent: the user is disabled (the link would lead to an account which
-            cannot log in), has no email address, or holds superuser privileges while the API
-            does not manage superusers - the link sets the account's password.
+            Refused, nothing sent and no new token issued: the user is disabled (the link would
+            lead to an account which cannot log in), has no email address or one the mailer
+            would refuse (not an RFC 5322 address - stored by an older version, or written to the
+            database directly; no retry sends the mail until it is corrected), or holds
+            superuser privileges while the API does not manage superusers - the link sets the
+            account's password.
           content:
             application/json:
               schema:
@@ -1992,11 +1995,11 @@ paths:
                   already. Try again in 2841 seconds.
         '503':
           description: |
-            The mail could not be sent: the mail server refused it, or the mailer refused the
-            address before asking the mail server. Nothing was sent - but the token is issued as
-            the mail is built, before most such failures, so the link of an earlier welcome email
-            may no longer work. The IXP Manager log says what failed. Retry once that is fixed;
-            the failure does not count against the limit.
+            The mail could not be sent: the mail server refused it, say, or the mailer is
+            misconfigured. Nothing was sent - but the token is issued as the mail is built,
+            before most such failures, so the link of an earlier welcome email may no longer
+            work. The IXP Manager log says what failed. Retry once that is fixed; the failure
+            does not count against the limit.
           content:
             application/json:
               schema:

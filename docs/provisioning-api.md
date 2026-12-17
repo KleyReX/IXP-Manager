@@ -979,8 +979,11 @@ than that of a reminder — for a user whose first welcome email this is: create
 Every call mails a third party, so it is limited to **5 sends per user per hour**. The sixth is a
 `429` with `Retry-After`; `remaining` counts down to it. Only mails which actually went out count.
 A disabled user (whose link would lead to an account that cannot log in), a user without an
-address and — unless the API manages superusers — a superuser get `409`. A mail which cannot be
-sent — the mail server refuses it, or the mailer refuses the address — is a `503`: nothing was
+address or with one the mailer would refuse, and — unless the API manages superusers — a superuser
+get `409`, before a new token is issued. An address the mailer refuses is not an RFC 5322 address,
+stored by an older version or written to the database directly; no retry sends the mail until it
+is corrected with `PATCH /user/{u}`. A mail which cannot be
+sent — the mail server refuses it, say, or the mailer is misconfigured — is a `503`: nothing was
 sent, but the earlier link may be gone all the same, so retry once the cause, which the IXP
 Manager log names, is fixed.
 
@@ -2245,4 +2248,4 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   last VLAN interface of a connection; an interface on a fanout port or in a core link; a user's
   last member link, or a link which exists already; a superuser linked by an onboarding order
   while the API does not manage superusers; billing managed by a reseller; a welcome email
-  to a disabled user or one without an address; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; and anything which would lock the API key out.
+  to a disabled user or one without an address, or with an address no mail can be sent to; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; and anything which would lock the API key out.

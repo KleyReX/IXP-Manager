@@ -22,7 +22,7 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Auth, Log, Mail;
+use Auth, InvalidArgumentException, Log, Mail;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -30,6 +30,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+
+use Symfony\Component\Mime\Address;
 
 use IXP\Http\Controllers\Api\V4\Controller;
 
@@ -409,12 +411,15 @@ class PortalUserController extends Controller
      * Every call mails a third party, so it is limited to WELCOME_EMAIL_LIMIT sends per user
      * within WELCOME_EMAIL_WINDOW; beyond that the answer is 429 with Retry-After. Only mails
      * which actually went out count. Refused with 409 for a disabled user, whose link would
-     * lead to an account that cannot log in, for a user without an address, and for a
-     * superuser unless this API manages superusers: the link sets the account's password.
+     * lead to an account that cannot log in, for a user without an address or with one the
+     * mailer would refuse - stored by an older version, or written to the database directly -
+     * and for a superuser unless this API manages superusers: the link sets the account's
+     * password. The address is checked as the mailer checks it, before the mail is built, which
+     * would issue a new token: no retry can send it until the address is corrected.
      *
      * A mail which cannot be sent is a 503 - a mail server which is down, and any other failure
-     * of the mail, such as an address the mailer refuses: the mail is what this request is for.
-     * Sent through SideEffect, which logs the failure with its exception.
+     * of the mail, such as a mailer which is misconfigured: the mail is what this request is
+     * for. Sent through SideEffect, which logs the failure with its exception.
      *
      * @param  Request  $r
      * @param  User     $u
@@ -439,6 +444,13 @@ class PortalUserController extends Controller
 
         if( !$u->email ) {
             return $this->conflict( 'This user has no email address to send the welcome email to.' );
+        }
+
+        try {
+            // the mailer's own check of a recipient, which it makes only once the mail is built
+            new Address( $u->email );
+        } catch( InvalidArgumentException ) {
+            return $this->conflict( 'This user\'s email address is not one a mail can be sent to. Correct it first.' );
         }
 
         $key = 'provisioning-api:welcome-email:' . $u->id;
