@@ -68,7 +68,7 @@ under `ixp_api.webhooks.endpoints` in `config/ixp_api.php`, with its own `url`, 
 POST /ixp-manager/webhooks HTTP/1.1
 Host: orders.example.net
 Content-Type: application/json
-User-Agent: IXP-Manager-Webhooks/7.4.1
+User-Agent: IXP-Manager-Webhooks/7.5.0
 webhook-id: 0193f7a2-5c3e-7b21-9a4f-6d0c2e8b1f37
 webhook-timestamp: 1795528992
 webhook-signature: v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=
@@ -194,7 +194,7 @@ Every event has the same top-level fields, in this order.
 | `sequence` | A number that grows with every event recorded. Later events have higher numbers; there can be gaps. `null` for `webhook.ping`. |
 | `type` | `<resource>.<created\|updated\|deleted>`, or `webhook.ping`. |
 | `occurred_at` | When the unit of work first changed the resource - UTC, microseconds. |
-| `source` | `{app: "ixp-manager", url, version}`: which installation sent it. |
+| `source` | `{app: "ixp-manager", url, version}`: which installation sent it, and the IXP Manager version it runs (`APPLICATION_VERSION`, also in the `User-Agent`). |
 | `origin` | How the change was made, see below. |
 | `actor` | Who made it, see below. |
 | `resource` | `{type, id, member_id}`. `member_id` is the member the resource belongs to - `null` for a user, who can belong to several (see their `links`), and for a switch port no member has. |
@@ -283,7 +283,7 @@ a change of `has_left` and `is_current` only.
   "sequence": 104230,
   "type": "member.updated",
   "occurred_at": "2026-11-24T14:03:12.059607Z",
-  "source": { "app": "ixp-manager", "url": "https://ixp.example.net", "version": "7.4.1" },
+  "source": { "app": "ixp-manager", "url": "https://ixp.example.net", "version": "7.5.0" },
   "origin": {
     "channel": "provisioning_api", "route": "api-v4-provisioning@member-update",
     "command": null, "job": null, "api_key_id": 7, "correlation_id": "orders-cmd-88f1",
