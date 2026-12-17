@@ -46,9 +46,9 @@ use IXP\Support\Provisioning\Superusers;
  *
  * The user section either creates a user, as POST member/{cust}/user does, or links an existing
  * one to the member, as POST member/{cust}/user/{u} does: `user: {id, privs}`. It links when it
- * has an `id` and no `username` - a section with a username creates a user, its `id` ignored as
- * it always was - and is then validated with the rules of the link (StoreCustomerToUser), a
- * field only a new user has being refused rather than ignored (see linkRules()).
+ * has an `id` and no `username` - a section with a username creates a user and its `id` is
+ * ignored - and is then validated with the rules of the link (StoreCustomerToUser), a field
+ * only a new user has being refused rather than ignored (see linkRules()).
  *
  * @author     KleyReX
  * @category   IXP
@@ -90,9 +90,8 @@ class StoreOnboarding extends FormRequest
      * and no `username`.
      *
      * Decided on the input as the caller sent it, and once - prepareForValidation() keeps the
-     * `id` of such a section and drops that of any other. A section with both is a new user, as
-     * it always was: `id` was ignored there before linking existed, so an order which created a
-     * user then creates one now.
+     * `id` of such a section and drops that of any other. A section with both is a new user: its
+     * `id` is ignored.
      *
      * @return bool
      */

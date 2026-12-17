@@ -1480,7 +1480,7 @@ class OnboardingTest extends TestCase
     }
 
     /**
-     * A section with a username creates a user, its `id` ignored as it always was.
+     * A section with a username creates a user; its `id` is ignored.
      */
     public function testASectionWithAUsernameCreatesAUser(): void
     {
