@@ -806,6 +806,33 @@ class MemberUserLinkTest extends TestCase
         $this->api()->getJson( self::BASE . '/ping' )->assertOk();
     }
 
+    /**
+     * Which member is the key owner's default is read from the owner's row under its lock, too.
+     * Here the owner switches its default member in the web UI while this request waits; judged
+     * by the owner as the request found it on arrival, the link it now reads its privilege from
+     * would be removed.
+     */
+    public function testUnlinkingTheKeyOwnersDefaultMadeMeanwhileIsRefused(): void
+    {
+        Mail::fake();
+
+        // the owner is a superuser, so this only comes into play where superusers are managed:
+        $this->manageSuperusers();
+
+        $owner = $this->getSuperUser();
+
+        $this->link( self::HEANET, $owner->id )->assertStatus( 201 );
+
+        $this->meanwhile( fn() => DB::table( 'user' )->where( 'id', $owner->id )->update( [ 'custid' => self::HEANET ] ) );
+
+        $this->api()->deleteJson( $this->url( self::HEANET, $owner->id ) )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'API key' ) );
+
+        $this->assertNotNull( $this->c2u( self::HEANET, $owner->id ), "the link to the key owner's default member was removed" );
+        $this->assertSame( self::HEANET, (int)$owner->fresh()->custid );
+    }
+
     public function testUnlinkingALinkWhichDoesNotExistIs404(): void
     {
         $this->api()->deleteJson( $this->url( self::HEANET, $this->getCustUser()->id ) )->assertNotFound();
