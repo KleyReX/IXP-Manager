@@ -33,6 +33,7 @@ use Illuminate\Validation\ValidationException;
 
 use IXP\Events\User\UserCreated as UserCreatedEvent;
 
+use IXP\Http\Controllers\Api\V4\Provisioning\Concerns\LagBookkeeping;
 use IXP\Http\Controllers\Interfaces\Common;
 
 use IXP\Http\Requests\Api\V4\Provisioning\StoreOnboarding;
@@ -51,6 +52,7 @@ use IXP\Models\{
     VlanInterface
 };
 
+use IXP\Support\Provisioning\ConnectionConflict;
 use IXP\Support\Provisioning\IpAllocationException;
 use IXP\Support\Provisioning\IpAllocator;
 use IXP\Support\Provisioning\ReferenceConflict;
@@ -83,6 +85,8 @@ use IXP\Support\Provisioning\UsersByEmail;
  */
 class OnboardingController extends Common
 {
+    use LagBookkeeping;
+
     /**
      * The answer to an address another request took first - one message for both families.
      *
@@ -151,6 +155,8 @@ class OnboardingController extends Common
             $result = DB::transaction( fn() => $this->provision( $r, $reference ) , attempts: 3 );
         } catch( IpAllocationException $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 422 );
+        } catch( ConnectionConflict $e ) {
+            return response()->json( [ 'message' => $e->getMessage() ], 409 );
         } catch( ValidationException $e ) {
             return response()->json( [ 'message' => $e->getMessage(), 'errors' => $e->errors() ], 422 );
         } catch( UniqueConstraintViolationException $e ) {
@@ -241,6 +247,7 @@ class OnboardingController extends Common
      * @return array{customer: Customer, user: User|null, vi: VirtualInterface|null}
      *
      * @throws IpAllocationException
+     * @throws ConnectionConflict
      */
     private function provision( StoreOnboarding $r, ?string $reference ): array
     {
@@ -248,6 +255,13 @@ class OnboardingController extends Common
         // chose to send, and Customer, VirtualInterface and PhysicalInterface all have fillable
         // columns with no rule attached - lastupdatedby, channelgroup, notes among them.
         $validated = $r->validated();
+
+        // The connection's switch first, before anything else is read or written - see
+        // ConnectionController::store(), whose creation of a connection this repeats. Not in
+        // createConnection(): by then the member has been created, and a write may read.
+        if( isset( $validated[ 'connection' ] ) ) {
+            $this->lockSwitches( [ $validated[ 'connection' ][ 'switch' ] ?? null ] );
+        }
 
         // `reseller` has no rule for an associate member, so validated() lacks it there;
         // StoreOnboarding has checked it all the same, as POST member does:
@@ -332,6 +346,7 @@ class OnboardingController extends Common
      * @return VirtualInterface
      *
      * @throws IpAllocationException
+     * @throws ConnectionConflict
      */
     private function createConnection( array $input, Customer $cust ): VirtualInterface
     {
@@ -382,8 +397,7 @@ class OnboardingController extends Common
         $vli->save();
 
         $vi->refresh();
-        $this->setBundleDetails( $vi );
-        $vi->save();
+        $this->settleLag( $vi );
 
         return $vi;
     }

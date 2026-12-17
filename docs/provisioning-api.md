@@ -1093,6 +1093,12 @@ stray address that nothing will ever clean up.
 
 `status` defaults to *connected* and `duplex` to *full*; both can be set explicitly.
 
+With `lag_framing`, the connection gets a channel group no other connection on its switch uses,
+and the switch vendor's bundle name if it has no `name` - the LAG bookkeeping of
+`PATCH /connection/{vi}`, which the web wizard does not apply. When the configured range
+(`IXP_FE_CHANNELGROUP_START` / `IXP_FE_CHANNELGROUP_END`) has no channel group left on the
+switch, that is a `409` and nothing is created.
+
 The switch port is checked before anything is written: it must exist, belong to `switch`, have
 no physical interface, sit on an active switch and be of type *unset* or *peering* - otherwise
 `422`. The response is `201` with the connection.
@@ -1169,7 +1175,8 @@ rules that form's controller applies inline are applied in the same order:
 
 - **LAG bookkeeping is the web's.** Switching LAG framing on assigns a channel group no other
   connection on the switch uses, and the switch vendor's bundle name if the connection has no
-  name - which is why `changed` can list fields the request did not mention.
+  name - which is why `changed` can list fields the request did not mention. No channel group
+  left in the configured range is a `409`, not the web's `500`.
 - **A channel group must be unique on the switch.** One another connection on the same switch
   uses is a `409`, and nothing is written.
 - **A LAG with several ports keeps its channel group** - removing it is a `409`, as the web
@@ -1954,8 +1961,10 @@ taken.
 the schema enforces that. Two requests for connections on one switch could otherwise pick or
 check the same number, neither seeing the other's uncommitted write. Every write of a connection
 or a physical interface therefore runs in one transaction which first locks the rows of the
-switches involved, then the connection's row. The same lock means two removals cannot each take
-one of a connection's last two ports.
+switches involved, then the connection's row. Creating a connection - `POST
+/member/{cust}/connection` and the connection of `POST /onboarding` - locks the switch of its port
+before it reads or writes anything else. The same lock means two removals cannot each take one of
+a connection's last two ports.
 
 **VLAN interfaces and MAC addresses.** Every write takes its locks in one order — the connection,
 the interface, the VLAN, then the addresses — so that two of them queue rather than deadlock. The

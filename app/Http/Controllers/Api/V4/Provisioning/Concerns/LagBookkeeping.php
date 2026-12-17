@@ -22,6 +22,8 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning\Concerns;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use IXP\Exceptions\GeneralException;
+
 use IXP\Models\Aggregators\VirtualInterfaceAggregator;
 
 use IXP\Models\{
@@ -48,7 +50,8 @@ use IXP\Support\Provisioning\ConnectionConflict;
  *   - A channel group must be unique per switch, and nothing in the schema enforces that.
  *     Two requests for different connections on one switch would pick or check the same
  *     number with plain reads, neither seeing the other's uncommitted write. lockConnection()
- *     serialises them on the switch rows, and requests for the same connection on its row.
+ *     serialises them on the switch rows, and requests for the same connection on its row;
+ *     the creation of a connection, which has no row yet, takes its switch's (lockSwitches()).
  *
  * @author     KleyReX
  * @category   APIv4
@@ -83,13 +86,31 @@ trait LagBookkeeping
      */
     protected function lockConnection( VirtualInterface $vi, array $switchIds ): void
     {
+        $this->lockSwitches( $switchIds );
+
+        VirtualInterface::whereKey( $vi->id )->lockForUpdate()->value( 'id' );
+    }
+
+    /**
+     * Lock switch rows, in id order.
+     *
+     * lockConnection() for a connection which exists. A connection being created has no row
+     * anybody else could lock yet, so its creation locks only the switch of its port - first
+     * thing in the transaction, for the reason lockConnection() gives: the channel group it is
+     * assigned is picked with plain reads, which must see what the request it waited for
+     * committed.
+     *
+     * @param  array<int,mixed>  $switchIds
+     *
+     * @return void
+     */
+    protected function lockSwitches( array $switchIds ): void
+    {
         $switchIds = array_values( array_unique( array_map( 'intval', array_filter( $switchIds ) ) ) );
 
         if( $switchIds ) {
             Switcher::whereIn( 'id', $switchIds )->orderBy( 'id' )->lockForUpdate()->pluck( 'id' );
         }
-
-        VirtualInterface::whereKey( $vi->id )->lockForUpdate()->value( 'id' );
     }
 
     /**
@@ -147,6 +168,10 @@ trait LagBookkeeping
      * the web edit form fails with a 500 on a legacy connection with several ports, no LAG
      * framing and no channel group. A null cannot clash with anything.
      *
+     * A LAG which needs a channel group when none is left in the configured range
+     * (ixp_fe.interfaces.channelgroup_start / _end) on its switch is a conflict too:
+     * assignChannelGroup() throws a GeneralException for it, which would otherwise be a 500.
+     *
      * @param  VirtualInterface  $vi
      *
      * @return void
@@ -155,7 +180,13 @@ trait LagBookkeeping
      */
     protected function settleLag( VirtualInterface $vi ): void
     {
-        $this->setBundleDetails( $vi );
+        try {
+            $this->setBundleDetails( $vi );
+        } catch( GeneralException $e ) {
+            throw new ConnectionConflict( 'No channel group could be assigned to the LAG of connection ' . $vi->id . ': '
+                . $e->getMessage() . '. Nothing was changed.' );
+        }
+
         $vi->save();
 
         if( $vi->channelgroup !== null && $vi->physicalInterfaces()->count() > 0

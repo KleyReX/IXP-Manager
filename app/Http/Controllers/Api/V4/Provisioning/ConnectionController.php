@@ -104,9 +104,12 @@ class ConnectionController extends Common
      *     the fly; for an unattended caller that turns a typo into a stray address record.
      *     IpAllocator::claim() is therefore consulted first and rejects anything not in the
      *     pool, so by the time setIp() runs the address is known to exist.
-     *   - LAG bookkeeping (setBundleDetails, and hence assignChannelGroup) is applied. The
-     *     wizard omits it, which is harmless there because it creates single-port interfaces
-     *     from a form that cannot request LAG framing.
+     *   - LAG bookkeeping (setBundleDetails, and hence assignChannelGroup) is applied, as
+     *     LagBookkeeping::settleLag(), under a lock on the port's switch taken before anything
+     *     else: two LAGs ordered on one switch at the same moment cannot be given the same
+     *     channel group. A channel group which cannot be assigned - none left in the configured
+     *     range - is a 409. The wizard omits all of it, which is harmless there because it
+     *     creates single-port interfaces from a form that cannot request LAG framing.
      *
      * @param  StoreConnection  $r
      * @param  Customer         $cust
@@ -125,6 +128,12 @@ class ConnectionController extends Common
 
         try {
             $vi = DB::transaction( function() use ( $r, $cust, $vlan ) {
+                // The switch first, before anything else is read or written: the channel group a
+                // LAG is assigned below is picked with plain reads, and those must see what a
+                // request for the same switch committed while this one waited (LagBookkeeping).
+                // switchPortRejection() has made sure the port is on this switch.
+                $this->lockSwitches( [ $r->input( 'switch' ) ] );
+
                 $vi = VirtualInterface::create( array_merge( $r->validated(), [ 'custid' => $cust->id ] ) );
 
                 PhysicalInterface::create( array_merge( $r->validated(), [
@@ -165,13 +174,14 @@ class ConnectionController extends Common
                 $vli->save();
 
                 $vi->refresh();
-                $this->setBundleDetails( $vi );
-                $vi->save();
+                $this->settleLag( $vi );
 
                 return $vi;
             } , attempts: 3 );
         } catch( IpAllocationException $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 422 );
+        } catch( ConnectionConflict $e ) {
+            return response()->json( [ 'message' => $e->getMessage() ], 409 );
         } catch( UniqueConstraintViolationException $e ) {
             // The port check above and the address check in claim() run before the inserts, so
             // a second request for the same port or the same address can pass them while this
