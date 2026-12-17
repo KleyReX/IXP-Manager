@@ -44,9 +44,10 @@ use IXP\Models\User;
  * These deliberately mirror RouteServiceProvider::mapApiExternalAuthSuperuserRoutes()
  * rather than mapApiAuthSuperuserRoutes():
  *
- *   - No `web` middleware, so no CSRF token is required. That is precisely why the existing
- *     POST endpoints under `admin/api/v4` cannot be called from outside a browser at all:
- *     VerifyCsrfToken excepts `login` and nothing else.
+ *   - No `web` middleware, so no CSRF token is required. The existing POST endpoints under
+ *     `admin/api/v4` are built for the browser: they sit in `web`, whose PreventRequestForgery
+ *     wants the session's CSRF token (or a same-origin `Sec-Fetch-Site` header) and excepts
+ *     `login` and nothing else.
  *   - Authentication is by API key (`api/v4` => apibase + apiauth), restricted to superusers
  *     via `assert.privilege`.
  *
