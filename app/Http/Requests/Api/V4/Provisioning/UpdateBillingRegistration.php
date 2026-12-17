@@ -40,7 +40,8 @@ use IXP\Support\Provisioning\Presenters\BillingRegistrationPresenter;
  * A change to a member's registered company details and billing details, validated as the web
  * form validates it (Customer\BillingInformation, used by CustomerController::
  * storeBillingAndRegDetails()). The request extends the web one and adds a declared delta;
- * BillingRegistrationParityTest holds the remainder to the web rules.
+ * MemberRulesParityTest::testBillingRegistrationRulesMatchWebForm() holds the remainder to the
+ * web rules.
  *
  * The delta is `purchaseOrderRequired`: the web form posts it (a checkbox which Former sends as
  * 0 when unticked) and the column is fillable, but no web rule names it - the web writes
