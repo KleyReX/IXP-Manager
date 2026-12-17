@@ -302,7 +302,7 @@ return [
     |
     | OFF by default: nothing is recorded or sent until this is switched on.
     |
-    | See: docs/fragments/w1b-hooks.md
+    | See: docs/provisioning-webhooks.md
     |
     */
 

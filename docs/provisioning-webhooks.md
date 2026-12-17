@@ -1,16 +1,3 @@
-# Provisioning API - outgoing webhooks" down is new. It is long enough to be its own document
-    (suggested: docs/webhooks.md, linked from docs/provisioning-api.md); as a chapter of
-    provisioning-api.md, demote every heading by one level.
-  - The provisioning API gains one optional request header on every endpoint, X-Correlation-Id
-    (see "The loop-prevention contract"). Add to the "## Conventions" list of
-    provisioning-api.md:
-      - `X-Correlation-Id` (optional, every endpoint): 1 to 100 characters from `A-Z a-z 0-9 . _ : -`;
-        anything else is `422` before anything is written. Echoed in the response and stamped on
-        every webhook event the request causes. See the webhook documentation.
-    docs/fragments/w1b-hooks.openapi.yaml has the matching OpenAPI pieces.
-  - No route was added.
--->
-
 # Outgoing webhooks
 
 IXP Manager tells an external system about changes to members, users,
