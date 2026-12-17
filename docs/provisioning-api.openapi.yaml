@@ -2432,19 +2432,38 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            `existing_email: refuse`, and a user with this address exists already - whatever the
-            case of either. Nothing was created; `user_ids` lists the users with the address.
+            Nothing was created:
+
+            - `existing_email: refuse`, and a user with this address exists already - whatever
+              the case of either; `user_ids` lists the users with the address
+              (`ExistingEmailConflict`);
+            - another request took the username between validation and write. The uniqueness
+              check cannot see a user which has not been committed yet, so two requests for the
+              same username both pass it, and the unique index refuses whichever writes second.
+              Choose a different username - a retry with the same one is the `422` of a taken
+              username.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ExistingEmailConflict'
-              example:
-                message: >-
-                  A user with this email address exists already (id 314). Nothing was created.
-                  To give that person access, link the existing user to the customer (POST
-                  member/{cust}/user/{u}) rather than creating a second account - or send
-                  existing_email=allow to create one all the same.
-                user_ids: [ 314 ]
+                anyOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/ExistingEmailConflict'
+              examples:
+                existingEmail:
+                  summary: existing_email=refuse, and the address has an account already
+                  value:
+                    message: >-
+                      A user with this email address exists already (id 314). Nothing was
+                      created. To give that person access, link the existing user to the customer
+                      (POST member/{cust}/user/{u}) rather than creating a second account - or
+                      send existing_email=allow to create one all the same.
+                    user_ids: [ 314 ]
+                usernameRaced:
+                  summary: another request took the username first
+                  value:
+                    message: >-
+                      Another request took this username while the user was being created.
+                      Nothing was created. Choose a different username.
         '422':
           description: |
             The payload failed validation.

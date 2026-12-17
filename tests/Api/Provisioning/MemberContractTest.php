@@ -25,9 +25,11 @@ namespace Tests\Api\Provisioning;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 use IXP\Events\User\UserCreated as UserCreatedEvent;
+use IXP\Http\Requests\Api\V4\Provisioning\StoreUser;
 use IXP\Models\Customer;
 use IXP\Models\CustomerToUser;
 use IXP\Models\User;
@@ -486,6 +488,53 @@ class MemberContractTest extends TestCase
             ] )
             ->assertStatus( 422 )
             ->assertJsonValidationErrors( [ 'username' ] );
+    }
+
+    /**
+     * Two requests for the same new username both pass the uniqueness rule, which cannot see a
+     * user the other has not committed yet, and the unique index refuses whichever writes
+     * second. That is a race lost to another request - a 409 - and nothing is created: no user,
+     * no link, no mail. Here the other request's user is written between validation and write.
+     *
+     * Regression test: the index's exception reached the exception handler, and the answer was a
+     * 500.
+     */
+    public function testAUsernameTakenWhileTheUserIsBeingCreatedIs409(): void
+    {
+        Mail::fake();
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->post( '/admin/api/v4/provisioning/member', $this->customerPayload( 'provtestrace' ) )
+            ->assertStatus( 201 );
+
+        $cust = $this->fetchCustomer( 'provtestrace' );
+
+        $this->app->afterResolving( StoreUser::class, function() {
+            $other = new User;
+            $other->name     = 'Provisioning Test Other Request';
+            $other->username = 'provtestrace';
+            $other->email    = 'provtestrace-other@example.com';
+            $other->password = Hash::make( Str::password( 32 ) );
+            $other->save();
+        } );
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/user", [
+                'name'      => 'Provisioning Test User',
+                'username'  => 'provtestrace',
+                'email'     => 'provtestrace@example.com',
+                'privs'     => User::AUTH_CUSTUSER,
+            ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'Another request took this username' )
+                && str_contains( $m, 'Nothing was created' ) )
+            ->assertJsonMissingPath( 'user_ids' );
+
+        $this->assertSame( [ 'provtestrace-other@example.com' ],
+            User::where( 'username', 'provtestrace' )->pluck( 'email' )->all() );
+        $this->assertFalse( CustomerToUser::where( 'customer_id', $cust->id )->exists() );
+
+        Mail::assertNothingSent();
     }
 
     /**

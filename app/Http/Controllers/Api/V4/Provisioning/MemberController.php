@@ -27,6 +27,7 @@ use Auth, Cache, Hash, Log;
 use Carbon\Carbon;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -55,6 +56,7 @@ use IXP\Support\Provisioning\Presenters\{
 
 use IXP\Support\Provisioning\{
     SelfLockout,
+    UniqueIndex,
     UsersByEmail,
     WelcomeEmail
 };
@@ -265,6 +267,11 @@ class MemberController extends Controller
      * With `existing_email: refuse`, an address which has an account already is a 409 with the
      * ids of its users, and nothing is created - see UsersByEmail.
      *
+     * A username another request took between validation and write is a 409 as well, and
+     * nothing is created: the uniqueness rule cannot see a user which has not been committed
+     * yet, so two requests for the same username both pass it, and the unique index refuses
+     * whichever writes second.
+     *
      * @param  StoreUser  $r
      * @param  Customer   $cust
      *
@@ -276,34 +283,48 @@ class MemberController extends Controller
             return response()->json( $refusal, 409 );
         }
 
-        [ $user, $c2u ] = DB::transaction( function() use ( $r, $cust ) {
-            $user = new User;
-            $user->creator          = Auth::user()->username;
-            // as UserController@store makes it - nobody knows it, and it is never returned:
-            $user->password         = Hash::make( Str::password( 32 ) );
-            $user->name             = $r->input( 'name' );
-            $user->authorisedMobile = $r->input( 'authorisedMobile' );
-            $user->username         = strtolower( $r->string( 'username' )->toString() );
-            $user->email            = strtolower( $r->string( 'email' )->toString() );
+        try {
+            [ $user, $c2u ] = DB::transaction( function() use ( $r, $cust ) {
+                $user = new User;
+                $user->creator          = Auth::user()->username;
+                // as UserController@store makes it - nobody knows it, and it is never returned:
+                $user->password         = Hash::make( Str::password( 32 ) );
+                $user->name             = $r->input( 'name' );
+                $user->authorisedMobile = $r->input( 'authorisedMobile' );
+                $user->username         = strtolower( $r->string( 'username' )->toString() );
+                $user->email            = strtolower( $r->string( 'email' )->toString() );
 
-            // the web form posts `disabled` and inverts it; the API takes `enabled` and
-            // defaults to an enabled account, which is the only sensible default when the
-            // very next thing that happens is a welcome email:
-            $user->disabled         = $r->boolean( 'enabled', true ) ? 0 : 1;
+                // the web form posts `disabled` and inverts it; the API takes `enabled` and
+                // defaults to an enabled account, which is the only sensible default when the
+                // very next thing that happens is a welcome email:
+                $user->disabled         = $r->boolean( 'enabled', true ) ? 0 : 1;
 
-            $user->lastupdatedby    = Auth::id();
-            $user->custid           = $cust->id;
-            $user->save();
+                $user->lastupdatedby    = Auth::id();
+                $user->custid           = $cust->id;
+                $user->save();
 
-            $c2u = new CustomerToUser;
-            $c2u->customer_id       = $cust->id;
-            $c2u->user_id           = $user->id;
-            $c2u->privs             = $r->input( 'privs' );
-            $c2u->extra_attributes  = [ 'created_by' => [ 'type' => 'api', 'user_id' => Auth::id() ] ];
-            $c2u->save();
+                $c2u = new CustomerToUser;
+                $c2u->customer_id       = $cust->id;
+                $c2u->user_id           = $user->id;
+                $c2u->privs             = $r->input( 'privs' );
+                $c2u->extra_attributes  = [ 'created_by' => [ 'type' => 'api', 'user_id' => Auth::id() ] ];
+                $c2u->save();
 
-            return [ $user, $c2u ];
-        } );
+                return [ $user, $c2u ];
+            } );
+        } catch( UniqueConstraintViolationException $e ) {
+            // the uniqueness rule ran before the write, so a second request for the same
+            // username can pass it while this one is in flight; the unique index refuses the
+            // loser - a race lost to another request, not a server error
+            if( !UniqueIndex::violated( $e, 'user', [ 'username' ] ) ) {
+                throw $e;
+            }
+
+            return response()->json( [
+                'message' => 'Another request took this username while the user was being created. Nothing was '
+                    . 'created. Choose a different username.',
+            ], 409 );
+        }
 
         // logged before the mail, so that the creation is on record even when the process ends
         // while the mail server keeps it waiting:

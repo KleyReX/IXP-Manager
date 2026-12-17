@@ -821,7 +821,8 @@ Like any field this endpoint does not know, a misspelt `send_welcome_email` is i
 mail goes out; `welcome_email` in the answer shows it.
 
 The mail is sent once the user has been committed, so a mail which fails can no longer turn the
-answer into a `500` whose retry finds the username taken.
+answer into a `500` whose retry finds the username taken. A username which another request took
+while this one was being processed is a `409`, and nothing is created (see *Concurrency*).
 
 ### Finding a user before creating one
 
@@ -2158,7 +2159,10 @@ one this API adds, which is what a `409` from the contact endpoints means.
 
 **Users.** Removing a link counts the user's links under a lock on them, so two requests cannot
 each remove one of the last two. A username taken by another request between validation and write
-is a `409` from `PATCH /user/{u}`, and a link made by another request in the meantime is a `409`
+is a `409` from `POST /member/{cust}/user` and `PATCH /user/{u}`, and nothing is written - the
+uniqueness check cannot see a user which has not been committed yet, so two requests for the same
+username both pass it, and the unique index refuses whichever writes second. A link made by
+another request in the meantime is a `409`
 from `POST /member/{cust}/user/{u}`. An onboarding order which links an existing user locks the
 user's row before it writes the link - after the switch and the VLAN of its connection - so that a
 deletion of that user waits for the order or the order for it; a user deleted in the meantime is a
