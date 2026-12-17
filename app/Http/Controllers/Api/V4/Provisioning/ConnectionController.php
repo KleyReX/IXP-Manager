@@ -67,8 +67,8 @@ use IXP\Support\Provisioning\Presenters\ConnectionPresenter;
  *
  * Extends Interfaces\Common rather than Api\V4\Controller, which is the point of the class:
  * setIp(), setBundleDetails() and deletePi() are inherited, so the address assignment, the LAG
- * bookkeeping and the fanout-aware teardown exist once in the codebase and keep working when
- * upstream changes them. What is reimplemented here is only the orchestration that
+ * bookkeeping and the fanout-aware teardown exist once in the codebase, and a change to them
+ * applies here too. What is reimplemented here is only the orchestration that
  * VirtualInterfaceController wraps in redirects and flash messages.
  *
  * @see \IXP\Http\Controllers\Interfaces\VirtualInterfaceController::storeWizard()

@@ -84,8 +84,9 @@ class StoreConnection extends StoreVirtualInterfaceWizard
     /**
      * Rules replaced outright, rather than added.
      *
-     * Kept separate from delta() so RulesParityTest can tell "we added something upstream does
-     * not have" from "we deliberately overrode upstream", and check the second is intentional.
+     * Kept separate from delta() so RulesParityTest can tell "the API adds something the web
+     * does not have" from "the API deliberately overrides the web", and check the second is
+     * intentional.
      *
      * Only the address *type* is relaxed here, never the requirement. The wizard rule is
      * `ipv4|required` when the family is enabled; "auto" is not an IP, so the `ipv4` part has
@@ -120,7 +121,7 @@ class StoreConnection extends StoreVirtualInterfaceWizard
     /**
      * The fields overrides() replaces, without evaluating the rules.
      *
-     * Lets callers and tests reason about which upstream rules are shadowed without needing a
+     * Lets callers and tests reason about which web rules are shadowed without needing a
      * populated request instance.
      *
      * @return array<int,string>
@@ -211,7 +212,7 @@ class StoreConnection extends StoreVirtualInterfaceWizard
      * Validate the "auto" keyword and address syntax, which the replaced rules no longer cover.
      *
      * Note there is no parent::withValidator() call: StoreVirtualInterfaceWizard does not
-     * define one, and Laravel only invokes the hook when it exists. Should upstream add one,
+     * define one, and Laravel only invokes the hook when it exists. Should it gain one,
      * it has to be chained in here by hand - RulesParityTest compares rules(), not hooks, so
      * it would not catch that on its own.
      *

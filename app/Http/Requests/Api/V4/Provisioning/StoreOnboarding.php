@@ -119,7 +119,7 @@ class StoreOnboarding extends FormRequest
      * Get the validation rules that apply to the request.
      *
      * Each section reuses the rules of its own endpoint, prefixed. Doing it this way means a
-     * rule added upstream reaches this endpoint too, without anybody remembering to copy it.
+     * rule added there reaches this endpoint too, without anybody remembering to copy it.
      *
      * @return array<string,mixed>
      */
@@ -289,7 +289,7 @@ class StoreOnboarding extends FormRequest
      *   - Customer\Store::checkReseller() refuses a resold customer with no reseller named.
      *     Without it the flag is silently dropped and the member is created un-resold.
      *
-     * The checks are restated here rather than delegated, because the upstream hooks read
+     * The checks are restated here rather than delegated, because the web requests' hooks read
      * state which does not exist yet at this point: User\Store looks up Customer::find($custid)
      * for a customer this very request is about to create, and would dereference null.
      *

@@ -71,7 +71,7 @@ use IXP\Models\User;
  * None of that replaces restricting `/admin` at the web server, which is what the prefix
  * introduced in v7.1.0 is for. It is a second lock on the same door.
  *
- * The `unsecured_api_access` fallback of the upstream provider is deliberately NOT
+ * The `unsecured_api_access` fallback of RouteServiceProvider is deliberately NOT
  * reproduced: these endpoints write, so they must never be reachable without a key.
  *
  * This is kept as a separate provider - rather than another map*() method on

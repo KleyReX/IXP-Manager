@@ -40,7 +40,7 @@ use IXP\Models\SwitchPort;
  *   - on an active switch;
  *   - the port itself active. The SNMP poll leaves a port which disappeared from the device in
  *     the database, and the operator takes such a port out of service by deactivating it -
- *     upstream's own diagnostics call a physical interface on an inactive port an error;
+ *     IXP Manager's own diagnostics call a physical interface on an inactive port an error;
  *   - of an orderable type: unset or peering, or only peering where the installation says so
  *     (ixp_api.provisioning.orderable_port_types). Core, monitor, management, fanout and
  *     reseller ports are never orderable;

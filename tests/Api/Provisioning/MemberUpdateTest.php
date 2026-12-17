@@ -345,7 +345,7 @@ class MemberUpdateTest extends TestCase
     }
 
     /**
-     * Stored values which the rules refuse today - written before upstream tightened them, or
+     * Stored values which the rules refuse today - written before the rules were tightened, or
      * outside the web form - must not block a change to another field. The shortname format
      * (^[a-z0-9]+$ since #1205), IsPhone and max:25 for the NOC phones, a required field left
      * empty: none of it is the caller's to fix when it changes the leave date.

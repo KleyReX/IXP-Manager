@@ -32,8 +32,8 @@ use Illuminate\Support\Facades\Schema;
  * member was created or not. Without a record of "we already did this one", its retry creates
  * a second member. With it, the retry returns the first result.
  *
- * Kept as its own table rather than a column on `cust` so the customer table stays untouched:
- * a merge of an upstream release must never have to reconcile a schema change of ours.
+ * Kept as its own table rather than a column on `cust`, so that the customer table stays
+ * untouched.
  */
 return new class extends Migration
 {

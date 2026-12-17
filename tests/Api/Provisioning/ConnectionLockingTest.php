@@ -230,9 +230,9 @@ class ConnectionLockingTest extends TestCase
     }
 
     /**
-     * No channel group left in the configured range: upstream's assignChannelGroup() throws,
-     * which was a 500. It is a conflict with the connections which hold them, and nothing is
-     * created.
+     * No channel group left in the configured range: Interfaces\Common::assignChannelGroup()
+     * throws, which would be a 500. It is a conflict with the connections which hold them, and
+     * nothing is created.
      */
     public function testNoChannelGroupLeftIsAConflict(): void
     {

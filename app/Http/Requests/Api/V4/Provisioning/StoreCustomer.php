@@ -37,15 +37,15 @@ use IXP\Support\Provisioning\DuplicateAsn;
  *
  * Extends the web form request so that the API and the web UI validate against the same
  * rules. Anything this class adds lives in DELTA, which RulesParityTest uses to assert that
- * nothing else has diverged: if upstream changes a rule we inherit, that test fails and the
+ * nothing else has diverged: if a web rule the API inherits changes, that test fails and the
  * difference is dealt with deliberately rather than discovered in production.
  *
  * The delta itself covers fillable attributes the web request does not validate. Three of
  * them are worth naming, because they are easy to mistake for typos here rather than there:
  * the columns are `dateleave`, `MD5Support` and `isReseller`, whereas the web rules refer to
  * `dateleft` and `md5support`. Those two rules therefore match nothing and the values reach
- * Customer::create() unvalidated. We do not change the web rules - that is upstream's call -
- * but the API validates the names the database actually uses.
+ * Customer::create() unvalidated. The web rules are left as they are, but the API validates
+ * the names the database actually uses.
  *
  * `peeringdb_oauth` belongs to the delta for the same reason: the web create and edit forms
  * both post it and the column is fillable, but no web rule names it. Without a rule here

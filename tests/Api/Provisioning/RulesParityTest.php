@@ -41,14 +41,14 @@ use Tests\TestCase;
  * Assert that the provisioning API validates exactly as the web UI does, plus a declared
  * delta and nothing else.
  *
- * This is the guard for upstream merges. The API requests inherit their rules rather than
- * restating them, so a rule changed upstream is picked up automatically - but a rule we have
- * shadowed would silently drift apart. Subtracting the declared delta and comparing what
- * remains turns that drift into a failing test at merge time instead of a behavioural
- * difference discovered later.
+ * This is the guard against changes to the web rules. The API requests inherit their rules
+ * rather than restating them, so a changed web rule is picked up automatically - but a rule
+ * the API shadows would silently drift apart. Subtracting the declared delta and comparing
+ * what remains turns that drift into a failing test instead of a behavioural difference
+ * discovered later.
  *
- * If this test fails after a merge, upstream has changed a rule we override. Decide
- * deliberately whether to follow, then update the delta.
+ * If this test fails, a web rule the API overrides has changed. Decide deliberately whether to
+ * follow, then update the delta.
  *
  * @author     KleyReX
  * @category   IXP
@@ -86,7 +86,7 @@ class RulesParityTest extends TestCase
 
         $this->assertEmpty(
             array_intersect_key( StoreCustomer::delta(), $web->rules() ),
-            'The customer delta shadows a rule which already exists upstream.'
+            'The customer delta shadows a rule which the web request already has.'
         );
     }
 
@@ -120,7 +120,7 @@ class RulesParityTest extends TestCase
 
         $this->assertEmpty(
             array_intersect_key( UpdateCustomer::delta(), $web->rules() ),
-            'The customer update delta shadows a rule which already exists upstream.'
+            'The customer update delta shadows a rule which the web request already has.'
         );
 
         $this->assertEquals(
@@ -188,7 +188,7 @@ class RulesParityTest extends TestCase
 
         $this->assertEmpty(
             array_intersect_key( StoreUser::delta(), $web->rules() ),
-            'The user delta shadows a rule which already exists upstream.'
+            'The user delta shadows a rule which the web request already has.'
         );
     }
 
@@ -249,7 +249,7 @@ class RulesParityTest extends TestCase
 
         $this->assertEmpty(
             array_intersect_key( StoreConnection::delta(), $web->rules() ),
-            'The connection delta shadows a rule which already exists upstream - it belongs in overrides().'
+            'The connection delta shadows a rule which the web request already has - it belongs in overrides().'
         );
     }
 
@@ -287,10 +287,10 @@ class RulesParityTest extends TestCase
     }
 
     /**
-     * Every override must genuinely replace an upstream rule.
+     * Every override must genuinely replace a web rule.
      *
-     * An entry here which upstream no longer has is a rule we think we are overriding but are
-     * not - the most likely way for the two to drift apart without anyone noticing.
+     * An entry here which the web request no longer has is a rule the API seems to override but
+     * does not - the most likely way for the two to drift apart without anyone noticing.
      */
     public function testConnectionOverridesReplaceExistingRules(): void
     {
@@ -300,14 +300,14 @@ class RulesParityTest extends TestCase
             $this->assertArrayHasKey(
                 $field,
                 $web->rules(),
-                "'{$field}' is declared as an override but upstream has no such rule."
+                "'{$field}' is declared as an override but the web request has no such rule."
             );
         }
     }
 
     /**
      * The connection hostnames are the wizard's rule with 'bail' in front - exactly, so that
-     * they keep following upstream. Without 'bail', IdnValidate ran on a non-string value and
+     * they keep following the web rule. Without 'bail', IdnValidate ran on a non-string value and
      * turned a validation error into a 500.
      */
     public function testConnectionHostnameOverrideIsTheWizardRuleWithBail(): void

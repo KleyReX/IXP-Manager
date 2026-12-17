@@ -36,7 +36,7 @@ use IXP\Models\VlanInterface;
  * address, and the "which ones are free" question is answered in the browser from
  * VlanAggregator::ipAddresses(). That is fine for an operator choosing from a list and no use
  * at all for unattended provisioning, so this is genuinely new code rather than a rearranged
- * copy of something upstream.
+ * copy of existing code.
  *
  * Free means: the address row exists in the pool for this VLAN and no VlanInterface points at
  * it. Addresses are added to a pool ahead of time, by an operator in the web UI's IP address
