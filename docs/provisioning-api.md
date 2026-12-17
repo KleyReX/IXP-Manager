@@ -335,21 +335,6 @@ caller retrying a PATCH that would mail the accounts team each time. Its listene
 `ixp_fe.customer.billing_updates_notify` if set, and never for a resold member, in reseller
 mode or not. The event fires after the change has been committed.
 
-### Offboarding a member" belongs at the end of "## Members" (after "### Billing and
-    registration details" from the members fragment), and its endpoint joins the list at the top
-    of that section:
-        POST  /admin/api/v4/provisioning/member/{cust}/offboard
-  - The bullet under "What is deliberately absent" replaces both "No suspend or offboard
-    endpoints yet" (main document) and "No offboarding and no deletion of members" (members
-    fragment).
-  - The paragraph under "Concurrency" is an addition to that section.
-  - "Machine-readable specification": 409 also arises from POST /member/{cust}/offboard - a
-    connection of the member in a core bundle, or the member being the API key owner's default
-    member.
-  - DELETE /connection/{vi} is unchanged in behaviour and response; its teardown is now shared
-    with the offboarding (TearsDownConnections).
--->
-
 ### Offboarding a member
 
 ```http
