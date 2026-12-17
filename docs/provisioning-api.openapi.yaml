@@ -97,6 +97,12 @@ info:
       record refuses the change, or another request won a race - and `422` for validation and
       for resource conflicts detected before anything was written. A refused request writes
       nothing.
+    - `202` for a request which queued a job rather than doing the work itself, with `Location`
+      where to follow it (`POST /member/{cust}/irrdb/refresh` with a queue worker). `503` when
+      the installation, or a service it relies on - the mail server, bgpq3 / bgpq4 and the
+      IRRDB - cannot do what was asked; `500` only for the unexpected.
+    - Where a caller has to tell several `409` or `503` of an endpoint apart, the body carries
+      `reason` next to `message`: a fixed snake_case word, an `enum` in the operation's schema.
     - Validation failures carry `message` and an `errors` object keyed by field. Errors raised
       by the controllers themselves (an address outside the pool, an unusable switch port) are
       also `422` but carry `message` only.
@@ -5090,8 +5096,10 @@ paths:
       description: |
         The member's IRRDB source, the query utility of the installation, per protocol whether
         the member is IRRDB filtered and what bgpq3 / bgpq4 is asked for, and per kind and
-        protocol how many prefixes and ASNs are stored and when they were last updated. Reads
-        only. The entries themselves are not listed; the web UI lists them.
+        protocol how many prefixes and ASNs are stored and when they were last updated - and the
+        member's latest refresh through `POST /member/{cust}/irrdb/refresh`, which is where a
+        queued refresh is followed. Reads only. The entries themselves are not listed; the web
+        UI lists them.
       responses:
         '200':
           description: The member's IRRDB data.
@@ -5123,6 +5131,7 @@ paths:
                   asn:
                     ipv4: { count: 12, updated_at: '2026-12-17T06:00:14+00:00' }
                     ipv6: { count: 0, updated_at: null }
+                  refresh: null
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5133,6 +5142,216 @@ paths:
           $ref: '#/components/responses/InvalidCorrelationId'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+
+  /member/{cust}/irrdb/refresh:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/CustomerId'
+    post:
+      tags: [ IRRDB data ]
+      operationId: refreshMemberIrrdb
+      summary: Fetch a member's prefixes and ASNs from its IRRDB source again
+      description: |
+        Runs the update of the scheduled `irrdb:update-prefix-db` / `irrdb:update-asn-db` and
+        the web UI's update button (`UpdatePrefixDb`, `UpdateAsnDb`), unchanged, for one member -
+        after its macro, AS number, IRRDB source or filtering has changed.
+
+        **Where it runs depends on the installation**: with `QUEUE_CONNECTION=sync`, the default,
+        in the request - `200` with the result, or the failure; with a queue worker, in the
+        worker - `202`, and `GET /member/{cust}/irrdb` reports the refresh in `refresh` until it
+        has ended (`completed` or `failed`).
+
+        Checked in this order, and refused before anything is started: the member's IRRDB source
+        and filtering (`409`), the installation (`503`), the limit of **10 refreshes per member
+        per hour** (`429`), and the member's update locks, which the scheduled update and the web
+        UI share (`409`). The locks are held from here until the refresh has ended.
+
+        Every protocol of every type is a transaction of its own: a refresh which fails half-way
+        keeps what it completed. Raises no webhook events.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IrrdbRefreshInput'
+            examples:
+              everything:
+                summary: prefixes and ASNs, IPv4 and IPv6
+                value: {}
+              prefixesV6:
+                summary: the IPv6 prefixes only
+                value:
+                  type: prefix
+                  protocol: 6
+      responses:
+        '200':
+          description: |
+            The refresh ran in the request (`QUEUE_CONNECTION=sync`) and completed: the member's
+            IRRDB data, with `refresh.state` `completed` and its result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ irrdb ]
+                properties:
+                  irrdb:
+                    $ref: '#/components/schemas/IrrdbStatus'
+              example:
+                irrdb:
+                  custid: 97
+                  source:
+                    id: 1
+                    host: whois.ripe.net
+                    source: RIPE
+                    notes: null
+                    member_count: 187
+                    created_at: null
+                    updated_at: null
+                  querier: bgpq3
+                  filtered: { ipv4: true, ipv6: false }
+                  query: { ipv4: AS-EXAMPLE, ipv6: AS-EXAMPLE }
+                  prefix:
+                    ipv4: { count: 1845, updated_at: '2026-12-17T10:15:08+00:00' }
+                    ipv6: { count: 0, updated_at: null }
+                  asn:
+                    ipv4: { count: 12, updated_at: '2026-12-17T10:15:09+00:00' }
+                    ipv6: { count: 0, updated_at: null }
+                  refresh:
+                    id: 9b1f6c1e-3f0e-4d0a-9a51-2f4c8e1d7b20
+                    state: completed
+                    types: [ prefix, asn ]
+                    protocols: [ 4, 6 ]
+                    queued_at: '2026-12-17T10:15:02+00:00'
+                    started_at: '2026-12-17T10:15:02+00:00'
+                    finished_at: '2026-12-17T10:15:09+00:00'
+                    result:
+                      prefix:
+                        ipv4: { outcome: updated, total: 1845, added: 3, removed: 1 }
+                        ipv6: { outcome: cleared, total: 0, added: 0, removed: null }
+                        message: Example not a RS client or IRRDB filtered for IPv6. IPv6 prefixes, if any, wiped from database.
+                        seconds: { network: 5.912, database: 0.844, processing: 0.051 }
+                      asn:
+                        ipv4: { outcome: updated, total: 12, added: 0, removed: 0 }
+                        ipv6: { outcome: cleared, total: 0, added: 0, removed: null }
+                        message: Example not a RS client or IRRDB filtered for IPv6. IPv6 ASNs, if any, wiped from database.
+                        seconds: { network: 0.731, database: 0.012, processing: 0.001 }
+                    error: null
+        '202':
+          description: |
+            The refresh was queued for a worker: the member's IRRDB data, with `refresh.state`
+            `queued`. Follow it with `GET /member/{cust}/irrdb`.
+          headers:
+            Location:
+              description: '`GET /member/{cust}/irrdb` of this member.'
+              schema:
+                type: string
+                format: uri
+            Retry-After:
+              description: Seconds until it is worth asking - always 10.
+              schema:
+                type: integer
+              example: 10
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ irrdb ]
+                properties:
+                  irrdb:
+                    $ref: '#/components/schemas/IrrdbStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Refused, nothing was started:
+
+            - `no_irrdb_source`: the member has no IRRDB source, so there is nothing to query -
+              the update would delete what is stored instead. The web UI does not check this;
+            - `not_rs_filtered`: the member is not a route server client over the protocol (over
+              either, without `protocol`) with IRRDB filtering - the web UI's rule and message;
+            - `refresh_running`: a refresh of this member through this endpoint is queued or
+              running; the message names it;
+            - `update_in_progress`: the scheduled update, the web UI or a manual run is updating
+              this member's data of a type asked for right now. Try again in a few minutes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IrrdbRefreshConflict'
+              examples:
+                notFiltered:
+                  summary: no IRRDB filtering over IPv6
+                  value:
+                    message: IRRDB only applies to customers who are route server clients which are configured for IRRDB filtering. This member is not one over IPv6. Nothing was started.
+                    reason: not_rs_filtered
+                running:
+                  summary: a refresh of the member is queued
+                  value:
+                    message: IRRDB refresh 9b1f6c1e-3f0e-4d0a-9a51-2f4c8e1d7b20 of this member is queued since 2026-12-17T10:15:02+00:00. GET member/97/irrdb tells when it has ended. Nothing was started.
+                    reason: refresh_running
+        '422':
+          description: |
+            The body failed validation: a `type` other than `prefix` or `asn`, a `protocol` other
+            than 4 or 6, or a key this endpoint does not know - a misspelt `protocol` would
+            otherwise widen the refresh to both protocols. Nothing was started.
+
+            Also the answer, before anything is processed, to an invalid `X-Correlation-Id`
+            header - see `InvalidCorrelationId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: "Unknown parameter 'protocols'. This endpoint accepts: type, protocol. Nothing was started."
+                errors:
+                  protocols:
+                    - "Unknown parameter 'protocols'. This endpoint accepts: type, protocol. Nothing was started."
+        '429':
+          description: |
+            Either the limit of this endpoint - 10 refreshes started per member per hour, with
+            `Retry-After` in seconds; refused requests do not count - or the global rate limit of
+            the API (see `TooManyRequests`).
+          headers:
+            Retry-After:
+              description: Seconds until another refresh of this member is allowed.
+              schema:
+                type: integer
+              example: 1712
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                message: The IRRDB data of this member has been refreshed 10 times within the last hour already. Try again in 1712 seconds. Nothing was started.
+        '500':
+          description: |
+            The refresh ran in the request and failed on an internal error - described in the
+            application log only - or the queue refused the job (`QUEUE_CONNECTION=database`
+            without the `jobs` table), in which case nothing was started. What a failed refresh
+            completed before stays; `GET /member/{cust}/irrdb` shows it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: |
+            - `querier_unavailable`: `IXP_IRRDB_UTILITY` is `none` or unknown, or the executable
+              of bgpq3 / bgpq4 cannot be found. Nothing was started;
+            - `cache_unsuitable`: the cache is not persistent or cannot provide locks. Nothing
+              was started;
+            - `irr_query_failed`: the refresh ran in the request, and bgpq3 / bgpq4 failed or ran
+              into its time limit of 60 seconds per query. What it completed before stays;
+              `GET /member/{cust}/irrdb` shows it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IrrdbRefreshUnavailable'
+              example:
+                message: "IRRDB queries are not available on this installation: Unknown IrrQuerier utility - check IXP_IRRDB_UTILITY. Nothing was started."
+                reason: querier_unavailable
 
   /ping:
     parameters:
@@ -10113,7 +10332,7 @@ components:
       title: IrrdbStatus
       description: |
         A member's IRRDB data, as `IrrdbPresenter::summary()` builds it.
-      required: [ custid, source, querier, filtered, query, prefix, asn ]
+      required: [ custid, source, querier, filtered, query, prefix, asn, refresh ]
       properties:
         custid:
           type: integer
@@ -10155,6 +10374,13 @@ components:
           $ref: '#/components/schemas/IrrdbStored'
         asn:
           $ref: '#/components/schemas/IrrdbStored'
+        refresh:
+          oneOf:
+            - $ref: '#/components/schemas/IrrdbRefresh'
+            - type: 'null'
+          description: |
+            The member's latest refresh through `POST /member/{cust}/irrdb/refresh` in the past
+            week, or null.
 
     IrrdbStored:
       type: object
@@ -10181,6 +10407,162 @@ components:
         updated_at:
           type: [ string, 'null' ]
           format: date-time
+
+    IrrdbRefreshInput:
+      type: object
+      title: IrrdbRefreshInput
+      description: Both optional; left out or null, each means both. Any other key is a `422`.
+      additionalProperties: false
+      properties:
+        type:
+          type: [ string, 'null' ]
+          enum: [ prefix, asn, null ]
+          description: The kind of data to refresh - prefixes or ASNs. Null for both, prefixes first.
+        protocol:
+          type: [ integer, 'null' ]
+          enum: [ 4, 6, null ]
+          description: |
+            The protocol to refresh. Null for both, as the scheduled update does it - which
+            deletes the data of a protocol for which the member is not filtered.
+
+    IrrdbRefresh:
+      type: object
+      title: IrrdbRefresh
+      description: |
+        A member's latest refresh through `POST /member/{cust}/irrdb/refresh`, kept for a week;
+        the next one replaces it. Built by `IrrdbPresenter::refresh()`.
+      required: [ id, state, types, protocols, queued_at, started_at, finished_at, result, error ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [ queued, running, completed, failed, lost ]
+          description: |
+            `lost`: still queued or running an hour after it was queued, when its locks have
+            expired - the process which was to run it never reported back (a queue worker which
+            died, or none running at all).
+        types:
+          type: array
+          items:
+            type: string
+            enum: [ prefix, asn ]
+        protocols:
+          type: array
+          items:
+            type: integer
+            enum: [ 4, 6 ]
+        queued_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [ string, 'null' ]
+          format: date-time
+        finished_at:
+          type: [ string, 'null' ]
+          format: date-time
+        result:
+          type: object
+          description: Per type - null for a type which was not refreshed, or not reached.
+          required: [ prefix, asn ]
+          properties:
+            prefix:
+              oneOf:
+                - $ref: '#/components/schemas/IrrdbTaskResult'
+                - type: 'null'
+            asn:
+              oneOf:
+                - $ref: '#/components/schemas/IrrdbTaskResult'
+                - type: 'null'
+        error:
+          type: [ object, 'null' ]
+          description: Why a `failed` refresh failed.
+          required: [ kind, message ]
+          properties:
+            kind:
+              type: string
+              enum: [ irr_query, configuration, internal ]
+              description: |
+                `irr_query`: bgpq3 / bgpq4 failed or ran into its time limit; `configuration`:
+                the query utility could not be used; `internal`: anything else, described in the
+                application log only.
+            message:
+              type: string
+
+    IrrdbTaskResult:
+      type: object
+      title: IrrdbTaskResult
+      description: What the refresh of one type did, per protocol - null for one not refreshed.
+      required: [ ipv4, ipv6, message, seconds ]
+      properties:
+        ipv4:
+          oneOf:
+            - $ref: '#/components/schemas/IrrdbOutcome'
+            - type: 'null'
+        ipv6:
+          oneOf:
+            - $ref: '#/components/schemas/IrrdbOutcome'
+            - type: 'null'
+        message:
+          type: [ string, 'null' ]
+          description: What the update reported - a protocol cleared, an empty IRRDB answer.
+        seconds:
+          type: object
+          required: [ network, database, processing ]
+          properties:
+            network:
+              type: number
+            database:
+              type: number
+            processing:
+              type: number
+
+    IrrdbOutcome:
+      type: object
+      title: IrrdbOutcome
+      description: |
+        - `updated`: the stored data now matches the IRRDB's answer. `total` entries were in the
+          answer, `added` of them were new, `removed` entries were no longer in it.
+        - `irr_empty`: the IRRDB answered with nothing, so nothing was changed - the update never
+          deletes a member's data on an empty answer.
+        - `cleared`: the member is not filtered for the protocol, so its data for it was deleted,
+          as the scheduled update deletes it. `removed` is null: the update does not count it.
+      required: [ outcome, total, added, removed ]
+      properties:
+        outcome:
+          type: string
+          enum: [ updated, irr_empty, cleared ]
+        total:
+          type: integer
+        added:
+          type: integer
+        removed:
+          type: [ integer, 'null' ]
+
+    IrrdbRefreshConflict:
+      type: object
+      title: IrrdbRefreshConflict
+      required: [ message, reason ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        reason:
+          type: string
+          enum: [ no_irrdb_source, not_rs_filtered, refresh_running, update_in_progress ]
+
+    IrrdbRefreshUnavailable:
+      type: object
+      title: IrrdbRefreshUnavailable
+      required: [ message, reason ]
+      properties:
+        message:
+          type: string
+          description: A human-readable explanation. Not a stable identifier — do not match on it.
+        reason:
+          type: string
+          enum: [ querier_unavailable, cache_unsuitable, irr_query_failed ]
 
     Pong:
       type: object

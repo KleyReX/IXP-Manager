@@ -22,20 +22,38 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Auth, Log, Throwable;
+
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\{
+    Bus,
+    RateLimiter
+};
+use Illuminate\Support\Str;
 
 use IXP\Http\Controllers\Api\V4\Controller;
+use IXP\Http\Requests\Api\V4\Provisioning\RefreshIrrdb;
+
+use IXP\Jobs\Provisioning\RefreshMemberIrrdb;
 
 use IXP\Models\Customer;
 
+use IXP\Support\Provisioning\{
+    IrrdbRefreshRuns,
+    MemberIrrdb
+};
+
 use IXP\Support\Provisioning\Presenters\IrrdbPresenter;
+
+use IXP\Tasks\Irrdb\UpdateDb;
 
 /**
  * Provisioning API - a member's IRRDB data
  *
  * The prefixes and ASNs IXP Manager fetches from a member's IRRDB source with bgpq3 / bgpq4,
  * which the route server filters are built from. The web equivalent is IrrdbController
- * (app/Http/Controllers/Irrdb/IrrdbController.php), whose pages list the entries themselves.
+ * (app/Http/Controllers/Irrdb/IrrdbController.php), whose pages list the entries themselves and
+ * whose update button queues the UpdateIrrdb job - through a GET, which this API does not do.
  *
  * @author     KleyReX
  * @category   APIv4
@@ -45,6 +63,17 @@ use IXP\Support\Provisioning\Presenters\IrrdbPresenter;
  */
 class MemberIrrdbController extends Controller
 {
+    /**
+     * How many refreshes may be started for one member within REFRESH_WINDOW. Each one queries
+     * the IRRDB, which is somebody else's service.
+     */
+    public const int REFRESH_LIMIT = 10;
+
+    /**
+     * The window REFRESH_LIMIT applies to, in seconds.
+     */
+    public const int REFRESH_WINDOW = 3600;
+
     /**
      * A member's IRRDB data: source, query, and how much is stored since when.
      *
@@ -57,5 +86,153 @@ class MemberIrrdbController extends Controller
     public function show( Customer $cust ): JsonResponse
     {
         return response()->json( [ 'irrdb' => IrrdbPresenter::summary( $cust ) ] );
+    }
+
+    /**
+     * Refresh a member's IRRDB data, as the scheduled irrdb:update-* commands do.
+     *
+     * Checked in this order, and refused before anything is started: the member's IRRDB source
+     * and the web UI's rule (409), the installation (503), the limit per member (429), and the
+     * member's update locks (409) - which are then held for the refresh, from here until it
+     * ends (RefreshMemberIrrdb). Only a refresh which was started counts against the limit.
+     *
+     * Then the refresh is handed to the queue - deliberately not inside a transaction: with
+     * QUEUE_CONNECTION=sync it runs right there, and its transactions would become savepoints of
+     * one long transaction of the request. Whether it ran is in its record afterwards, as
+     * FilteredPrefixesController finds out whether its job ran: completed is 200, failed 503 or
+     * 500; still queued, it runs in a worker - 202, with Location for GET member/{cust}/irrdb.
+     *
+     * @param  RefreshIrrdb  $r
+     * @param  Customer      $cust
+     *
+     * @return JsonResponse
+     */
+    public function refresh( RefreshIrrdb $r, Customer $cust ): JsonResponse
+    {
+        if( $refusal = MemberIrrdb::refusal( $cust, $r->protocol() ) ) {
+            return response()->json( [ 'message' => $refusal[ 'message' ], 'reason' => $refusal[ 'reason' ] ], 409 );
+        }
+
+        $runId = (string)Str::uuid();
+        $job   = new RefreshMemberIrrdb( $cust->id, $runId, $r->types(), $r->protocol() );
+
+        if( $unavailable = $job->unavailable() ) {
+            return response()->json( [ 'message' => $unavailable[ 'message' ], 'reason' => $unavailable[ 'reason' ] ], 503 );
+        }
+
+        $key = 'provisioning-api:irrdb-refresh-limit:' . $cust->id;
+
+        if( RateLimiter::tooManyAttempts( $key, self::REFRESH_LIMIT ) ) {
+            $retryAfter = RateLimiter::availableIn( $key );
+
+            return response()->json( [
+                'message' => 'The IRRDB data of this member has been refreshed ' . self::REFRESH_LIMIT
+                    . " times within the last hour already. Try again in {$retryAfter} seconds. Nothing was started.",
+            ], 429 )->header( 'Retry-After', (string)$retryAfter );
+        }
+
+        $locks = [];
+
+        foreach( $r->types() as $type ) {
+            // not null: unavailable() has made sure that the cache can lock
+            $lock = UpdateDb::lockFor( $cust, $type, $runId );
+
+            if( $lock !== null && !$lock->get() ) {
+                foreach( $locks as $l ) {
+                    $l?->release();
+                }
+
+                return $this->busy( $cust, $type );
+            }
+
+            $locks[] = $lock;
+        }
+
+        RateLimiter::hit( $key, self::REFRESH_WINDOW );
+
+        IrrdbRefreshRuns::queued( $cust, $runId, $r->types(), $r->protocols(), Auth::user()->username );
+
+        Log::notice( "Provisioning API: IRRDB refresh {$runId} (" . implode( '+', $r->types() ) . ', IPv'
+            . implode( '+', $r->protocols() ) . ') of ' . config( 'ixp_fe.lang.customer.one' )
+            . " {$cust->name} (id {$cust->id}) requested as " . Auth::user()->username );
+
+        try {
+            Bus::dispatch( $job );
+        } catch( Throwable $e ) {
+            Log::error( "Provisioning API: IRRDB refresh {$runId} could not be handed to the queue: "
+                . get_class( $e ) . ': ' . $e->getMessage() );
+
+            IrrdbRefreshRuns::failed( $cust->id, $runId, 'internal', 'The refresh could not be handed to the queue - see the application log.' );
+            $job->releaseLocks();
+
+            return response()->json( [
+                'message' => 'The IRRDB refresh could not be handed to the queue, so it did not start. The application log says why.',
+            ], 500 );
+        }
+
+        $run = IrrdbRefreshRuns::latest( $cust->id );
+
+        if( ( $run[ 'id' ] ?? null ) === $runId && $run[ 'state' ] === 'completed' ) {
+            return response()->json( [ 'irrdb' => IrrdbPresenter::summary( $cust ) ] );
+        }
+
+        if( ( $run[ 'id' ] ?? null ) === $runId && $run[ 'state' ] === 'failed' ) {
+            return $this->failure( $cust, $run[ 'error' ] );
+        }
+
+        return response()->json( [ 'irrdb' => IrrdbPresenter::summary( $cust ) ], 202 )
+            ->header( 'Location', route( 'api-v4-provisioning@member-irrdb-show', [ 'cust' => $cust->id ] ) )
+            ->header( 'Retry-After', '10' );
+    }
+
+    /**
+     * The 409 for a member whose IRRDB data of the given type is being updated already.
+     *
+     * @param  Customer  $cust
+     * @param  string    $type
+     *
+     * @return JsonResponse
+     */
+    private function busy( Customer $cust, string $type ): JsonResponse
+    {
+        $run = IrrdbPresenter::refresh( IrrdbRefreshRuns::latest( $cust->id ) );
+
+        if( $run !== null && in_array( $run[ 'state' ], [ 'queued', 'running' ], true ) ) {
+            return response()->json( [
+                'message' => "IRRDB refresh {$run['id']} of this member is {$run['state']} since "
+                    . ( $run[ 'started_at' ] ?? $run[ 'queued_at' ] ) . ". GET member/{$cust->id}/irrdb tells when it has ended. "
+                    . 'Nothing was started.',
+                'reason'  => 'refresh_running',
+            ], 409 );
+        }
+
+        return response()->json( [
+            'message' => "Another process - the scheduled irrdb:update-{$type}-db, the web UI or a manual run - is "
+                . "updating this member's IRRDB {$type} data right now. Nothing was started; try again in a few minutes.",
+            'reason'  => 'update_in_progress',
+        ], 409 );
+    }
+
+    /**
+     * The answer for a refresh which ran in the request and failed.
+     *
+     * What it updated before it failed stays updated: every protocol of every type is a
+     * transaction of its own.
+     *
+     * @param  Customer                                    $cust
+     * @param  array{kind: string, message: string}|null   $error
+     *
+     * @return JsonResponse
+     */
+    private function failure( Customer $cust, ?array $error ): JsonResponse
+    {
+        $message = 'The IRRDB refresh failed: ' . rtrim( $error[ 'message' ] ?? 'unknown error', '.' )
+            . ". GET member/{$cust->id}/irrdb shows what it had updated before.";
+
+        return match( $error[ 'kind' ] ?? 'internal' ) {
+            'irr_query'     => response()->json( [ 'message' => $message, 'reason' => 'irr_query_failed' ], 503 ),
+            'configuration' => response()->json( [ 'message' => $message, 'reason' => 'querier_unavailable' ], 503 ),
+            default         => response()->json( [ 'message' => $message ], 500 ),
+        };
     }
 }

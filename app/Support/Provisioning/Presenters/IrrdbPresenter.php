@@ -22,13 +22,20 @@ namespace IXP\Support\Provisioning\Presenters;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Illuminate\Support\Carbon;
+
 use IXP\Models\{
     Customer,
     IrrdbAsn,
     IrrdbPrefix
 };
 
-use IXP\Support\Provisioning\MemberIrrdb;
+use IXP\Support\Provisioning\{
+    IrrdbRefreshRuns,
+    MemberIrrdb
+};
+
+use IXP\Tasks\Irrdb\UpdateDb;
 
 /**
  * Provisioning API - a member's IRRDB data
@@ -38,6 +45,9 @@ use IXP\Support\Provisioning\MemberIrrdb;
  * and per kind and protocol how many prefixes and ASNs are stored and when they were last
  * updated. The stored entries themselves are not listed - a member can have hundreds of
  * thousands; the web UI lists them.
+ *
+ * And the member's latest refresh through POST member/{cust}/irrdb/refresh, from the record
+ * IrrdbRefreshRuns keeps: its state and, per kind and protocol, its outcome.
  *
  * @author     KleyReX
  * @category   APIv4
@@ -84,6 +94,92 @@ final class IrrdbPresenter
             'query'     => MemberIrrdb::query( $c ),
             'prefix'    => $stored[ 'prefix' ],
             'asn'       => $stored[ 'asn' ],
+            'refresh'   => self::refresh( IrrdbRefreshRuns::latest( $c->id ) ),
         ];
+    }
+
+    /**
+     * A refresh as IrrdbRefreshRuns records it, or null for none.
+     *
+     * A refresh which is still queued or running when its locks have expired
+     * (UpdateDb::LOCK_SECONDS after it was queued) is `lost`: the process which was to run it
+     * never reported back - a queue worker which died, or none running at all.
+     *
+     * @param  array<string,mixed>|null  $run
+     *
+     * @return array<string,mixed>|null
+     */
+    public static function refresh( ?array $run ): ?array
+    {
+        if( $run === null ) {
+            return null;
+        }
+
+        $state = $run[ 'state' ];
+
+        if( in_array( $state, [ 'queued', 'running' ], true )
+            && Carbon::parse( $run[ 'queued_at' ] )->addSeconds( UpdateDb::LOCK_SECONDS )->isPast() ) {
+            $state = 'lost';
+        }
+
+        return [
+            'id'            => $run[ 'id' ],
+            'state'         => $state,
+            'types'         => $run[ 'types' ],
+            'protocols'     => $run[ 'protocols' ],
+            'queued_at'     => $run[ 'queued_at' ],
+            'started_at'    => $run[ 'started_at' ],
+            'finished_at'   => $run[ 'finished_at' ],
+            'result'        => $run[ 'result' ],
+            'error'         => $run[ 'error' ],
+        ];
+    }
+
+    /**
+     * The outcome of one IRRDB task (UpdatePrefixDb / UpdateAsnDb) from its result array, per
+     * protocol - null for a protocol which was not refreshed:
+     *
+     *   - `updated`: the IRRDB answered and the stored data now matches the answer. `total` is
+     *     the number of entries in the answer, `added` and `removed` how many were new and how
+     *     many were no longer in it;
+     *   - `irr_empty`: the IRRDB answered with nothing. Nothing was changed - the task does not
+     *     delete a member's data on an empty answer, but alerts (see `message`);
+     *   - `cleared`: the member is not filtered for the protocol, so its data for the protocol
+     *     was deleted, as the scheduled update deletes it. How many entries that removed, the
+     *     task does not report.
+     *
+     * The task's lists of new and removed entries are not taken over: a large member has
+     * hundreds of thousands.
+     *
+     * @param  array<string,mixed>  $r          The task's result
+     * @param  array<int,int>       $protocols  The protocols refreshed
+     *
+     * @return array<string,mixed>
+     */
+    public static function taskResult( array $r, array $protocols ): array
+    {
+        $out = [];
+
+        foreach( MemberIrrdb::PROTOCOLS as $p ) {
+            $v = $r[ "v{$p}" ];
+
+            $out[ "ipv{$p}" ] = match( true ) {
+                !in_array( $p, $protocols, true )   => null,
+                !$v[ 'dbUpdated' ]                  => [ 'outcome' => 'irr_empty', 'total' => 0, 'added' => 0, 'removed' => 0 ],
+                $v[ 'count' ] > 0                   => [ 'outcome' => 'updated', 'total' => $v[ 'count' ],
+                                                         'added' => count( $v[ 'new' ] ), 'removed' => count( $v[ 'stale' ] ) ],
+                default                             => [ 'outcome' => 'cleared', 'total' => 0, 'added' => 0, 'removed' => null ],
+            };
+        }
+
+        $out[ 'message' ] = is_string( $r[ 'msg' ] ) && trim( $r[ 'msg' ] ) !== '' ? trim( $r[ 'msg' ] ) : null;
+
+        $out[ 'seconds' ] = [
+            'network'    => round( (float)$r[ 'netTime' ], 3 ),
+            'database'   => round( (float)$r[ 'dbTime' ], 3 ),
+            'processing' => round( (float)$r[ 'procTime' ], 3 ),
+        ];
+
+        return $out;
     }
 }

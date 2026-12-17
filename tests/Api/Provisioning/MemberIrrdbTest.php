@@ -76,6 +76,7 @@ class MemberIrrdbTest extends TestCase
                     'ipv4' => [ 'count' => 2, 'updated_at' => Carbon::parse( '2026-12-02 11:00:00' )->toIso8601String() ],
                     'ipv6' => [ 'count' => 0, 'updated_at' => null ],
                 ],
+                'refresh'  => null,
             ] ] );
     }
 

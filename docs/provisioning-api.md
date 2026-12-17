@@ -152,8 +152,13 @@ Four operational points:
   id, `409` for a conflict which is not a validation problem: the state a record is in refuses
   the change, with a `message` saying why (a billing change for a member whose billing its
   reseller manages, the last port of a connection), or another request won a race. A refused
-  request writes nothing. A `409` which a caller has to tell apart from the others carries a
-  `reason` as well (`asn_in_use`, `asn_locked`).
+  request writes nothing.
+- `202` for a request which queued a job rather than doing the work itself, with `Location`
+  where to follow it (`POST /member/{cust}/irrdb/refresh` on an installation with a queue
+  worker). `503` when the installation, or a service it relies on - the mail server, bgpq3 /
+  bgpq4 and the IRRDB - cannot do what was asked; `500` only for the unexpected.
+- Where a caller has to tell several `409` or `503` of an endpoint apart, the body carries
+  `reason` next to `message`: a fixed snake_case word, listed with the endpoint.
 - Booleans in a query string are `1` or `0`: Laravel's `boolean` rule refuses the words `true`
   and `false` there. `current` on `GET /member` takes both forms; `active` on `GET /switch`,
   `GET /patch-panel` and `GET /patch-panel-port` also takes `all`.
@@ -1863,6 +1868,7 @@ and `warnings` as well; both are empty unless the change notification failed.
 
 ```http
 GET  /admin/api/v4/provisioning/member/{cust}/irrdb
+POST /admin/api/v4/provisioning/member/{cust}/irrdb/refresh
 ```
 
 The prefixes and ASNs IXP Manager fetches for a member from its IRRDB source with bgpq3 or
@@ -1901,6 +1907,112 @@ lists them per member and protocol.
 
 The entries themselves are not listed - a member can have hundreds of thousands. The web UI
 lists them.
+
+### Refreshing a member's IRRDB data
+
+`POST /member/{cust}/irrdb/refresh` fetches a member's prefixes and ASNs again, at once, rather
+than at the next run of the scheduled update - after its `peeringmacro`, `peeringmacrov6`,
+`autsys` or `irrdb` has been changed (`PATCH /member/{cust}`), or after IRRDB filtering has been
+switched on for it (`irrdbfilter` on a VLAN interface). It runs the update the scheduled
+commands and the web UI's update button run - the same code, unchanged: the query, the
+comparison with what is stored, the guard against an empty answer, the route server cache and
+`irrdb_update_logs`.
+
+```json
+{ "type": "prefix", "protocol": 6 }
+```
+
+Both fields are optional: `type` is `prefix` or `asn`, `protocol` is `4` or `6`; left out or
+null, each means both, as the scheduled update does it. A key the endpoint does not know is a
+`422`: a misspelt `protocol` would otherwise widen the refresh to both protocols - and
+refreshing both deletes the data of a protocol for which the member is not filtered, as the
+scheduled update deletes it.
+
+**Where it runs depends on the installation**, not on the request:
+
+- With `QUEUE_CONNECTION=sync` - the default, and how the web UI's update button works without
+  a queue worker - the refresh runs in the request. The answer is `200` with the member's IRRDB
+  data, the refresh included, or the failure (below).
+- With a queue worker (`redis` with Horizon, say), the refresh is queued. The answer is `202`
+  with the same body, `refresh.state` `queued`, `Location` pointing at `GET /member/{cust}/irrdb`
+  and `Retry-After: 10`. Poll that until `refresh.state` is `completed` or `failed`.
+
+`GET /member/{cust}/irrdb` reports the member's latest refresh through this endpoint in
+`refresh`, or null if there was none in the past week:
+
+```json
+"refresh": { "id": "9b1f6c1e-3f0e-4d0a-9a51-2f4c8e1d7b20", "state": "completed",
+    "types": [ "prefix", "asn" ], "protocols": [ 4, 6 ],
+    "queued_at": "2026-12-17T10:15:02+00:00", "started_at": "2026-12-17T10:15:02+00:00",
+    "finished_at": "2026-12-17T10:15:09+00:00",
+    "result": {
+      "prefix": { "ipv4": { "outcome": "updated", "total": 1843, "added": 3, "removed": 1 },
+                  "ipv6": { "outcome": "cleared", "total": 0, "added": 0, "removed": null },
+                  "message": "Example not a RS client or IRRDB filtered for IPv6. IPv6 prefixes, if any, wiped from database.",
+                  "seconds": { "network": 5.912, "database": 0.844, "processing": 0.051 } },
+      "asn": { ... } },
+    "error": null }
+```
+
+- `state`: `queued`, `running`, `completed`, `failed` - or `lost`: still queued or running an
+  hour after it was queued, when its locks have expired. The process which was to run it never
+  reported back: a queue worker which died, or none running at all. Start another one.
+- `result`, per type - null for a type which was not refreshed or not reached - and per
+  protocol - null for one which was not refreshed: `updated` (the stored data now matches the
+  IRRDB; `total` entries in the answer, `added` new, `removed` no longer there), `irr_empty`
+  (the IRRDB answered with nothing, so nothing was changed - the update never deletes a
+  member's data on an empty answer; `message` says so when there was data to keep) or
+  `cleared` (the member is not filtered for the protocol, so its data for it was deleted; the
+  update does not count how much).
+- `error`: null, or `kind` - `irr_query` (bgpq3 / bgpq4 failed, or ran into its time limit of 60
+  seconds per query), `configuration` or `internal` - and `message`. An internal error is
+  described in the application log only.
+- **What completed stays.** Every protocol of every type is a transaction of its own, so a
+  refresh which fails half-way keeps what it did before - `result` shows it, and `updated_at`
+  next to the counts.
+
+The record is kept in the cache, one per member, for a week; a member's next refresh replaces
+it. There is no history: what a refresh changed lasts in the data and in `updated_at`.
+
+Refused before anything is started, in this order:
+
+- `409` with `reason` `no_irrdb_source`: the member has no IRRDB source, so there is nothing to
+  query - the update would delete what is stored instead. The web UI does not check this.
+- `409` with `reason` `not_rs_filtered`: the member is not a route server client over the
+  protocol - over either, without one - with IRRDB filtering. The web UI's rule and message.
+- `503` with `reason` `querier_unavailable`: `IXP_IRRDB_UTILITY` is `none` or unknown, or the
+  executable of bgpq3 / bgpq4 cannot be found; or `cache_unsuitable`: the cache is not a
+  persistent one or cannot provide locks (see *Concurrency*).
+- `429` with `Retry-After`: 10 refreshes of this member have been started within the last
+  hour. Each one queries the IRRDB, which is somebody else's service. Refused requests do not
+  count.
+- `409` with `reason` `refresh_running`: a refresh of this member through this endpoint is
+  queued or running; the message names it. Or `update_in_progress`: the scheduled update, the
+  web UI or a manual run is updating the member's data of that type right now.
+
+Run in the request, a refresh which fails is `503` with `reason` `irr_query_failed` (or
+`querier_unavailable`, should bgpq3 / bgpq4 have become unusable in between), or `500` for an
+internal error; the message says what failed, `GET /member/{cust}/irrdb` what was done before.
+A queue which refuses the job - `QUEUE_CONNECTION=database` without the `jobs` table, which
+IXP Manager does not create - is a `500` as well, and nothing was started.
+
+**Large members.** Run in the request, a refresh takes as long as the update takes from the
+scheduler - for an AS-SET with hundreds of thousands of prefixes, minutes, and as much memory.
+A web server's time and memory limits are usually tighter than the command line's: the request
+can fail where the scheduled update succeeds. Such a refresh is recorded as `failed`, and its
+locks are released. An installation which refreshes very large members through this endpoint
+runs a queue worker. If the caller gives up waiting, the refresh still runs to its end; `GET
+/member/{cust}/irrdb` reports it.
+
+**In a queue worker** the job is tried once - a failed refresh is reported, not repeated
+against the IRRDB - and may run for an hour (the lifetime of its locks) instead of the worker's
+default of 60 seconds. A queue delivers a job again when it has not finished within its
+connection's `retry_after` - 90 seconds in `config/queue.php`, which a large member exceeds. The
+refresh ignores that second delivery and runs on, but it leaves an entry in `failed_jobs`
+(`MaxAttemptsExceededException`) which can be disregarded.
+
+No webhook events: the stored prefixes and ASNs are not among the resources webhooks report,
+and nothing in the member's representation changes.
 
 ## Reference data
 
@@ -2667,6 +2779,18 @@ adds at the same moment - it takes no lock - reaches the unique key first: `409`
 transaction as the insert, so under MySQL's default isolation level (REPEATABLE READ) the second
 of two simultaneous requests for the same new source waits for the first and then finds its row.
 
+**IRRDB refreshes.** The scheduled `irrdb:update-prefix-db` and `irrdb:update-asn-db`, the web
+UI's update button and `POST /member/{cust}/irrdb/refresh` share one lock per member and kind of
+data (prefixes, ASNs), so that two updates of the same data do not run at once and trip over
+each other's inserts. The scheduled update skips a member whose data is being updated, with a
+warning, and catches up at its next run. A refresh through this API takes the locks before it
+is queued and holds them until it has ended, so a second refresh, or a refresh while the
+scheduled update is at the member, is a `409`. The locks are cache locks - they have to hold
+across the web server, the scheduler and a queue worker - and expire after an hour should the
+process holding them die. That needs a cache which can lock across processes: a `file` cache
+works on one server (the web server and the scheduler both need to write to its directory),
+`redis` or `memcached` across several; without one the refresh is a `503`.
+
 **Offboarding.** An offboarding locks the member's row first, then its connections in id order. A second
 offboarding of the same member waits, and then finds nothing left to do. A connection ordered for
 the member at the same moment waits for the offboarding as well - its insert takes a shared lock
@@ -2730,7 +2854,15 @@ the same moment queues rather than deadlocks.
   caller's choice: the API lists what is there and applies no rule of preference.
 - **No list of a member's IRRDB entries.** `GET /member/{cust}/irrdb` counts the prefixes and
   ASNs stored for a member, but does not list them - a member can have hundreds of thousands.
-  The web UI lists them.
+  The web UI lists them. For the same reason a refresh reports how many entries it added and
+  removed, not which.
+- **No refresh of every member's IRRDB data, and no history of refreshes.** The scheduled
+  update refreshes every member; `POST /member/{cust}/irrdb/refresh` is for the one whose
+  macro, AS number, source or filtering has just changed, and is limited per member. Only a
+  member's latest refresh is reported, for a week.
+- **No IRRDB refresh as part of another request.** `PATCH /member/{cust}` and `POST /onboarding`
+  do not refresh the member's IRRDB data - they stay quick and transactional, and an IRRDB
+  query can take minutes. The caller sends the refresh after them.
 
 ## Webhooks
 
@@ -2742,7 +2874,7 @@ staff and member users in the web UI - is described in
 ## Machine-readable specification
 
 `docs/provisioning-api.openapi.yaml` — OpenAPI 3.1, hand written, no generator package and no
-build step. 44 paths with 67 operations, 99 schemas, every field derived from the controllers,
+build step. 45 paths with 68 operations, 105 schemas, every field derived from the controllers,
 the presenters and the merged validation rules rather than from this prose. Its tags follow the
 sections above.
 
@@ -2758,7 +2890,7 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   same moment; a username or a member link taken in the meantime; another request for the same AS
   number which held its lock for too long (`reason: asn_locked`, at `POST /member`, `/onboarding`
   and `PATCH /member/{cust}`); an address added to a pool by the web UI at the same moment
-  (`reason: concurrent_insert`).
+  (`reason: concurrent_insert`); an IRRDB refresh of a member whose data is being updated already.
 - **The state of a record refusing the change**: a reused onboarding reference whose member has
   since been deleted, or which another order or another user's key recorded; a connection of a
   core bundle (`DELETE` and `PATCH /connection/{vi}`, adding a port or a VLAN interface); the LAG
@@ -2768,4 +2900,4 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   while the API does not manage superusers; an AS number which other members hold, under
   `duplicate_asn` (`reason: asn_in_use`, at `POST /member`, `/onboarding` and
   `PATCH /member/{cust}`); billing managed by a reseller; a welcome email
-  to a disabled user or one without an address, or with an address no mail can be sent to; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; addresses a pool holds already, without `skip` (`reason: addresses_exist`); and anything which would lock the API key out.
+  to a disabled user or one without an address, or with an address no mail can be sent to; an internal member, or a connection of the member in a core bundle, at `POST /member/{cust}/offboard`; addresses a pool holds already, without `skip` (`reason: addresses_exist`); a member without an IRRDB source or IRRDB filtering at `POST /member/{cust}/irrdb/refresh`; and anything which would lock the API key out.

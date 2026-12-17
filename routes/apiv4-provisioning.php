@@ -163,4 +163,5 @@ Route::get( 'patch-panel/{pp}', 'PatchPanelController@show'      )->name( 'api-v
 Route::get( 'patch-panel-port', 'PatchPanelPortController@index' )->name( 'api-v4-provisioning@patch-panel-ports' );
 
 // ---- irrdb ----------------------------------------------------------------
-Route::get( 'member/{cust}/irrdb', 'MemberIrrdbController@show' )->name( 'api-v4-provisioning@member-irrdb-show' );
+Route::get(  'member/{cust}/irrdb',         'MemberIrrdbController@show'    )->name( 'api-v4-provisioning@member-irrdb-show'    );
+Route::post( 'member/{cust}/irrdb/refresh', 'MemberIrrdbController@refresh' )->name( 'api-v4-provisioning@member-irrdb-refresh' );
