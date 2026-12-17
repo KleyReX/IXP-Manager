@@ -1003,9 +1003,9 @@ its billing contacts all of them. The filter reads the stored group links, confi
 - **`POST` is not idempotent.** A caller which times out and retries creates a second contact.
   List the member's contacts before retrying.
 - **`position` is cut to 50 characters.** The web rule allows 255, but the column is
-  `varchar(50)` and the database connection runs with strict mode off, so on v7.4 the excess is
-  silently dropped rather than refused. In the same way `email` is validated without a length
-  limit for a `varchar(255)` column, and `creator` keeps the first 32 characters of a username.
+  `varchar(50)` and the database connection runs with strict mode off, so the excess is silently
+  dropped rather than refused. In the same way `email` is validated without a length limit for a
+  `varchar(255)` column, and `creator` keeps the first 32 characters of a username.
 - **`409`** comes only from a race with a change made in the web UI at the same moment: the API
   serialises its own changes of one contact on a row lock, the web takes none. Nothing was
   written; read the contact again and retry.

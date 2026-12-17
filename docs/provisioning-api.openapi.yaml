@@ -5716,7 +5716,7 @@ paths:
               example:
                 pong: true
                 user: provisioning
-                version: 7.4.1
+                version: 7.5.0
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -9316,8 +9316,8 @@ components:
           maxLength: 255
           description: |
             The web rule accepts up to 255 characters, but the `contact.position` column is
-            `varchar(50)` and the database connection runs with strict mode off: on v7.4
-            anything beyond 50 characters is **silently cut to 50**. Send at most 50.
+            `varchar(50)` and the database connection runs with strict mode off: anything beyond
+            50 characters is **silently cut to 50**. Send at most 50.
         email:
           type: [ string, 'null' ]
           format: email
