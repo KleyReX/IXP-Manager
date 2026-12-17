@@ -46,11 +46,11 @@ use IXP\Models\Vlan;
  *   - the subnet-router anycast address of an IPv6 network of /126 or shorter, its first
  *     address (RFC 4291 2.6.1). A /127 has none (RFC 6164), a /128 is one host.
  *
- * The networks are the VLAN's network information (`networkinfo`): every row of the family,
- * as the schema permits several. A row which is not a network - an address that cannot be
- * read, a prefix length out of range - excludes nothing and is logged. A VLAN without network
- * information excludes nothing on this account. A host address in the row is masked to its
- * network, as the web's IPTools does.
+ * The networks are the VLAN's network information (`networkinfo`, which GET vlan/{vlan}
+ * reports): every row of the family, as the schema permits several. A row which is not a
+ * network - an address that cannot be read, a prefix length out of range - excludes nothing and
+ * is logged. A VLAN without network information excludes nothing on this account. A host
+ * address in the row is masked to its network, as the web's IPTools does.
  *
  * Nor does `"auto"` hand out an address the pool holds more than once, in different notations
  * (`2001:db8::5` and `2001:0db8:0:0::5`). The web's setIp() adds such a row when an operator
