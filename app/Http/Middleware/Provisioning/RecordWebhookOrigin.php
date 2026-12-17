@@ -72,9 +72,10 @@ class RecordWebhookOrigin
     public const string HEADER = 'X-Correlation-Id';
 
     /**
-     * What a correlation id may look like.
+     * What a correlation id may look like. Anchored with \z: `$` would also match before a
+     * trailing newline.
      */
-    public const string PATTERN = '/^[A-Za-z0-9._:-]{1,100}$/';
+    public const string PATTERN = '/^[A-Za-z0-9._:-]{1,100}\z/';
 
     /**
      * @param  Request  $r

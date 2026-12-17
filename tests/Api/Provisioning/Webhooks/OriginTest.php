@@ -212,7 +212,7 @@ class OriginTest extends TestCase
                 $this->enableWebhooks();
             }
 
-            foreach( [ 'has spaces', str_repeat( 'x', 101 ), 'semi;colon', "new\nline" ] as $i => $bad ) {
+            foreach( [ 'has spaces', str_repeat( 'x', 101 ), 'semi;colon', "new\nline", "trailing\n", "trailing\r\n" ] as $i => $bad ) {
                 $this->provisioningWith( 'POST', 'member', $this->memberPayload( "whbad{$i}" ), [ 'X-Correlation-Id' => $bad ] )
                     ->assertStatus( 422 )
                     ->assertJsonValidationErrors( [ 'X-Correlation-Id' ] );
