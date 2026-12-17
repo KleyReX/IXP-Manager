@@ -2309,6 +2309,10 @@ if set:
   timeouts beyond it.
 - `503` with `reason` `snmp_error`: the switch answered a request the poll cannot do without with
   an error; the message names the OID.
+- `503` with `reason` `inconsistent_data`: the switch answered with tables which do not fit
+  together - an interface in one walk and not in the next, as when one is added or removed while
+  the poll reads them. A port the poll had just added for a new interface can be left without its
+  name until the repeat.
 
 A poll which stops goes no further than the port it was reading - nothing is read after the
 stop, not even what the poll had read already. That port is saved with what had been read of it:

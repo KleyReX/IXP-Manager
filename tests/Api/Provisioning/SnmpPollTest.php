@@ -698,6 +698,54 @@ class SnmpPollTest extends TestCase
     }
 
     /**
+     * A switch whose tables do not fit together - an interface in ifIndex without its
+     * ifLastChange, as when one is added or removed between two requests - is a 503 as well. What
+     * the poll had written by then stays - the port of the new interface, added before it was
+     * read, included - and is logged; a repeat completes it.
+     */
+    public function testTablesWhichDoNotFitTogetherAreA503(): void
+    {
+        Log::spy();
+
+        $script = self::ifMib( self::interfaces() );
+        unset( $script[ Iface::OID_IF_LAST_CHANGE ][ 3 ] );
+        $this->fakeSnmp( $script );
+
+        $before  = $this->stored();
+        $message = 'Switch snmp-test-sw answered the SNMP requests of the poll with tables which do not fit together - an '
+            . 'interface added or removed while they were read, say. The poll stopped there.';
+
+        $this->poll( $this->switch, [ 'dry_run' => true ] )->assertStatus( 503 )->assertExactJson( [
+            'message' => $message . ' Nothing was changed.',
+            'reason'  => 'inconsistent_data',
+        ] );
+
+        $this->assertEquals( $before, $this->stored() );
+        Log::shouldNotHaveReceived( 'warning' );
+
+        $this->poll( $this->switch )->assertStatus( 503 )->assertExactJson( [
+            'message' => $message . ' What the poll had written by then stays: repeat it once the switch answers consistently, '
+                . 'which completes it.',
+            'reason'  => 'inconsistent_data',
+        ] );
+
+        Log::shouldHaveReceived( 'warning' )->once()->with( "Provisioning API: SNMP poll of switch snmp-test-sw (id {$this->switch->id}) "
+            . 'stopped (inconsistent_data) after it had begun to write, as travis' );
+
+        $three = SwitchPort::where( 'switchid', $this->switch->id )->where( 'ifIndex', 3 )->firstOrFail();
+        $this->assertNull( $three->name );
+
+        $this->fakeSnmp( self::ifMib( self::interfaces() ) );
+
+        $this->poll( $this->switch )->assertOk()
+            ->assertJsonPath( 'counts.new', 0 )
+            ->assertJsonPath( 'changed.0.id', $three->id )
+            ->assertJsonPath( 'changed.0.previous', [ 'name' => null, 'if_name' => null ] );
+
+        $this->assertSame( 'Ethernet3/1.501', $three->fresh()->name );
+    }
+
+    /**
      * Once the deadline has passed, no further request is sent: 503.
      */
     public function testThePollStopsAtTheDeadline(): void

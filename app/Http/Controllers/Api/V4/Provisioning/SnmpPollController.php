@@ -22,7 +22,7 @@ namespace IXP\Http\Controllers\Api\V4\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
-use Auth, Log;
+use Auth, ErrorException, Log;
 
 use Illuminate\Http\JsonResponse;
 
@@ -66,6 +66,11 @@ use OSS_SNMP\Exception as SnmpException;
  */
 class SnmpPollController extends Controller
 {
+    /**
+     * Why a poll stopped: the switch's tables did not fit together.
+     */
+    private const string INCONSISTENT_DATA = 'inconsistent_data';
+
     /**
      * Poll a switch and its ports.
      *
@@ -150,7 +155,10 @@ class SnmpPollController extends Controller
      *
      * @return JsonResponse
      *
-     * @throws SnmpPollRefusal  503 when the poll stopped
+     * @throws SnmpPollRefusal  503 when the poll stopped - also where the switch's tables do not
+     *                          fit together: an index one walk reported and another did not
+     *                          makes the poll's code raise a warning, which Laravel throws as
+     *                          an ErrorException
      */
     private function run( Switcher $switch, BoundedSnmp $host, bool $dryRun ): JsonResponse
     {
@@ -173,6 +181,8 @@ class SnmpPollController extends Controller
             }
         } catch( SnmpException $e ) {
             throw $this->stopped( $switch, $host->aborted() ?? 'snmp_error', $written, $e->getMessage() );
+        } catch( ErrorException ) {
+            throw $this->stopped( $switch, $host->aborted() ?? self::INCONSISTENT_DATA, $written );
         }
 
         if( ( $aborted = $host->aborted() ) !== null ) {
@@ -194,7 +204,7 @@ class SnmpPollController extends Controller
      * The 503 of a poll which stopped - and, if it had written anything by then, a line in the log.
      *
      * @param  Switcher     $switch
-     * @param  string       $reason   `no_response`, `deadline` or `snmp_error`
+     * @param  string       $reason   `no_response`, `deadline`, `snmp_error` or `inconsistent_data`
      * @param  bool         $written  whether the poll had written anything
      * @param  string|null  $error    what OSS_SNMP reported - it names the OID, never the community
      *
@@ -208,6 +218,8 @@ class SnmpPollController extends Controller
                 . 'does not accept the community, or a filter drops the requests. The poll stopped there.',
             BoundedSnmp::DEADLINE    => "The SNMP poll of switch {$switch->name} stopped after "
                 . SnmpHostFactory::deadline() . ' seconds (IXP_API_PROVISIONING_SNMP_POLL_DEADLINE).',
+            self::INCONSISTENT_DATA  => "Switch {$switch->name} answered the SNMP requests of the poll with tables which "
+                . 'do not fit together - an interface added or removed while they were read, say. The poll stopped there.',
             default                  => "Switch {$switch->name} answered an SNMP request with an error"
                 . ( $error === null ? '.' : ': ' . rtrim( $error, '.' ) . '.' ),
         };
@@ -216,7 +228,8 @@ class SnmpPollController extends Controller
             Log::warning( "Provisioning API: SNMP poll of switch {$switch->name} (id {$switch->id}) stopped ({$reason}) "
                 . 'after it had begun to write, as ' . Auth::user()->username );
 
-            $message .= ' What the poll had written by then stays: repeat it once the switch answers, which completes it.';
+            $message .= ' What the poll had written by then stays: repeat it once the switch answers'
+                . ( $reason === self::INCONSISTENT_DATA ? ' consistently' : '' ) . ', which completes it.';
         } else {
             $message .= ' Nothing was changed.';
         }
