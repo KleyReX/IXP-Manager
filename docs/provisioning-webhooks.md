@@ -178,7 +178,10 @@ on at `IXP_WEBHOOKS_MAX_AGE_HOURS` - and the next event rejected is held in turn
 events merely of no use to the receiver, such as the ports of a new switch, would therefore stop
 the queue for days. Once the receiver accepts the held event, `php artisan webhooks:retry --now`
 sends it at once rather than at its next scheduled attempt; the events rejected before it are
-dead letters (`webhooks:retry --failed`).
+dead letters (`webhooks:retry --failed`). If instead the receiver is right to reject the held
+event, `php artisan webhooks:give-up` gives it up at once. An event given up that way does not
+count as a rejection: the next events the receiver rejects are given up at once again, until
+three in a row hold the queue anew.
 
 ## The envelope
 
@@ -508,7 +511,10 @@ other event, answer `2xx`, change nothing.
   retry, nothing younger is sent; once it is delivered or given up on, the queue moves on. Events
   can therefore arrive out of order only after a dead letter, or when `webhooks:retry` re-sends
   an old one. Once the receiver is back after a long outage, `php artisan webhooks:retry --now`
-  makes the waiting retry due at once rather than at its scheduled time.
+  makes the waiting retry due at once rather than at its scheduled time. An event the receiver
+  fails on every time holds up everything behind it until it is given up on;
+  `php artisan webhooks:give-up` does that at once. Events which waited behind it for longer than
+  `IXP_WEBHOOKS_MAX_AGE_HOURS` still get an attempt each, and are given up only if it fails.
 - Within the same resource, a higher `sequence` always describes a state at least as recent: the
   events of concurrent units are recorded one after the other, each with the state at its
   recording. **Apply an event only if its `sequence` is higher than the last one applied for that
@@ -555,6 +561,7 @@ it would act on the echo of its own writes. The contract:
 | `webhooks:deliver [--endpoint=] [--limit=1000] [--time=50]` | Delivers what is due. Scheduled every minute (in the background, without overlapping). Also turns into events the changes of units of work whose process died after committing, once they are five minutes old; a unit still running is left alone however long it runs (MySQL/MariaDB named locks). |
 | `webhooks:status [--check] [--max-wait=15]` | Configuration problems, deliveries per status, the oldest undelivered event and its last error, the last delivery. With `--check` the exit code is 1 when an endpoint is misconfigured, an event was given up on, the receiver rejects every event, or the oldest undelivered event has waited longer than `--max-wait` minutes - for monitoring. |
 | `webhooks:retry {delivery*} [--failed] [--skipped] [--now] [--endpoint=] [--since=]` | Puts deliveries back into the queue, afresh: no attempts, due now, a new age window. With `--now` instead: makes the deliveries waiting for their next attempt due at once, keeping their attempts and age - once a receiver is back after an outage, rather than waiting for the head's next attempt (up to a day) with everything behind it. |
+| `webhooks:give-up [endpoint] [--delivery=] [--dry-run] [--force]` | Gives up the delivery an endpoint's queue is waiting for - the oldest undelivered event, as `webhooks:status` shows it - so that the events behind it go out: status `failed`, a dead letter like any other, which `webhooks:retry` can put back. For an event the receiver will never take; while the receiver is down or rejects every event, fix the receiver instead. Shows the delivery and asks first, unless `--force`; with `--delivery=<id>` only that delivery, and only while the queue is still waiting for it. A delivery being sent at that moment is left alone. Logged as a notice. |
 | `webhooks:ping [endpoint]` | Sends a signed `webhook.ping` now and prints the response. Works while webhooks are disabled. |
 | `webhooks:prune [--days=]` | Deletes events past `IXP_WEBHOOKS_RETENTION_DAYS` whose deliveries are all finished. Gives up on deliveries older than `IXP_WEBHOOKS_MAX_AGE_HOURS` which cannot be made - webhooks disabled, the endpoint no longer configured, or configured with a problem `webhooks:status` reports (no usable secret, a URL that is not `https://`) - and deletes changes of that age never turned into events. Scheduled daily at 04:21, also while webhooks are disabled. |
 

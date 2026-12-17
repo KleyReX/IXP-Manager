@@ -30,9 +30,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * Lifecycle: `pending` -> `delivering` (claimed by a deliverer) -> `delivered`, or back to
  * `retrying` with a `next_attempt_at` after a failure, until the attempts or the age run out and
- * it ends as `failed` (the dead letter). `skipped` deliveries were never meant to be sent - the
- * change was made with an API key the endpoint asked not to hear back from - and are kept only
- * so that the record is complete.
+ * it ends as `failed` (the dead letter) - or an operator gives it up first (webhooks:give-up).
+ * `skipped` deliveries were never meant to be sent - the change was made with an API key the
+ * endpoint asked not to hear back from - and are kept only so that the record is complete.
  *
  * `queued_at` is when the delivery last entered the queue: its creation, or webhooks:retry. The
  * maximum age is measured from it, so that a retried dead letter gets a fresh window.

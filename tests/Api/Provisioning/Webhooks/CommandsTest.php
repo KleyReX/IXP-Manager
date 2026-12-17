@@ -34,14 +34,17 @@ use IXP\Models\{
     WebhookEvent
 };
 
-use IXP\Services\Webhooks\Recorder;
+use IXP\Services\Webhooks\{
+    Deliverer,
+    Recorder
+};
 
 use Tests\Api\Provisioning\Webhooks\Concerns\UsesWebhooks;
 use Tests\TestCase;
 
 /**
- * The artisan commands: webhooks:deliver, webhooks:status, webhooks:retry, webhooks:ping and
- * webhooks:prune, and their place in the scheduler.
+ * The artisan commands: webhooks:deliver, webhooks:status, webhooks:retry, webhooks:give-up,
+ * webhooks:ping and webhooks:prune, and their place in the scheduler.
  *
  * @author     KleyReX
  * @category   IXP
@@ -254,6 +257,173 @@ class CommandsTest extends TestCase
         $positions = array_map( fn( $pair ) => json_decode( $pair[ 0 ]->body(), true )[ 'data' ][ 'position' ], Http::recorded()->all() );
 
         $this->assertSame( [ 'First', 'Second', 'Third' ], $positions );
+    }
+
+    /**
+     * An event the receiver fails on every time holds the queue until the maximum age.
+     * webhooks:give-up shows it, changes nothing on a dry run or without confirmation, and then
+     * gives it up - a dead letter like any other - so that the events behind it go out, in order.
+     */
+    public function testGiveUpLetsTheQueueGoOn(): void
+    {
+        $this->enable();
+
+        $this->recordEvent( 'Poison' );
+        $this->recordEvent( 'Second' );
+        $this->recordEvent( 'Third' );
+
+        $head = $this->deliveries()->first();
+
+        $head->update( [
+            'status' => WebhookDelivery::STATUS_RETRYING, 'attempts' => 5, 'last_http_status' => 500,
+            'last_error' => 'HTTP 500: undefined index', 'next_attempt_at' => now()->addHours( 2 ),
+        ] );
+
+        Log::spy();
+
+        $this->artisan( 'webhooks:give-up --dry-run' )
+            ->expectsOutputToContain( "Endpoint default is waiting for delivery {$head->id}: event #{$head->webhook_event_id} contact.updated" )
+            ->expectsOutputToContain( 'retrying, 5 attempt(s), next ' )
+            ->expectsOutputToContain( 'last error: HTTP 500: undefined index' )
+            ->expectsOutputToContain( '2 younger delivery(ies) waiting behind it' )
+            ->expectsOutputToContain( 'Dry run: nothing given up.' )
+            ->assertSuccessful();
+
+        $this->artisan( 'webhooks:give-up' )
+            ->expectsConfirmation( 'Give it up? It is not sent again unless webhooks:retry puts it back.', 'no' )
+            ->expectsOutputToContain( 'Nothing given up.' )
+            ->assertFailed();
+
+        $this->assertSame( WebhookDelivery::STATUS_RETRYING, $head->fresh()->status );
+        Log::shouldNotHaveReceived( 'notice' );
+
+        $this->artisan( 'webhooks:give-up default' )
+            ->expectsConfirmation( 'Give it up? It is not sent again unless webhooks:retry puts it back.', 'yes' )
+            ->expectsOutputToContain( "Delivery {$head->id} given up." )
+            ->assertSuccessful();
+
+        $head->refresh();
+
+        $this->assertSame( WebhookDelivery::STATUS_FAILED, $head->status );
+        $this->assertSame( 5, $head->attempts, 'the attempts are kept' );
+        $this->assertNull( $head->next_attempt_at );
+        $this->assertNull( $head->last_http_status );
+        $this->assertSame( 'given up by an operator (webhooks:give-up); last error: HTTP 500: undefined index', $head->last_error );
+
+        Log::shouldHaveReceived( 'notice' )->once()->withArgs( fn( string $message ) => str_contains( $message,
+            "Webhooks: gave up delivering event {$head->event->uuid} (contact.updated, delivery {$head->id}) to endpoint default after 5 attempt(s), by webhooks:give-up" ) );
+
+        $this->artisan( 'webhooks:deliver' )->assertSuccessful();
+
+        $positions = array_map( fn( $pair ) => json_decode( $pair[ 0 ]->body(), true )[ 'data' ][ 'position' ], Http::recorded()->all() );
+
+        $this->assertSame( [ 'Second', 'Third' ], $positions );
+
+        // a dead letter like any other
+        $this->artisan( 'webhooks:status --check' )->expectsOutputToContain( '1 event(s) given up on' )->assertFailed();
+        $this->artisan( "webhooks:retry {$head->id}" )->assertSuccessful();
+        $this->assertSame( WebhookDelivery::STATUS_PENDING, $head->fresh()->status );
+    }
+
+    /**
+     * A queue held because the receiver rejected the events before: giving the held event up ends
+     * that series, so the next event the receiver rejects is given up at once rather than held
+     * again - the queue does not need giving up one event at a time.
+     */
+    public function testGiveUpEndsARejectionStreak(): void
+    {
+        $this->enable( [], [], false );
+
+        $sequence = Http::fakeSequence( self::URL );
+
+        for( $i = 0; $i <= Deliverer::REJECTION_STREAK; $i++ ) {
+            $sequence->push( '{"error":"unknown switch"}', 422 );
+        }
+
+        $sequence->push( '{"error":"unknown switch"}', 422 )->push( '', 200 );
+
+        for( $i = 1; $i <= Deliverer::REJECTION_STREAK + 3; $i++ ) {
+            $this->recordEvent( "Port {$i}" );
+        }
+
+        $this->artisan( 'webhooks:deliver' )->assertSuccessful();
+
+        $held = $this->deliveries()[ Deliverer::REJECTION_STREAK ];
+
+        $this->assertSame( WebhookDelivery::STATUS_RETRYING, $held->status );
+        $this->assertSame( 422, $held->last_http_status );
+
+        $this->artisan( "webhooks:give-up --delivery={$held->id} --force" )->assertSuccessful();
+
+        $this->assertSame( WebhookDelivery::STATUS_FAILED, $held->fresh()->status );
+        $this->assertStringStartsWith( 'given up by an operator (webhooks:give-up); last error: HTTP 422', $held->fresh()->last_error );
+
+        $this->artisan( 'webhooks:deliver' )->assertSuccessful();
+
+        $statuses = $this->deliveries()->pluck( 'status' )->all();
+
+        $this->assertSame( WebhookDelivery::STATUS_FAILED, $statuses[ Deliverer::REJECTION_STREAK + 1 ], 'rejected and given up at once, not held' );
+        $this->assertSame( WebhookDelivery::STATUS_DELIVERED, $statuses[ Deliverer::REJECTION_STREAK + 2 ] );
+        Http::assertSentCount( Deliverer::REJECTION_STREAK + 3 );
+    }
+
+    /**
+     * Nothing is given up which is not the head of the queue as shown, which is being sent right
+     * now, or which a deliverer attempted between showing and giving it up.
+     */
+    public function testGiveUpLeavesOtherDeliveriesAlone(): void
+    {
+        $this->enable();
+
+        $this->artisan( 'webhooks:give-up' )
+            ->expectsOutputToContain( 'Endpoint default has no delivery waiting.' )
+            ->assertSuccessful();
+
+        $this->artisan( 'webhooks:give-up nosuchendpoint' )
+            ->expectsOutputToContain( 'No endpoint of that name is configured.' )
+            ->assertSuccessful();
+
+        $this->recordEvent( 'First' );
+        $this->recordEvent( 'Second' );
+
+        [ $head, $next ] = $this->deliveries()->all();
+
+        $this->artisan( "webhooks:give-up --delivery={$next->id} --force" )
+            ->expectsOutputToContain( "Delivery {$next->id} is not the one endpoint default is waiting for: that is delivery {$head->id}." )
+            ->assertFailed();
+
+        $head->update( [ 'status' => WebhookDelivery::STATUS_DELIVERING, 'attempts' => 1, 'locked_until' => now()->addSeconds( 30 ) ] );
+
+        $this->artisan( 'webhooks:give-up --force' )
+            ->expectsOutputToContain( 'It is being sent right now.' )
+            ->assertFailed();
+
+        $this->assertSame( [ WebhookDelivery::STATUS_DELIVERING, WebhookDelivery::STATUS_PENDING ], $this->deliveries()->pluck( 'status' )->all() );
+
+        // the claim has expired: its deliverer died; but another one claims it just before
+        $this->travel( 1 )->minutes();
+
+        $raced = false;
+
+        DB::connection()->beforeExecuting( function( string $sql ) use ( &$raced, $head ) {
+            if( !$raced && str_starts_with( $sql, 'update `webhook_deliveries`' ) ) {
+                $raced = true;
+                DB::table( 'webhook_deliveries' )->where( 'id', $head->id )->increment( 'attempts' );
+            }
+        } );
+
+        $this->artisan( 'webhooks:give-up --force' )
+            ->expectsOutputToContain( "Delivery {$head->id} was attempted or changed in the meantime. Nothing given up" )
+            ->assertFailed();
+
+        $this->assertTrue( $raced );
+        $this->assertSame( [ WebhookDelivery::STATUS_DELIVERING, WebhookDelivery::STATUS_PENDING ], $this->deliveries()->pluck( 'status' )->all() );
+
+        // and without that, a delivery whose claim expired can be given up
+        $this->artisan( "webhooks:give-up --delivery={$head->id} --force" )->assertSuccessful();
+
+        $this->assertSame( [ WebhookDelivery::STATUS_FAILED, WebhookDelivery::STATUS_PENDING ], $this->deliveries()->pluck( 'status' )->all() );
+        $this->assertSame( 'given up by an operator (webhooks:give-up)', $head->fresh()->last_error );
     }
 
     /**

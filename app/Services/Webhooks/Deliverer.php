@@ -70,8 +70,9 @@ use IXP\Models\{
  * all rejected, a rejection is no longer taken at its word: the head is retried on the schedule
  * and holds back the queue, as for any other failure, instead of the whole backlog turning into
  * dead letters within a minute. webhooks:status --check reports it. The first delivery the
- * receiver accepts again ends that. A receiver must therefore answer 2xx to the events it has no
- * use for, rather than reject them.
+ * receiver accepts again ends that, and so does an operator giving the held one up
+ * (webhooks:give-up). A receiver must therefore answer 2xx to the events it has no use for,
+ * rather than reject them.
  *
  * The body is sent exactly as stored; only the timestamp and the signatures are made per attempt.
  * TLS certificates are verified. Bodies are never logged, and neither are secrets or full URLs:
@@ -220,13 +221,14 @@ final class Deliverer
     }
 
     /**
-     * The oldest unfinished delivery of an endpoint.
+     * The oldest unfinished delivery of an endpoint: the head of its queue, which every younger
+     * delivery waits for.
      *
      * @param  string  $endpoint
      *
      * @return WebhookDelivery|null
      */
-    private function head( string $endpoint ): ?WebhookDelivery
+    public function head( string $endpoint ): ?WebhookDelivery
     {
         return WebhookDelivery::where( 'endpoint', $endpoint )
             ->whereIn( 'status', WebhookDelivery::UNFINISHED )
