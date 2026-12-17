@@ -147,8 +147,8 @@ class PortController extends Controller
     /**
      * List the switches, so a caller can resolve names to ids without guessing.
      *
-     * Without parameters this lists the active switches only, exactly as it always has: those
-     * are the ones whose ports can be ordered. The filters are additive:
+     * Without parameters this lists the active switches only: those are the ones whose ports can
+     * be ordered. Filters:
      *
      *   active          1 (the default), 0 for the inactive switches, or `all`
      *   infrastructure  restrict to one infrastructure id

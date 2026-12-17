@@ -93,9 +93,9 @@ class InfrastructureAndSwitchTest extends TestCase
     // ------------------------------------------------------------- infrastructure
 
     /**
-     * The original fields keep their names and values; the new ones are added alongside.
+     * The listing holds every infrastructure, by name, each field with its value as stored.
      */
-    public function testInfrastructureListingKeepsItsFieldsAndAddsIdentifiers(): void
+    public function testInfrastructureListingReportsItsFieldsAsStored(): void
     {
         $response = $this->api( 'infrastructure' )->assertOk();
 
@@ -123,10 +123,10 @@ class InfrastructureAndSwitchTest extends TestCase
     }
 
     /**
-     * The nested VLANs keep id, name and number, in id order, and gain the flags GET vlan
-     * reports - one VLAN representation everywhere.
+     * The nested VLANs are the infrastructure's VLANs in id order, each as GET vlan reports it -
+     * one VLAN representation everywhere.
      */
-    public function testNestedVlansKeepTheirFieldsAndGainTheirFlags(): void
+    public function testNestedVlansAreTheVlansOfTheVlanListing(): void
     {
         $response = $this->api( 'infrastructure' )->assertOk();
         $vlans    = collect( $this->api( 'vlan' )->json( 'vlans' ) )->keyBy( 'id' );
@@ -148,8 +148,7 @@ class InfrastructureAndSwitchTest extends TestCase
     // ------------------------------------------------------------- switches
 
     /**
-     * Without parameters the listing is what it always was: the active switches, by name, with
-     * the original four fields - plus the new ones.
+     * Without parameters the listing holds the active switches, by name - the same as `active=1`.
      */
     public function testSwitchListingDefaultsToTheActiveSwitches(): void
     {

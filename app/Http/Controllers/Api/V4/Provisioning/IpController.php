@@ -80,7 +80,7 @@ class IpController extends Controller
      *   network   only the addresses inside this network, `address/length` or a bare address
      *   auto      1 to list only the addresses `"auto"` would hand out, in the order it would
      *
-     * `network` was added later, and is additive: without it the listing is what it always was.
+     * Without `network` the listing covers every address of the VLAN.
      * A network belongs to one address family, so it implies the protocol - the other family is
      * left out of the response just as `protocol` leaves it out - and a `protocol` which
      * contradicts it is a validation error rather than an empty list. The network has to start
