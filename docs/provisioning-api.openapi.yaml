@@ -312,7 +312,7 @@ paths:
           schema:
             type: integer
             minimum: 1
-          example: 12586
+          example: 65550
         - name: shortname
           in: query
           required: false
@@ -395,7 +395,7 @@ paths:
                     abbreviatedName: EXAMPLE
                     type: 1
                     status: 1
-                    autsys: 12586
+                    autsys: 65550
                     maxprefixes: 500
                     maxprefixesv6: 500
                     peeringemail: peering@example.net
@@ -520,7 +520,7 @@ paths:
                   type: 1
                   status: 1
                   datejoin: '2026-08-01'
-                  autsys: 12586
+                  autsys: 65550
                   maxprefixes: 500
                   maxprefixesv6: 500
                   peeringemail: peering@example.net
@@ -575,7 +575,7 @@ paths:
                   abbreviatedName: EXAMPLE
                   type: 1
                   status: 1
-                  autsys: 12586
+                  autsys: 65550
                   maxprefixes: 500
                   maxprefixesv6: 500
                   peeringemail: peering@example.net
@@ -628,11 +628,11 @@ paths:
                   summary: the AS number is held by a member which has left, under refuse
                   value:
                     message: >-
-                      AS12586 is used by Example Networks GmbH (id 42, left on 2026-03-31)
+                      AS64500 is used by Example Networks GmbH (id 42, left on 2026-03-31)
                       already. Nothing was created. To create the member with this AS number all
                       the same, send duplicate_asn: allow.
                     reason: asn_in_use
-                    autsys: 12586
+                    autsys: 64500
                     duplicate_asn: refuse
                     members:
                       - id: 42
@@ -640,7 +640,7 @@ paths:
                         shortname: examplenetold
                         type: 1
                         status: 1
-                        autsys: 12586
+                        autsys: 64500
                         datejoin: '2019-05-01'
                         dateleave: '2026-03-31'
                         left: true
@@ -648,7 +648,7 @@ paths:
                   summary: another request for the AS number did not finish in time
                   value:
                     message: >-
-                      Another request for AS12586 is being processed. Nothing was created. Retry
+                      Another request for AS64500 is being processed. Nothing was created. Retry
                       the request.
                     reason: asn_locked
         '422':
@@ -716,7 +716,7 @@ paths:
                   abbreviatedName: EXAMPLE
                   type: 1
                   status: 1
-                  autsys: 12586
+                  autsys: 65550
                   maxprefixes: 500
                   maxprefixesv6: 500
                   peeringemail: peering@example.net
@@ -836,7 +836,7 @@ paths:
                   abbreviatedName: EXAMPLE
                   type: 1
                   status: 1
-                  autsys: 12586
+                  autsys: 65550
                   maxprefixes: 500
                   maxprefixesv6: 500
                   peeringemail: peering@example.net
@@ -904,10 +904,10 @@ paths:
                   summary: a member coming back while another one with its AS number is current
                   value:
                     message: >-
-                      AS12586 is used by Example Networks GmbH (id 142) already. Nothing was
+                      AS64500 is used by Example Networks GmbH (id 142) already. Nothing was
                       changed. To make the change all the same, send duplicate_asn: allow.
                     reason: asn_in_use
-                    autsys: 12586
+                    autsys: 64500
                     duplicate_asn: refuse
                     members:
                       - id: 142
@@ -915,7 +915,7 @@ paths:
                         shortname: examplenet2
                         type: 1
                         status: 1
-                        autsys: 12586
+                        autsys: 64500
                         datejoin: '2026-05-01'
                         dateleave: null
                         left: false
@@ -7422,7 +7422,7 @@ paths:
                     type: 1
                     status: 1
                     datejoin: '2026-08-01'
-                    autsys: 12586
+                    autsys: 65550
                   user:
                     id: 314
                     privs: 2
@@ -7445,7 +7445,7 @@ paths:
                     type: 1
                     status: 1
                     datejoin: '2026-08-01'
-                    autsys: 12586
+                    autsys: 65550
                     maxprefixes: 500
                     maxprefixesv6: 500
                     peeringemail: peering@example.net
@@ -7600,11 +7600,11 @@ paths:
                   summary: a current member holds the AS number, under allow_if_left
                   value:
                     message: >-
-                      AS12586 is used by Example Networks GmbH (id 42) already. Nothing was
+                      AS64500 is used by Example Networks GmbH (id 42) already. Nothing was
                       created. To create the member with this AS number all the same, send
                       member.duplicate_asn: allow.
                     reason: asn_in_use
-                    autsys: 12586
+                    autsys: 64500
                     duplicate_asn: allow_if_left
                     members:
                       - id: 42
@@ -7612,7 +7612,7 @@ paths:
                         shortname: examplenetold
                         type: 1
                         status: 3
-                        autsys: 12586
+                        autsys: 64500
                         datejoin: '2019-05-01'
                         dateleave: null
                         left: false
@@ -8661,7 +8661,7 @@ components:
           type: [ string, 'null' ]
           maxLength: 255
           pattern: '^([Aa][Ss]-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*|[Aa][Ss][1-9]\d*(?::[Aa][Ss]-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?)$'
-          description: 'Case-insensitive, for example `AS-EXAMPLE` or `AS12586:AS-CUSTOMERS`.'
+          description: 'Case-insensitive, for example `AS-EXAMPLE` or `AS64500:AS-CUSTOMERS`.'
         peeringmacrov6:
           type: [ string, 'null' ]
           maxLength: 255
