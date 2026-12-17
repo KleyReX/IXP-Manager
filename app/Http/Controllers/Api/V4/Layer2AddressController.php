@@ -37,6 +37,8 @@ use IXP\Events\Layer2Address\{
     Deleted as Layer2AddressDeletedEvent
 };
 
+use IXP\Listeners\Layer2Address\Changed as Layer2AddressChangedListener;
+
 use IXP\Models\{
     Layer2Address,
     User,
@@ -191,14 +193,10 @@ class Layer2AddressController extends Controller
      */
     private function ensureEmailIsCorrectIfRequired( User $user ): void
     {
-        /** @var ?string $destination */
-        $destination = config( 'ixp_fe.layer2-addresses.email_on_change_dest' );
-        $shouldSendEmail = $user->isSuperUser() ? config('ixp_fe.layer2-addresses.email_on_superuser_change') : config('ixp_fe.layer2-addresses.email_on_customer_change');
-
-        if ( $shouldSendEmail && ! filter_var( $destination, FILTER_VALIDATE_EMAIL) ) {
+        if ( $problem = Layer2AddressChangedListener::destinationProblem( $user ) ) {
             Log::error("Mandatory email on layer2 address on change by " . ($user->isSuperUser() ? "superuser" : "customer") .
                 " but destination email address is not valid");
-            abort(401, "Mandatory email on layer2 address change in place, however email is invalid.");
+            abort(401, $problem);
         }
     }
 }

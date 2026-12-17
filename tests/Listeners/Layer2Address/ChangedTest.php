@@ -144,4 +144,23 @@ class ChangedTest extends TestCase
                 ;
         });
     }
+
+    public function testTheDestinationIsCheckedOnlyWhenANotificationIsRequired(): void
+    {
+        config()->set('ixp_fe.layer2-addresses.email_on_superuser_change', true);
+        config()->set('ixp_fe.layer2-addresses.email_on_customer_change', false);
+
+        foreach( [ null, '', 'not-an-address' ] as $destination ) {
+            config()->set('ixp_fe.layer2-addresses.email_on_change_dest', $destination);
+
+            $this->assertNotNull( Changed::destinationProblem( $this->getSuperUser() ) );
+            $this->assertNull( Changed::destinationProblem( $this->getCustAdminUser() ) );
+        }
+
+        config()->set('ixp_fe.layer2-addresses.email_on_change_dest', 'notifications@ixp.local');
+
+        $this->assertNull( Changed::destinationProblem( $this->getSuperUser() ) );
+        $this->assertTrue( Changed::isNotifyRequired( $this->getSuperUser() ) );
+        $this->assertFalse( Changed::isNotifyRequired( $this->getCustAdminUser() ) );
+    }
 }

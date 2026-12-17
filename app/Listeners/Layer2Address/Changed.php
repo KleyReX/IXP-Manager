@@ -34,6 +34,8 @@ use IXP\Events\Layer2Address\{
 
 use IXP\Mail\Layer2Address\ChangedMail as Layer2AddressChangedMail;
 
+use IXP\Models\User;
+
 /**
  * Changed Listener
  * @author     Barry O'Donovan <barry@islandbridgenetworks.ie>
@@ -53,15 +55,51 @@ final class Changed
      */
     public function handle(Layer2AddressAddedEvent|Layer2AddressDeletedEvent $e ): void
     {
-        $isNotifyRequired = $e->user->isSuperUser()
-            ? config( 'ixp_fe.layer2-addresses.email_on_superuser_change' )
-            : config( 'ixp_fe.layer2-addresses.email_on_customer_change' );
-
-        if ( ! $isNotifyRequired ) {
+        if ( ! self::isNotifyRequired( $e->user ) ) {
             return;
         }
 
         Mail::to( config( 'ixp_fe.layer2-addresses.email_on_change_dest' ) )->send( new Layer2AddressChangedMail( $e ) );
         Log::notice("Sending Layer2 Address change email regarding customer [" . $e->user->customer->id . "|" . $e->user->customer->name . "] ");
+    }
+
+    /**
+     * Is a layer2 address change by this user to be notified by email?
+     *
+     * @param  User  $user
+     *
+     * @return bool
+     */
+    public static function isNotifyRequired( User $user ): bool
+    {
+        /** @var mixed $required - from the environment, so not necessarily a bool */
+        $required = $user->isSuperUser()
+            ? config( 'ixp_fe.layer2-addresses.email_on_superuser_change' )
+            : config( 'ixp_fe.layer2-addresses.email_on_customer_change' );
+
+        return (bool) $required;
+    }
+
+    /**
+     * Why a layer2 address change by this user cannot be notified as required - the destination
+     * is not a valid email address - or null if it can, or need not be.
+     *
+     * For callers to check before changing anything, as the notification is sent only once the
+     * change has been made.
+     *
+     * @param  User  $user
+     *
+     * @return string|null
+     */
+    public static function destinationProblem( User $user ): ?string
+    {
+        /** @var ?string $destination */
+        $destination = config( 'ixp_fe.layer2-addresses.email_on_change_dest' );
+
+        if( self::isNotifyRequired( $user ) && ! filter_var( $destination, FILTER_VALIDATE_EMAIL ) ) {
+            return 'Mandatory email on layer2 address change in place, however email is invalid.';
+        }
+
+        return null;
     }
 }
