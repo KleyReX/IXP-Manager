@@ -1008,8 +1008,9 @@ class OffboardingTest extends TestCase
     {
         $ahead = now()->addDays( 7 )->format( 'Y-m-d' );
 
+        // a suspended member's connection: created with the opt-in the API asks for there
         $cust = $this->createMember( 'offbsusp', [ 'status' => Customer::STATUS_SUSPENDED ] );
-        $this->createConnection( $cust->id, $this->freePort( 1 ) );
+        $this->createConnection( $cust->id, $this->freePort( 1 ), [ 'ignore_member_state' => true ] );
 
         $this->provisioning( 'POST', "member/{$cust->id}/user", [
             'name' => 'Suspended Admin', 'username' => 'offbsuspadmin', 'email' => 'offbsusp@example.com', 'privs' => User::AUTH_CUSTADMIN,
