@@ -2734,7 +2734,9 @@ the replay is the quickest way to learn those ids (`GET /member/{cust}/user` and
 `GET /member/{cust}/connection` list them too). References recorded by earlier versions carry
 the member only. Without a reference, a retry creates no second member: it is refused — with `422`
 for the shortname the first call took, or with `409` while that call is still being processed —
-and does not learn what the first call created. `GET /member?shortname=` finds the member.
+and does not learn what the first call created. `GET /member?shortname=` finds the member. The
+`409` cannot tell that call from another order which took the shortname, and says to look for the
+member first: a different shortname would create a second member for the same order.
 
 A reference answers only a repeat: the same order, sent with a key of the same user. The body
 without `reference` is compared with the first call's; the order of keys, a number sent as a

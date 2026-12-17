@@ -7396,7 +7396,9 @@ paths:
         **Without a reference, a retry creates no second member.** It is refused - with `422` for
         the `shortname`, which is unique and which the member the first call created has, or with
         `409` while that call is still being processed - and nothing tells the caller what that
-        call created: `GET /member?shortname=` finds the member.
+        call created: `GET /member?shortname=` finds the member. The `409` cannot tell that call
+        from another order which took the shortname, and says to look for the member first: a
+        different shortname would create a second member for the same order.
       requestBody:
         required: true
         content:
@@ -7661,6 +7663,15 @@ paths:
                       Another request created a member with this shortname while the order was
                       being processed. Nothing was created. Choose a different shortname and
                       retry with the same reference.
+                shortnameRacedWithoutReference:
+                  summary: an order without a reference lost the shortname, perhaps to itself
+                  value:
+                    message: >-
+                      Another request created a member with this shortname while the order was
+                      being processed. Nothing was created. The order has no reference, so that
+                      request may have been an earlier attempt of this order: look for the member
+                      with GET /member?shortname= first, and choose a different shortname only if
+                      it is another member.
                 usernameRaced:
                   summary: another request took the username first
                   value:

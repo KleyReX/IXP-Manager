@@ -901,6 +901,10 @@ class OnboardingTest extends TestCase
      * still being processed: the shortname's unique index refuses it with a 409 once that call
      * has committed. The first call's member is written here just before the retry's own, in
      * the same transaction, so it is rolled back with the retry.
+     *
+     * Without a reference the other request may have been an earlier attempt of the same order,
+     * so the 409 sends the caller to look for the member. Regression test: it advised a
+     * different shortname, with which the retry would have created a second member.
      */
     public function testARetryWithoutReferenceWhileTheFirstCallRunsIsAConflict(): void
     {
@@ -913,7 +917,8 @@ class OnboardingTest extends TestCase
 
         $this->key()->post( '/admin/api/v4/provisioning/onboarding', $order )
             ->assertStatus( 409 )
-            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'shortname' ) && str_contains( $m, 'Nothing was created' ) );
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'shortname' ) && str_contains( $m, 'Nothing was created' )
+                && str_contains( $m, 'GET /member?shortname=' ) && !str_contains( $m, 'retry with the same reference' ) );
 
         $this->assertNull( Customer::where( 'shortname', self::PREFIX . 'retryrace' )->first() );
     }

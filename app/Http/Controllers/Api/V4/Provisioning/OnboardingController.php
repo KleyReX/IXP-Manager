@@ -141,6 +141,21 @@ class OnboardingController extends Common
     ];
 
     /**
+     * The answer to a shortname another request took first, for an order without a reference.
+     *
+     * That request may have been an earlier attempt of this very order - a retry after a timeout,
+     * while the first call was still being processed - which nothing tells apart from another
+     * order without a reference. The advice for the shortname in CONFLICTS would then create a
+     * second member.
+     *
+     * @var string
+     */
+    private const string SHORTNAME_CONFLICT_WITHOUT_REFERENCE = 'Another request created a member with this shortname '
+        . 'while the order was being processed. Nothing was created. The order has no reference, so that request may '
+        . 'have been an earlier attempt of this order: look for the member with GET /member?shortname= first, and choose '
+        . 'a different shortname only if it is another member.';
+
+    /**
      * Provision a member, and optionally a user and a connection.
      *
      * With `user.existing_email: refuse`, an address which has an account already is a 409 with
@@ -208,7 +223,7 @@ class OnboardingController extends Common
                 return $repeat;
             }
 
-            return response()->json( [ 'message' => self::conflictMessage( $e ) ], 409 );
+            return response()->json( [ 'message' => self::conflictMessage( $e, $reference ) ], 409 );
         }
 
         Cache::forget( 'admin_home_customers' );
@@ -276,11 +291,16 @@ class OnboardingController extends Common
      * What to tell the caller about a unique index which refused its order.
      *
      * @param  UniqueConstraintViolationException  $e
+     * @param  string|null                         $reference  the order's
      *
      * @return string
      */
-    private static function conflictMessage( UniqueConstraintViolationException $e ): string
+    private static function conflictMessage( UniqueConstraintViolationException $e, ?string $reference ): string
     {
+        if( $reference === null && UniqueIndex::violated( $e, 'cust', [ 'shortname' ] ) ) {
+            return self::SHORTNAME_CONFLICT_WITHOUT_REFERENCE;
+        }
+
         foreach( self::CONFLICTS as [ $table, $columns, $message ] ) {
             if( UniqueIndex::violated( $e, $table, $columns ) ) {
                 return $message;
