@@ -381,6 +381,16 @@ return [
         'include_console'   => env( 'IXP_WEBHOOKS_INCLUDE_CONSOLE', true ),
 
         /*
+        | Data a receiver does not need for provisioning, sent only when asked
+        | for. Notes marked private are shown to superusers only; while this is
+        | false they do not exist for the receiver: a note made private is
+        | reported as deleted, one made public as created. The address of a
+        | user's last login is `last_login_from` of each of their member links.
+        */
+        'include_private_notes' => env( 'IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES', false ),
+        'include_login_ip'      => env( 'IXP_WEBHOOKS_INCLUDE_LOGIN_IP', false ),
+
+        /*
         | Plain http:// endpoints are refused unless this is true. For a
         | development receiver only: the payloads carry personal data.
         */

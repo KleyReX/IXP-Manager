@@ -651,4 +651,38 @@ class RecorderTest extends TestCase
         $this->assertSame( 3, $event[ 'changes' ][ 0 ][ 'new' ][ 'custid' ] );
         $this->assertArrayNotHasKey( 'password', $event[ 'data' ] );
     }
+
+    /**
+     * The address of a user's last login is not sent unless asked for
+     * (IXP_WEBHOOKS_INCLUDE_LOGIN_IP); the rest of the login details are.
+     */
+    public function testTheLoginAddressIsLeftOutUnlessAskedFor(): void
+    {
+        $this->enableWebhooks();
+
+        $user = User::whereUsername( 'imcustuser' )->firstOrFail();
+
+        CustomerToUser::where( 'user_id', $user->id )->update( [ 'last_login_from' => '192.0.2.44', 'last_login_date' => now() ] );
+
+        $user->name = 'Renamed once';
+        $user->save();
+        $this->flushWebhooks();
+
+        config()->set( 'ixp_api.webhooks.include_login_ip', true );
+
+        $user->name = 'Renamed twice';
+        $user->save();
+        $this->flushWebhooks();
+
+        [ $without, $with ] = $this->envelopes( 'user.updated' );
+
+        foreach( $without[ 'data' ][ 'links' ] as $link ) {
+            $this->assertArrayNotHasKey( 'last_login_from', $link );
+            $this->assertNotNull( $link[ 'last_login_date' ] );
+        }
+
+        $this->assertStringNotContainsString( '192.0.2.44', json_encode( $without ) );
+        $this->assertSame( [ '192.0.2.44' ], array_values( array_unique( array_column( $with[ 'data' ][ 'links' ], 'last_login_from' ) ) ) );
+        $this->assertSame( [ '/name' ], $this->changedPaths( $with ), 'switching the setting is no change of the user' );
+    }
 }

@@ -48,20 +48,24 @@ use IXP\Support\Provisioning\Presenters\{
 /**
  * The state of a resource as a webhook reports it: the event's `data`.
  *
- * Every snapshot is the provisioning API's own representation, built by its presenters, so that
- * a webhook and a GET of the same resource cannot drift apart and the ordering system can apply both with the
- * same code. That also settles what is never sent: the presenters leave out password hashes,
- * BGP MD5 secrets (reported only as `..._set`), SNMP communities, tokens and user preferences.
+ * Every snapshot is built by the provisioning API's presenters, and is the API's own
+ * representation where it has one, so that a webhook and a GET of the same resource cannot drift
+ * apart and the ordering system can apply both with the same code. That also settles what is never
+ * sent: the presenters leave out password hashes, BGP MD5 secrets (reported only as `..._set`),
+ * SNMP communities, tokens and user preferences.
  *
  *   member       GET member/{cust}, plus `billing_registration` as GET
  *                member/{cust}/billing-registration returns it
- *   user         GET user/{u}: the person and every member link
+ *   user         GET user/{u}: the person and every member link - without the address of the
+ *                last login (`last_login_from`) unless IXP_WEBHOOKS_INCLUDE_LOGIN_IP is set
  *   contact      GET contact/{contact}, roles included
  *   connection   GET connection/{vi}, with each VLAN interface as GET vlan-interface/{vli}
  *                returns it - a superset of the connection's own VLAN interface shape, which
  *                adds the configured MAC addresses
  *   switch_port  SwitchPortPresenter: type, active, assignment and whether port/free offers it
- *   note         NotePresenter
+ *   note         NotePresenter; the API has no endpoint for notes. A private note - shown to
+ *                superusers only - is no note at all unless IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES
+ *                is set (hidden())
  *
  * A snapshot is always read fresh from the database, never from a model in memory: the recorder
  * takes the "before" snapshot while a model already holds its new, unsaved values.
@@ -157,6 +161,38 @@ final class Snapshots
     }
 
     /**
+     * Whether a resource exists but is not reported, so that its snapshot is null: a private note
+     * while private notes are left out. Becoming visible, it is created as far as the receiver is
+     * concerned; becoming hidden, it is deleted.
+     *
+     * @param  string  $type
+     * @param  int     $id
+     *
+     * @return bool
+     */
+    public static function hidden( string $type, int $id ): bool
+    {
+        return $type === self::NOTE && !self::includes( 'include_private_notes' )
+            && CustomerNote::whereKey( $id )->where( 'private', true )->exists();
+    }
+
+    /**
+     * Whether data sent only on request is asked for.
+     *
+     * @param  string  $setting  a key under `ixp_api.webhooks`
+     *
+     * @return bool
+     */
+    private static function includes( string $setting ): bool
+    {
+        // env() returns a string for anything but the words true/false/null/empty
+        /** @var mixed $value */
+        $value = config( "ixp_api.webhooks.{$setting}", false );
+
+        return filter_var( $value, FILTER_VALIDATE_BOOLEAN );
+    }
+
+    /**
      * The paths of a resource left out of `changes`.
      *
      * @param  string  $type
@@ -208,9 +244,23 @@ final class Snapshots
      */
     private static function user( int $id ): ?array
     {
-        $u = User::with( 'customerToUser' )->find( $id );
+        if( !( $u = User::with( 'customerToUser' )->find( $id ) ) ) {
+            return null;
+        }
 
-        return $u ? UserPresenter::toArray( $u ) : null;
+        $data = UserPresenter::toArray( $u );
+
+        if( !self::includes( 'include_login_ip' ) && is_array( $data[ 'links' ] ?? null ) ) {
+            $data[ 'links' ] = array_map( function( mixed $link ): mixed {
+                if( is_array( $link ) ) {
+                    unset( $link[ 'last_login_from' ] );
+                }
+
+                return $link;
+            }, $data[ 'links' ] );
+        }
+
+        return $data;
     }
 
     /**
@@ -284,6 +334,10 @@ final class Snapshots
     {
         $note = CustomerNote::find( $id );
 
-        return $note ? NotePresenter::toArray( $note ) : null;
+        if( !$note || ( $note->private && !self::includes( 'include_private_notes' ) ) ) {
+            return null;
+        }
+
+        return NotePresenter::toArray( $note );
     }
 }

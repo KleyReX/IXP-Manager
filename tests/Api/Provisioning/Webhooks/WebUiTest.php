@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Http;
 
 use IXP\Models\{
     Customer,
+    CustomerNote,
     User,
     WebhookDelivery
 };
@@ -176,13 +177,62 @@ class WebUiTest extends TestCase
         $this->app[ 'auth' ]->forgetGuards();
 
         $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
-            ->postJson( '/admin/api/v4/customer-note/create/customer/2', [ 'title' => 'From a script', 'note' => 'Hi', 'public' => 0 ] )
+            ->postJson( '/admin/api/v4/customer-note/create/customer/2', [ 'title' => 'From a script', 'note' => 'Hi', 'public' => 1 ] )
             ->assertOk();
 
         $event = $this->envelopes( 'note.created' )[ 1 ];
 
         $this->assertSame( 'api', $event[ 'origin' ][ 'channel' ] );
         $this->assertSame( $this->apiKeyId(), $event[ 'origin' ][ 'api_key_id' ] );
+        $this->assertSame( 'From a script', $event[ 'data' ][ 'title' ] );
+    }
+
+    /**
+     * Notes marked private are shown to superusers only, and are not sent unless asked for
+     * (IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES): to the receiver a private note does not exist - made
+     * public, it is created; made private again, it is deleted.
+     */
+    public function testPrivateNotesAreLeftOutUnlessAskedFor(): void
+    {
+        $this->enableWebhooks( [], [ 'deliver_after_response' => false ] );
+
+        $this->actingAs( $this->getSuperUser() );
+
+        $this->postJson( '/admin/api/v4/customer-note/create/customer/2', [ 'title' => 'Internal', 'note' => 'Payment reminder sent', 'public' => 0 ] )
+            ->assertOk();
+
+        $this->assertSame( [], $this->eventTypes(), 'a private note is not announced' );
+
+        $note = CustomerNote::latest( 'id' )->firstOrFail();
+
+        $note->private = 0;
+        $note->save();
+        $this->flushWebhooks();
+
+        $note->private = 1;
+        $note->save();
+        $this->flushWebhooks();
+
+        $note->note = 'Edited while private';
+        $note->save();
+        $this->flushWebhooks();
+
+        $note->delete();
+        $this->flushWebhooks();
+
+        $this->assertSame( [ 'note.created', 'note.deleted' ], $this->eventTypes() );
+        $this->assertFalse( $this->onlyEnvelope( 'note.created' )[ 'data' ][ 'private' ] );
+        $this->assertSame( 'Payment reminder sent', $this->onlyEnvelope( 'note.deleted' )[ 'data' ][ 'note' ] );
+        $this->assertSame( $note->id, $this->onlyEnvelope( 'note.deleted' )[ 'resource' ][ 'id' ] );
+
+        config()->set( 'ixp_api.webhooks.include_private_notes', true );
+
+        $this->postJson( '/admin/api/v4/customer-note/create/customer/2', [ 'title' => 'Asked for', 'note' => 'Internal', 'public' => 0 ] )
+            ->assertOk();
+
+        $event = $this->envelopes( 'note.created' )[ 1 ];
+
+        $this->assertSame( 'Asked for', $event[ 'data' ][ 'title' ] );
         $this->assertTrue( $event[ 'data' ][ 'private' ] );
     }
 

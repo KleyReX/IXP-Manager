@@ -54,6 +54,8 @@ All keys are read by `config/ixp_api.php` (`ixp_api.webhooks`).
 | `IXP_WEBHOOKS_RETENTION_DAYS` | `30` | Days an event is kept once all its deliveries are finished. |
 | `IXP_WEBHOOKS_DELIVER_AFTER_RESPONSE` | `auto` | Whether the request or command that made a change also makes the first delivery attempt, after its response has been sent. `auto`: for commands, and for requests under PHP-FPM or LiteSpeed, which release the client before. Not under Apache's mod_php - the setup of IXP Manager's installer - where the browser would wait for the attempt; the scheduler delivers there, within a minute. `true` / `false` force either way. |
 | `IXP_WEBHOOKS_INCLUDE_CONSOLE` | `true` | Also record changes made by artisan commands, the scheduler and queue workers (ports discovered by `switch:snmp-poll`, `user:create`, ...). |
+| `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` | `false` | Also send notes marked private, which IXP Manager shows to superusers only. While false a private note does not exist for the receiver: one made private is reported as `note.deleted`, one made public as `note.created`. |
+| `IXP_WEBHOOKS_INCLUDE_LOGIN_IP` | `false` | Also send the address of a user's last login (`last_login_from` of each member link in `user.*` events). |
 | `IXP_WEBHOOKS_ALLOW_HTTP` | `false` | Allow a plain `http://` URL. For a development receiver only: payloads carry personal data. |
 
 The endpoint built from these keys is called `default`. A second receiver is one more entry
@@ -238,18 +240,21 @@ administrative status, speed, MTU, MAU, ifIndex, ifAlias, last poll).
 
 ## Events
 
-`data` is always the provisioning API's own representation of the resource, so a webhook can be
+`data` is the provisioning API's own representation of the resource, so a webhook can be
 applied with the same code as a `GET`. Secrets are never part of it: no password hash, no BGP MD5
-secret (only `ipv4bgpmd5secret_set` / `ipv6bgpmd5secret_set`), no SNMP community, no token.
+secret (only `ipv4bgpmd5secret_set` / `ipv6bgpmd5secret_set`), no SNMP community, no token. Nor,
+unless asked for, is what a receiver does not need for provisioning: private notes
+(`IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES`) and the address of a user's last login
+(`IXP_WEBHOOKS_INCLUDE_LOGIN_IP`). Notes have no provisioning API endpoint.
 
 | Resource | `data` is | Events |
 | --- | --- | --- |
 | `member` | `GET member/{cust}`, plus `billing_registration` as `GET member/{cust}/billing-registration` returns it | `member.created`, `member.updated`, `member.deleted` |
-| `user` | `GET user/{u}`: the person and every member link (`links`) | `user.created`, `user.updated`, `user.deleted` |
+| `user` | `GET user/{u}`: the person and every member link (`links`), without `last_login_from` unless `IXP_WEBHOOKS_INCLUDE_LOGIN_IP` is true | `user.created`, `user.updated`, `user.deleted` |
 | `contact` | `GET contact/{contact}`, roles included | `contact.created`, `contact.updated`, `contact.deleted` |
 | `connection` | `GET connection/{vi}`, with each VLAN interface as `GET vlan-interface/{vli}` returns it (a superset of the connection's own VLAN interface shape, adding the configured MACs as `mac_addresses`) | `connection.created`, `connection.updated`, `connection.deleted` |
 | `switch_port` | `{id, name, switch, switch_name, infrastructure, type, active, physical_interface, connection, custid, free}` | `switch_port.updated`; `switch_port.created` / `.deleted` when a port is discovered or removed |
-| `note` | `{id, custid, title, note, private, created_at, updated_at}` | `note.created`, `note.updated`, `note.deleted` |
+| `note` | `{id, custid, title, note, private, created_at, updated_at}`; private notes only if `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` is true | `note.created`, `note.updated`, `note.deleted` |
 | - | `{message, endpoint}` | `webhook.ping`, from `webhooks:ping` only |
 
 ### member.*
@@ -322,7 +327,7 @@ one or removing them from one is a `user.updated` whose change is in `links`:
     "creator": "orders", "created_at": "2026-11-24T14:03:12+00:00", "updated_at": "2026-11-24T14:05:40+00:00",
     "links": [
       { "id": 512, "custid": 97, "user_id": 314, "privs": 2, "created_by": { "type": "api", "user_id": 3 },
-        "last_login_date": null, "last_login_from": null, "last_login_via": null,
+        "last_login_date": null, "last_login_via": null,
         "created_at": "2026-11-24T14:03:12+00:00", "updated_at": "2026-11-24T14:03:12+00:00" }
     ]
   },
@@ -432,8 +437,10 @@ Exclude it with `IXP_WEBHOOKS_EXCLUDE_EVENTS=switch_port.created` if that is noi
 ### note.*
 
 Staff notes on a member (`admin/api/v4/customer-note`, used by the member overview page).
-`private` notes are shown to superusers only. If internal notes must not leave IXP Manager:
-`IXP_WEBHOOKS_EXCLUDE_EVENTS=note.*`.
+`private` notes are shown to superusers only, and are not sent unless
+`IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES=true`: until then a note made private is reported as
+`note.deleted` and one made public as `note.created`. If no notes at all are to leave IXP
+Manager: `IXP_WEBHOOKS_EXCLUDE_EVENTS=note.*`.
 
 ```json
 {
@@ -441,7 +448,7 @@ Staff notes on a member (`admin/api/v4/customer-note`, used by the member overvi
   "origin": { "channel": "web", "route": "customer-notes@create", "api_key_id": null, "...": "..." },
   "resource": { "type": "note", "id": 9, "member_id": 97 },
   "data": { "id": 9, "custid": 97, "title": "Order 4711", "note": "Cross-connect ordered",
-            "private": true, "created_at": "2026-11-24T14:08:00+00:00", "updated_at": "2026-11-24T14:08:00+00:00" },
+            "private": false, "created_at": "2026-11-24T14:08:00+00:00", "updated_at": "2026-11-24T14:08:00+00:00" },
   "changes": []
 }
 ```

@@ -463,8 +463,9 @@ final class Recorder
 
         $before = $created ? null : Snapshots::take( $type, $id );
 
-        if( !$created && $before === null ) {
-            // gone already - or never there: nothing this unit could report on
+        if( !$created && $before === null && !Snapshots::hidden( $type, $id ) ) {
+            // gone already - or never there: nothing this unit could report on. A hidden resource
+            // is recorded all the same: made visible, it is created as far as the receiver knows
             return;
         }
 
