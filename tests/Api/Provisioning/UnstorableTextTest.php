@@ -430,11 +430,16 @@ class UnstorableTextTest extends TestCase
      * The same, end to end on either database: the statement is refused as MySQL 8 refuses it.
      * The transaction is rolled back, nobody is notified, and the log has a line without the
      * statement and its values.
+     *
+     * The check sees columns which can store anything: cust_notes is utf8mb3 on MySQL, and the
+     * check would refuse the note there before the safety net is reached.
      */
     public function testTheSafetyNetRollsBackAndLogsNoValues(): void
     {
         Mail::fake();
         Log::spy();
+
+        $this->charsets( [ 'cust_notes.title' => 'utf8mb4', 'cust_notes.note' => 'utf8mb4' ] );
 
         CustomerNote::creating( fn() => throw UnsupportedCharactersTest::refusal() );
 
