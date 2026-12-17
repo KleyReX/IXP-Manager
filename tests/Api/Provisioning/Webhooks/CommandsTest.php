@@ -112,7 +112,7 @@ class CommandsTest extends TestCase
             ->expectsOutputToContain( 'Webhooks: enabled' )
             ->expectsOutputToContain( 'Endpoint default: orders.example.test' )
             ->expectsOutputToContain( 'deliveries: pending 1, delivering 0, retrying 0, delivered 0, failed 0, skipped 0' )
-            ->expectsOutputToContain( 'oldest undelivered: event #' )
+            ->expectsOutputToContain( 'oldest undelivered: delivery ' . WebhookDelivery::firstOrFail()->id . ', event #' )
             ->expectsOutputToContain( 'not sent back to API keys: 7' )
             ->assertSuccessful();
 
@@ -169,6 +169,62 @@ class CommandsTest extends TestCase
         $this->artisan( 'webhooks:deliver' )->assertSuccessful();
 
         Http::assertSentCount( 2 );
+    }
+
+    /**
+     * After a receiver's outage the head of the queue waits for its next attempt - up to a day
+     * later - and everything behind it waits too. --now makes it due at once, keeping its
+     * attempts and its age, and the queue goes out in order.
+     */
+    public function testRetryNowResumesTheQueueAfterAnOutage(): void
+    {
+        $this->enable();
+
+        $this->recordEvent( 'First' );
+        $this->recordEvent( 'Second' );
+        $this->recordEvent( 'Third' );
+
+        $head     = $this->deliveries()->first();
+        $queuedAt = now()->subDay()->startOfSecond();
+
+        // the receiver was down for a day: the ninth attempt failed, the tenth is due tomorrow
+        $head->update( [
+            'status' => WebhookDelivery::STATUS_RETRYING, 'attempts' => 9, 'last_http_status' => 503,
+            'last_error' => 'HTTP 503', 'queued_at' => $queuedAt, 'next_attempt_at' => now()->addDay(),
+        ] );
+
+        $this->artisan( 'webhooks:deliver' )->assertSuccessful();
+        Http::assertNothingSent();
+
+        $this->artisan( 'webhooks:status' )
+            ->expectsOutputToContain( "oldest undelivered: delivery {$head->id}, event #{$head->webhook_event_id}" )
+            ->assertSuccessful();
+
+        $this->artisan( 'webhooks:retry --now --failed' )->assertExitCode( 2 );
+
+        $this->artisan( 'webhooks:retry --now --endpoint=other' )
+            ->expectsOutputToContain( '0 delivery(ies) due now' )
+            ->assertSuccessful();
+
+        $this->artisan( 'webhooks:retry --now' )
+            ->expectsOutputToContain( '1 delivery(ies) due now' )
+            ->assertSuccessful();
+
+        $head->refresh();
+
+        $this->assertSame( WebhookDelivery::STATUS_RETRYING, $head->status );
+        $this->assertSame( 9, $head->attempts, 'the attempts are kept' );
+        $this->assertEquals( $queuedAt, $head->queued_at, 'and so is the age' );
+        $this->assertFalse( $head->next_attempt_at->isFuture() );
+
+        $this->artisan( 'webhooks:deliver' )->assertSuccessful();
+
+        $this->assertSame( [ WebhookDelivery::STATUS_DELIVERED ], $this->deliveries()->pluck( 'status' )->unique()->values()->all() );
+        $this->assertSame( 10, $head->fresh()->attempts );
+
+        $positions = array_map( fn( $pair ) => json_decode( $pair[ 0 ]->body(), true )[ 'data' ][ 'position' ], Http::recorded()->all() );
+
+        $this->assertSame( [ 'First', 'Second', 'Third' ], $positions );
     }
 
     /**

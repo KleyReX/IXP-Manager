@@ -38,6 +38,10 @@ use IXP\Models\WebhookDelivery;
  * due now, a new age window - and takes its place in the queue by event order, so a re-queued old
  * event goes out before younger ones still waiting.
  *
+ * With --now, deliveries waiting for their next attempt are made due at once instead, keeping
+ * their attempts and age: after a receiver's outage the head of the queue may otherwise wait up to
+ * a day for its next attempt, and everything behind it with it.
+ *
  * @author     KleyReX
  * @category   IXP
  * @package    IXP\Console\Commands\Webhooks
@@ -53,6 +57,7 @@ class Retry extends Command
                                 {delivery?* : ids of deliveries to send again, whatever their status}
                                 {--failed : all deliveries given up on}
                                 {--skipped : all deliveries skipped by IXP_WEBHOOKS_SKIP_API_KEYS}
+                                {--now : instead, make deliveries waiting for their next attempt due at once, keeping their attempts and age}
                                 {--endpoint= : only deliveries to this endpoint}
                                 {--since= : only events recorded at or after this time, e.g. "2026-11-24 08:00"}';
 
@@ -72,17 +77,22 @@ class Retry extends Command
             $this->option( 'skipped' ) ? [ WebhookDelivery::STATUS_SKIPPED ] : [],
         );
 
+        if( $this->option( 'now' ) ) {
+            if( $statuses !== [] ) {
+                $this->error( '--now cannot be combined with --failed or --skipped.' );
+                return self::INVALID;
+            }
+
+            return $this->dueNow( $ids );
+        }
+
         if( $ids === [] && $statuses === [] ) {
-            $this->error( 'Name deliveries, or use --failed and/or --skipped.' );
+            $this->error( 'Name deliveries, or use --failed, --skipped or --now.' );
             return self::INVALID;
         }
 
-        $query = WebhookDelivery::query()
-            ->when( $ids !== [], fn( $q ) => $q->whereIn( 'id', $ids ) )
+        $query = $this->filtered( $ids )
             ->when( $ids === [], fn( $q ) => $q->whereIn( 'status', $statuses ) )
-            ->when( $this->option( 'endpoint' ), fn( $q, $endpoint ) => $q->where( 'endpoint', $endpoint ) )
-            ->when( $this->option( 'since' ), fn( $q, $since ) => $q->whereHas( 'event',
-                fn( $e ) => $e->where( 'created_at', '>=', Carbon::parse( $since ) ) ) )
             // a delivery being sent right now is left alone
             ->where( fn( $q ) => $q->where( 'status', '!=', WebhookDelivery::STATUS_DELIVERING )
                 ->orWhere( 'locked_until', '<', now() ) );
@@ -102,5 +112,42 @@ class Retry extends Command
         $this->info( "{$count} delivery(ies) put back into the queue. webhooks:deliver sends them within a minute." );
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Make deliveries waiting for their next attempt due now.
+     *
+     * @param  array<int,int>  $ids  only these, if any
+     *
+     * @return int
+     */
+    private function dueNow( array $ids ): int
+    {
+        $count = $this->filtered( $ids )
+            ->where( 'status', WebhookDelivery::STATUS_RETRYING )
+            ->where( 'next_attempt_at', '>', now() )
+            ->update( [ 'next_attempt_at' => now() ] );
+
+        Log::notice( "Webhooks: {$count} delivery(ies) made due now by webhooks:retry --now" );
+
+        $this->info( "{$count} delivery(ies) due now. webhooks:deliver sends them within a minute." );
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * The deliveries named, or all, narrowed by --endpoint and --since.
+     *
+     * @param  array<int,int>  $ids
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<WebhookDelivery>
+     */
+    private function filtered( array $ids )
+    {
+        return WebhookDelivery::query()
+            ->when( $ids !== [], fn( $q ) => $q->whereIn( 'id', $ids ) )
+            ->when( $this->option( 'endpoint' ), fn( $q, $endpoint ) => $q->where( 'endpoint', $endpoint ) )
+            ->when( $this->option( 'since' ), fn( $q, $since ) => $q->whereHas( 'event',
+                fn( $e ) => $e->where( 'created_at', '>=', Carbon::parse( $since ) ) ) );
     }
 }

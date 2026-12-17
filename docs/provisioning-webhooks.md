@@ -455,7 +455,8 @@ other event, answer `2xx`, change nothing.
 - **Order:** per endpoint strictly by `sequence`. While the oldest undelivered event waits for its
   retry, nothing younger is sent; once it is delivered or given up on, the queue moves on. Events
   can therefore arrive out of order only after a dead letter, or when `webhooks:retry` re-sends
-  an old one.
+  an old one. Once the receiver is back after a long outage, `php artisan webhooks:retry --now`
+  makes the waiting retry due at once rather than at its scheduled time.
 - Within the same resource, a higher `sequence` always describes a state at least as recent: the
   events of concurrent units are recorded one after the other, each with the state at its
   recording. **Apply an event only if its `sequence` is higher than the last one applied for that
@@ -501,7 +502,7 @@ it would act on the echo of its own writes. The contract:
 | --- | --- |
 | `webhooks:deliver [--endpoint=] [--limit=1000] [--time=50]` | Delivers what is due. Scheduled every minute (in the background, without overlapping). Also turns into events the changes of units of work whose process died after committing, once they are five minutes old. |
 | `webhooks:status [--check] [--max-wait=15]` | Configuration problems, deliveries per status, the oldest undelivered event and its last error, the last delivery. With `--check` the exit code is 1 when an endpoint is misconfigured, an event was given up on, the receiver rejects every event, or the oldest undelivered event has waited longer than `--max-wait` minutes - for monitoring. |
-| `webhooks:retry {delivery*} [--failed] [--skipped] [--endpoint=] [--since=]` | Puts deliveries back into the queue, afresh: no attempts, due now, a new age window. |
+| `webhooks:retry {delivery*} [--failed] [--skipped] [--now] [--endpoint=] [--since=]` | Puts deliveries back into the queue, afresh: no attempts, due now, a new age window. With `--now` instead: makes the deliveries waiting for their next attempt due at once, keeping their attempts and age - once a receiver is back after an outage, rather than waiting for the head's next attempt (up to a day) with everything behind it. |
 | `webhooks:ping [endpoint]` | Sends a signed `webhook.ping` now and prints the response. Works while webhooks are disabled. |
 | `webhooks:prune [--days=]` | Deletes events past `IXP_WEBHOOKS_RETENTION_DAYS` whose deliveries are all finished. Scheduled daily at 04:21. |
 

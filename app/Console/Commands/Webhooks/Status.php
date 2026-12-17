@@ -118,7 +118,7 @@ class Status extends Command
                     ->whereIn( 'status', WebhookDelivery::UNFINISHED )->orderBy( 'webhook_event_id' )->first() ) {
                 $waiting = (int)floor( ( now()->getTimestamp() - $head->event->created_at->getTimestamp() ) / 60 );
 
-                $this->line( "  oldest undelivered: event #{$head->webhook_event_id} {$head->event->type}, waiting {$waiting} min, "
+                $this->line( "  oldest undelivered: delivery {$head->id}, event #{$head->webhook_event_id} {$head->event->type}, waiting {$waiting} min, "
                     . "{$head->attempts} attempt(s)"
                     . ( $head->next_attempt_at ? ', next ' . $head->next_attempt_at->toDateTimeString() : '' )
                     . ( $head->last_error ? ", last error: {$head->last_error}" : '' ) );
