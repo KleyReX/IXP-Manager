@@ -22,6 +22,8 @@ namespace IXP\Support\Provisioning;
  * http://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use IPTools\Network;
+
 /**
  * Addresses and networks as the provisioning API reads them.
  *
@@ -38,6 +40,56 @@ namespace IXP\Support\Provisioning;
  */
 final class AddressNetwork
 {
+    /**
+     * Parse a network: `address/length`, or a bare address for that one address.
+     *
+     * The value is checked by hand before IPTools - the library the web UI's address pool pages
+     * use for the same job - sees it: IPTools also accepts hexadecimal and integer notations, and
+     * throws on anything it cannot read, neither of which belongs in a validation answer.
+     *
+     * The network has to start at its first address, as the web UI's delete-by-network insists
+     * (IpAddress\DeleteByNetwork): `10.0.0.5/24` is far more likely a typo than a request for
+     * 10.0.0.0/24. The answer says which network was probably meant.
+     *
+     * @param  mixed  $value
+     *
+     * @return array{protocol:int,first:string,last:string,length:int}|string  the network, or why it is not one
+     */
+    public static function parse( mixed $value ): array|string
+    {
+        if( !is_string( $value ) ) {
+            return 'The network must be an IPv4 or IPv6 address, optionally followed by /length.';
+        }
+
+        $pieces = explode( '/', trim( $value ) );
+
+        if( count( $pieces ) > 2 || filter_var( $pieces[ 0 ], FILTER_VALIDATE_IP ) === false ) {
+            return 'The network must be an IPv4 or IPv6 address, optionally followed by /length.';
+        }
+
+        $protocol = filter_var( $pieces[ 0 ], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) !== false ? 4 : 6;
+        $max      = $protocol === 4 ? 32 : 128;
+        $length   = $pieces[ 1 ] ?? (string)$max;
+
+        if( !preg_match( '/^\d{1,3}$/', $length ) || (int)$length > $max ) {
+            return "The prefix length of an IPv{$protocol} network must be an integer between 0 and {$max}.";
+        }
+
+        $network = Network::parse( $pieces[ 0 ] . '/' . (int)$length );
+        $first   = (string)$network->getFirstIP();
+
+        if( inet_pton( $first ) !== inet_pton( $pieces[ 0 ] ) ) {
+            return "The network does not start at its first address. Did you mean {$network->getCIDR()}?";
+        }
+
+        return [
+            'protocol'  => $protocol,
+            'first'     => $first,
+            'last'      => (string)$network->getLastIP(),
+            'length'    => (int)$length,
+        ];
+    }
+
     /**
      * An address in its canonical form, or null if it is not a valid address of the family.
      *

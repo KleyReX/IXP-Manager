@@ -28,14 +28,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
-use IPTools\Network;
-
 use IXP\Http\Controllers\Api\V4\Controller;
 
 use IXP\Models\IPv4Address;
 use IXP\Models\IPv6Address;
 use IXP\Models\Vlan;
 
+use IXP\Support\Provisioning\AddressNetwork;
 use IXP\Support\Provisioning\Presenters\IpAddressPresenter;
 use IXP\Support\Provisioning\Presenters\VlanPresenter;
 
@@ -103,7 +102,7 @@ class IpController extends Controller
             'free'     => 'nullable|boolean',
             'limit'    => 'nullable|integer|min:1|max:2000',
             'network'  => [ 'nullable', 'string', 'max:255', function( string $attribute, mixed $value, Closure $fail ) {
-                if( is_string( $error = self::parseNetwork( $value ) ) ) {
+                if( is_string( $error = AddressNetwork::parse( $value ) ) ) {
                     $fail( $error );
                 }
             } ],
@@ -112,7 +111,7 @@ class IpController extends Controller
         $limit    = (int)( $validated[ 'limit' ] ?? 200 );
         $freeOnly = (bool)( $validated[ 'free' ] ?? false );
         $protocol = isset( $validated[ 'protocol' ] ) ? (int)$validated[ 'protocol' ] : null;
-        $network  = isset( $validated[ 'network' ] ) ? self::parseNetwork( $validated[ 'network' ] ) : null;
+        $network  = isset( $validated[ 'network' ] ) ? AddressNetwork::parse( $validated[ 'network' ] ) : null;
 
         if( is_array( $network ) ) {
             if( $protocol !== null && $protocol !== $network[ 'protocol' ] ) {
@@ -152,7 +151,7 @@ class IpController extends Controller
      * @param  Vlan                                         $vlan
      * @param  bool                                         $freeOnly
      * @param  int                                          $limit
-     * @param  array{protocol:int,first:string,last:string}|null  $network
+     * @param  array{protocol:int,first:string,last:string,length:int}|null  $network
      *
      * @return array
      */
@@ -176,54 +175,6 @@ class IpController extends Controller
             'addresses' => $addresses,
             'total'     => $total,
             'truncated' => $total > count( $addresses ),
-        ];
-    }
-
-    /**
-     * Parse the `network` filter.
-     *
-     * Static and side-effect free, so the validation rule and the controller parse the value the
-     * same way. IPTools is the library the web UI's address pool pages use for the same job.
-     *
-     * The value is checked by hand before IPTools sees it: IPTools also accepts hexadecimal and
-     * integer notations and throws on anything it cannot read, neither of which belongs in a
-     * validation answer.
-     *
-     * @param  mixed  $value
-     *
-     * @return array{protocol:int,first:string,last:string}|string  the network, or why it is not one
-     */
-    private static function parseNetwork( mixed $value ): array|string
-    {
-        if( !is_string( $value ) ) {
-            return 'The network must be an IPv4 or IPv6 address, optionally followed by /length.';
-        }
-
-        $pieces = explode( '/', trim( $value ) );
-
-        if( count( $pieces ) > 2 || filter_var( $pieces[ 0 ], FILTER_VALIDATE_IP ) === false ) {
-            return 'The network must be an IPv4 or IPv6 address, optionally followed by /length.';
-        }
-
-        $protocol = filter_var( $pieces[ 0 ], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) !== false ? 4 : 6;
-        $max      = $protocol === 4 ? 32 : 128;
-        $length   = $pieces[ 1 ] ?? (string)$max;
-
-        if( !preg_match( '/^\d{1,3}$/', $length ) || (int)$length > $max ) {
-            return "The prefix length of an IPv{$protocol} network must be an integer between 0 and {$max}.";
-        }
-
-        $network = Network::parse( $pieces[ 0 ] . '/' . (int)$length );
-        $first   = (string)$network->getFirstIP();
-
-        if( inet_pton( $first ) !== inet_pton( $pieces[ 0 ] ) ) {
-            return "The network does not start at its first address. Did you mean {$network->getCIDR()}?";
-        }
-
-        return [
-            'protocol'  => $protocol,
-            'first'     => $first,
-            'last'      => (string)$network->getLastIP(),
         ];
     }
 }
