@@ -367,7 +367,7 @@ Every field is optional:
 | field | meaning |
 | --- | --- |
 | `dateleave` | `Y-m-d`, a real calendar date. Default: today - unless the member already has a leave date of today or earlier, which is then kept (below). Past and future dates are accepted, and so is one before `datejoin`: an order cancelled before the member joined. |
-| `dry_run` | Boolean, default `false`. `true` answers what the request would do and does nothing. `1`/`0` and the strings `"true"`/`"false"` are accepted as well. |
+| `dry_run` | Boolean, default `false`. `true` answers what the request would do and does nothing. `1`/`0` and the strings `"true"`/`"false"` are accepted as well. Sent empty or `null` - a caller's variable left empty - it is a `422`, never read as `false`. |
 | `expect_shortname` | The shortname of the member the caller means. If it is not exactly the shortname of `{cust}`, the answer is `422` and nothing is changed. Sent empty or `null`, it is a `422` as well. |
 | `reason` | Up to 255 characters. Written to the log line of the offboarding and nowhere else; line breaks and other control characters become spaces. |
 

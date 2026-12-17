@@ -88,7 +88,7 @@ class OffboardMember extends FormRequest
     {
         return [
             'dateleave'         => 'nullable|date_format:Y-m-d',
-            'dry_run'           => 'nullable|boolean',
+            'dry_run'           => 'boolean',
             'expect_shortname'  => 'string',
             'reason'            => 'nullable|string|max:' . self::REASON_MAX,
         ];
@@ -97,9 +97,9 @@ class OffboardMember extends FormRequest
     /**
      * Refuse keys this endpoint does not know, and a member other than the one expected.
      *
-     * `expect_shortname` is not nullable: present, it must be a string - an empty one, which the
-     * global middleware turns into null, is a caller whose variable was empty, not one without an
-     * expectation.
+     * Neither `dry_run` nor `expect_shortname` is nullable: present, each must hold a value. An
+     * empty one, which the global middleware turns into null, is a caller whose variable was
+     * empty - not one asking for the real request, nor one without an expectation.
      *
      * @param  Validator  $validator
      *
@@ -128,7 +128,9 @@ class OffboardMember extends FormRequest
      *
      * Laravel's `boolean` rule takes true/false and 1/0 but not the strings "true" and "false",
      * which a form-encoded body or a query string can only carry as strings. Anything else that
-     * is not a boolean stays as it is and fails validation - it is never read as false.
+     * is not a boolean stays as it is and fails validation - it is never read as false. That
+     * includes an empty string, which filter_var() would read as false: it becomes null, which
+     * the rule refuses, whether or not the global middleware has made it null already.
      *
      * @return void
      */
@@ -137,7 +139,13 @@ class OffboardMember extends FormRequest
     {
         $dryRun = $this->input( 'dry_run' );
 
-        if( is_string( $dryRun ) && ( $bool = filter_var( $dryRun, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ) ) !== null ) {
+        if( !is_string( $dryRun ) ) {
+            return;
+        }
+
+        if( trim( $dryRun ) === '' ) {
+            $this->merge( [ 'dry_run' => null ] );
+        } else if( ( $bool = filter_var( $dryRun, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ) ) !== null ) {
             $this->merge( [ 'dry_run' => $bool ] );
         }
     }

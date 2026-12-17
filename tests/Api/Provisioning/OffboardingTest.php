@@ -570,7 +570,8 @@ class OffboardingTest extends TestCase
 
         $cases = [
             'dateleave' => [ '2026-02-30', '24.11.2026', 'tomorrow', '2026-11-24 13:00', '2026-1-5', 20261124, [ '2026-11-24' ] ],
-            'dry_run'   => [ 'maybe', 2, [ true ] ],
+            // null or empty is a caller whose variable was empty, not one asking for the real thing
+            'dry_run'   => [ 'maybe', 2, [ true ], null, '', ' ' ],
             'reason'    => [ str_repeat( 'x', 256 ), [ 'text' ] ],
             'dryrun'    => [ true ],
             'status'    => [ Customer::STATUS_SUSPENDED ],
@@ -589,6 +590,16 @@ class OffboardingTest extends TestCase
 
         $this->offboard( $cust->id, [ 'dryrun' => true ] )
             ->assertJsonPath( 'errors.dryrun.0', fn( $m ) => str_contains( $m, 'This endpoint accepts: dateleave, dry_run, expect_shortname, reason' ) );
+
+        // `dry_run=` in a form-encoded body or a query string, from a shell variable left empty
+        $url = "/admin/api/v4/provisioning/member/{$cust->id}/offboard";
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )->post( $url, [ 'dry_run' => '' ] )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'dry_run' ] );
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )->post( "{$url}?dry_run=" )
+            ->assertStatus( 422 )
+            ->assertJsonValidationErrors( [ 'dry_run' ] );
 
         $this->assertEquals( $before, $this->snapshot(), 'a refused request changed something' );
         $this->assertNotNull( VirtualInterface::find( $vi->id ) );
