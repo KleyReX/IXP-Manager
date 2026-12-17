@@ -155,16 +155,37 @@ class RateLimitTest extends TestCase
 
     /**
      * Requests which do not authenticate, or are refused before they reach the endpoint, do not
-     * count: they cannot use up the limit of the key's owner.
+     * count: they cannot use up the limit of the key's owner. Their answers carry no
+     * `X-RateLimit-*` headers either - they never got as far as the limit.
      */
     public function test_refused_requests_do_not_count(): void
     {
+        $key = [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ];
+
         foreach( range( 1, 5 ) as $i ) {
-            $this->ping( 'ixpm_not_a_real_key' )->assertUnauthorized();
-            $this->ping( self::API_KEY_CUSTUSER )->assertForbidden();
+            $this->ping( 'ixpm_not_a_real_key' )->assertUnauthorized()->assertHeaderMissing( 'X-RateLimit-Limit' );
+            $this->ping( self::API_KEY_CUSTUSER )->assertForbidden()->assertHeaderMissing( 'X-RateLimit-Limit' );
+
+            $this->getJson( '/admin/api/v4/provisioning/member/999999999', $key )
+                ->assertNotFound()->assertHeaderMissing( 'X-RateLimit-Limit' );
+
+            $this->getJson( self::URL, $key + [ 'X-Correlation-Id' => 'not valid' ] )
+                ->assertUnprocessable()->assertHeaderMissing( 'X-RateLimit-Limit' );
         }
 
         $this->ping( self::API_KEY_SUPERUSER )->assertOk()->assertHeader( 'X-RateLimit-Remaining', 1 );
+    }
+
+    /**
+     * A request which counted carries the headers whatever the endpoint answers - here a `422`
+     * from the endpoint's own validation.
+     */
+    public function test_a_request_which_counted_carries_the_headers_on_an_error_too(): void
+    {
+        $this->getJson( '/admin/api/v4/provisioning/port/free?limit=0', [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )
+            ->assertUnprocessable()
+            ->assertHeader( 'X-RateLimit-Limit', 2 )
+            ->assertHeader( 'X-RateLimit-Remaining', 1 );
     }
 
     /**

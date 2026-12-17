@@ -6081,9 +6081,11 @@ components:
       description: |
         The rate limit was exceeded. It counts per user — the owner of the key, so several keys
         of one user share it — and defaults to 60 requests a minute
-        (`ixp_api.provisioning.rate_limit`); `0` switches it off. Only requests which
-        authenticated and passed the allow-lists count. Every other answer carries
-        `X-RateLimit-Limit` and `X-RateLimit-Remaining` as well.
+        (`ixp_api.provisioning.rate_limit`); `0` switches it off. Only requests which passed
+        everything in front of it count — the allow-lists, the key and its privilege, the ids
+        in the path and `X-Correlation-Id`. Every other answer to a request which counted
+        carries `X-RateLimit-Limit` and `X-RateLimit-Remaining` as well; a request refused before
+        the limit gets neither, and with `0` no answer does.
       headers:
         Retry-After:
           description: Seconds until the limit resets.

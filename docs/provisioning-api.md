@@ -30,10 +30,12 @@ Further keys under `ixp_api.provisioning`: `require_api_key` (default true), `al
 such as `192.0.2.0/` or `10.0.0.0/x`, matches nothing and is logged as an error), `rate_limit`
 (default 60 a minute per user — the owner of the key, so several keys of one user share it —
 zero disables) and `manage_superusers` (default false: superusers are left to the web UI, see
-*Superusers*). The rate limit counts only requests which authenticated and passed the
-allow-lists, so callers sharing an address do not share it and requests with an invalid key do
-not use it up. A request over the limit gets `429` with `Retry-After`; every answer carries
-`X-RateLimit-Limit` and `X-RateLimit-Remaining`.
+*Superusers*). The rate limit counts only requests which passed everything in front of it — the
+allow-lists, the key and its privilege, the ids in the path and `X-Correlation-Id` — so callers
+sharing an address do not share it and requests with an invalid key do not use it up. A request
+over the limit gets `429` with `Retry-After`. Every answer to a request which counted carries
+`X-RateLimit-Limit` and `X-RateLimit-Remaining`, an error of the endpoint included; a request
+refused before the limit gets neither, and with a zero limit no answer does.
 
 `allowed_ips` - the global list and the list of a key - is checked against the address Laravel
 reports for the request, which honours `TRUSTED_PROXIES` and `TRUSTED_HEADERS` (see

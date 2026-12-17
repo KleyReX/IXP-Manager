@@ -36,7 +36,9 @@ use Illuminate\Routing\Middleware\ThrottleRequests;
  *
  * The counting is Laravel's ThrottleRequests, which this hands the request to: `429` with
  * `Retry-After` and the `X-RateLimit-*` headers when the limit is reached, and those headers on
- * every other answer. It counts per user once a user is authenticated.
+ * every other answer which comes back through here. A request refused further up the stack never
+ * gets here: it does not count and gets none of the headers. It counts per user once a user is
+ * authenticated.
  *
  * Why not the `throttle` middleware itself: the kernel's $middlewarePriority sorts
  * ThrottleRequests - and any class which extends it - ahead of SubstituteBindings, which comes with
