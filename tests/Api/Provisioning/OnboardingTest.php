@@ -27,6 +27,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
@@ -46,6 +47,7 @@ use IXP\Models\VirtualInterface;
 use IXP\Models\Vlan;
 use IXP\Models\VlanInterface;
 
+use Tests\Api\Provisioning\Concerns\BreaksTheMailServer;
 use Tests\TestCase;
 
 /**
@@ -62,6 +64,8 @@ use Tests\TestCase;
  */
 class OnboardingTest extends TestCase
 {
+    use BreaksTheMailServer;
+
     private const string PREFIX = 'onbtest';
 
     public function setUp(): void
@@ -1134,6 +1138,46 @@ class OnboardingTest extends TestCase
         ] ) )
             ->assertStatus( 201 )
             ->assertJsonPath( 'welcome_email', 'skipped' );
+
+        Mail::assertNothingSent();
+    }
+
+    /**
+     * A mail of the link which fails leaves the order in place - the member and the link - and is
+     * reported as `failed` in the 201, as for a user the order creates. Its repeat is the replay:
+     * the user linked, no further mail, and no `welcome_email`, since what became of the mail is
+     * not kept.
+     */
+    public function testAFailedMailOfTheLinkLeavesTheOrderInPlace(): void
+    {
+        $existing = $this->getCustUser();
+        $order    = $this->linkOrder( 'linkfail', [ 'id' => $existing->id, 'privs' => User::AUTH_CUSTUSER ] );
+
+        $this->breakTheMailServer();
+        Log::spy();
+
+        $first = $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertStatus( 201 )
+            ->assertJsonPath( 'created', true )
+            ->assertJsonPath( 'user', [ 'id' => $existing->id, 'username' => $existing->username ] )
+            ->assertJsonPath( 'welcome_email', 'failed' );
+
+        $cust = Customer::findOrFail( $first->json( 'member.id' ) );
+
+        $this->assertTrue( CustomerToUser::where( 'customer_id', $cust->id )->where( 'user_id', $existing->id )->exists() );
+
+        Log::shouldHaveReceived( 'error' )->once()->withArgs( fn( string $message, array $context = [] ) =>
+            str_contains( $message, "telling user {$existing->username} (id {$existing->id}) of the link to {$cust->name}" )
+            && str_contains( $message, 'Connection refused' )
+            && ( $context[ 'exception' ] ?? null ) instanceof \Throwable );
+
+        Mail::fake();
+
+        $this->key()->postJson( '/admin/api/v4/provisioning/onboarding', $order )
+            ->assertOk()
+            ->assertJsonPath( 'created', false )
+            ->assertJsonPath( 'user', [ 'id' => $existing->id, 'username' => $existing->username ] )
+            ->assertJsonMissingPath( 'welcome_email' );
 
         Mail::assertNothingSent();
     }
