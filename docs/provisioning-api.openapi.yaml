@@ -951,10 +951,11 @@ paths:
       description: |
         The two records behind the web's "Billing / Registration Details" form:
         `CompanyRegisteredDetail` and `CompanyBillingDetail`, which hang off the member and are
-        created empty by `POST /member`. Each part uses the web form's field names - the names
-        `PATCH` takes - so a caller can merge the two parts, change what it needs and send them
-        back. The one rename is the billing record's `notes` column, `billingNotes` here, as on
-        the web form.
+        created by `POST /member` and `POST /onboarding` - the registered name set to the
+        member's name, everything else empty. Each part uses the web form's field names - the
+        names `PATCH` takes - so a caller can merge the two parts, change what it needs and send
+        them back. The one rename is the billing record's `notes` column, `billingNotes` here, as
+        on the web form.
 
         A part is `null` when the member has no such record - possible for members written to
         the database by other means.

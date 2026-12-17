@@ -580,8 +580,9 @@ PATCH /member/{cust}/billing-registration
 ```
 
 The member's registered company details and billing details — the web's "Billing /
-Registration Details" form. `POST /member` creates both records empty; this is how they are
-filled without writing to the database.
+Registration Details" form. `POST /member` and `POST /onboarding` create both records - the
+registered name set to the member's name, everything else empty; this is how they are filled
+without writing to the database.
 
 ```json
 {
