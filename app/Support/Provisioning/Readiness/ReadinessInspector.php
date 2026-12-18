@@ -72,8 +72,11 @@ use OSS_SNMP\MIBS\Iface;
  * member has none, once for the member, skipped - so that every id is in every answer. A check
  * which fails with an exception is reported as unknown, and the exception is logged.
  *
- * Everything the checks read is loaded up front, so that the number of queries does not grow
- * with the number of connections.
+ * What the checks read of the member, its connections, ports and VLAN interfaces is loaded up
+ * front (load()); the IRRDB checks add at most one query per type and protocol, and the route
+ * server checks one for the route servers and at most one per VLAN and protocol (irrdb(),
+ * routeServers()). The number of queries grows with the member's VLANs, not with its
+ * connections.
  *
  * @author     KleyReX
  * @category   IXP
