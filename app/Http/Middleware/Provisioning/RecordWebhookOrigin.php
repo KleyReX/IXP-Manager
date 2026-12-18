@@ -50,6 +50,11 @@ use Symfony\Component\HttpFoundation\Response;
  * silently dropped would leave the caller unable to recognise its own change - exactly what the
  * header is for. It is echoed in the response.
  *
+ * A header with an empty value counts as not sent: no echo, and no correlation id. It names no
+ * command, so nothing is lost; and although Symfony tells it apart from a missing header when it
+ * arrives, whether it arrives depends on the web server and the proxies in front of IXP Manager,
+ * which need not pass on an empty header - a 422 for it would depend on the installation.
+ *
  * Every change of the request carries this origin, the side effects on other resources included:
  * a connection order also takes a switch port, and the port's event says who took it.
  *

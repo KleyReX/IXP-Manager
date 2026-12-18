@@ -24,6 +24,7 @@ declare(strict_types=1);
 namespace Tests\Api\Provisioning\Webhooks;
 
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
@@ -310,6 +311,33 @@ class OriginTest extends TestCase
 
         $this->assertNull( $event[ 'origin' ][ 'correlation_id' ] );
         $this->assertSame( $this->apiKeyId(), $event[ 'origin' ][ 'api_key_id' ] );
+    }
+
+    /**
+     * A header with an empty value counts as not sent: it names no command, and the web server
+     * or a proxy in front of IXP Manager need not pass it on - a 422 for it would depend on the
+     * installation. Symfony does see it here, as a header which is present and empty.
+     */
+    public function testAnEmptyCorrelationIdCountsAsNotSent(): void
+    {
+        $empty = Request::create( '/', 'GET', [], [], [], [ 'HTTP_X_CORRELATION_ID' => '' ] );
+        $this->assertTrue( $empty->headers->has( 'X-Correlation-Id' ) );
+        $this->assertSame( '', $empty->headers->get( 'X-Correlation-Id' ) );
+
+        $this->enableWebhooks();
+
+        $this->provisioningWith( 'POST', 'member', $this->memberPayload( 'whemptycorr' ), [ 'X-Correlation-Id' => '' ] )
+            ->assertStatus( 201 )
+            ->assertHeaderMissing( 'X-Correlation-Id' );
+
+        $event = $this->onlyEnvelope( 'member.created' );
+
+        $this->assertNull( $event[ 'origin' ][ 'correlation_id' ] );
+        $this->assertSame( $this->apiKeyId(), $event[ 'origin' ][ 'api_key_id' ] );
+
+        $this->provisioningWith( 'GET', 'member/2', [], [ 'X-Correlation-Id' => '' ] )
+            ->assertOk()
+            ->assertHeaderMissing( 'X-Correlation-Id' );
     }
 
     /**

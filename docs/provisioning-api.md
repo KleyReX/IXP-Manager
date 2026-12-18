@@ -130,7 +130,9 @@ Four operational points:
   `A-Z a-z 0-9 . _ : -`; anything else is `422` before anything is written, whether webhooks
   are on or off. Echoed in the response and stamped on every webhook event the request
   causes, so that a caller which also receives the webhooks recognises the echo of its own
-  commands. See [provisioning-webhooks.md](provisioning-webhooks.md).
+  commands. See [provisioning-webhooks.md](provisioning-webhooks.md). A header with an empty
+  value counts as not sent - no echo, no correlation id: it names no command, and web servers
+  and proxies need not pass an empty header on.
 - Anything which creates, changes or removes state uses `POST`, `PATCH` or `DELETE` — never
   `GET`. There is no `PUT`: nothing is replaced wholesale.
 - **`PATCH` changes only what it is given.** A field left out keeps its value; a field sent as
