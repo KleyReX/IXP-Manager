@@ -12541,8 +12541,8 @@ components:
 
         A `cust` or `id` key in any section is removed before validation. The section rules come
         from the dedicated endpoints' requests, whose inherited web rules read `$this->cust` and
-        `$this->id` as the record being edited; such a key ended in a `500` (`member.cust`) or
-        exempted an existing username from the uniqueness check (`user.id`). The exception is a
+        `$this->id` as the record being edited; such a key would end in a `500` (`member.cust`)
+        or exempt an existing username from the uniqueness check (`user.id`). The exception is a
         user section with an `id` and no `username`: it links that existing user
         (`OnboardingUserLink`), and is validated with the rules of the link, which have no such
         exemption.

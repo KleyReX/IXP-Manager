@@ -3017,9 +3017,9 @@ refer to `dateleft` and `md5support`. Those two rules match nothing, so the valu
 reach `Customer::create()` unvalidated. The web rules are left alone; the API validates the
 names the schema actually uses.
 
-`peeringdb_oauth` joined the customer delta: the web create and edit forms post it and the
-column is fillable, but no web rule names it, so `validated()` dropped it. `duplicate_asn` is in
-the delta too; like `isResold` it is no column and is never written (see *An AS number in use*).
+`peeringdb_oauth` is in the customer delta: the web create and edit forms post it and the
+column is fillable, but no web rule names it, so `validated()` would drop it. `duplicate_asn` is
+in the delta too; like `isResold` it is no column and is never written (see *An AS number in use*).
 `UpdateCustomer` adds nothing of its own — its rules and delta are `StoreCustomer`'s.
 
 `datejoin` and `dateleave` are taken as `Y-m-d` only — in `POST /member`, `PATCH /member/{cust}`
