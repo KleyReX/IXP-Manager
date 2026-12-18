@@ -8293,6 +8293,7 @@ components:
         | `location` | `IXP\Models\Location` (a facility) |
         | `cabinet` | `IXP\Models\Cabinet` (a rack) |
         | `pp` | `IXP\Models\PatchPanel` |
+        | `switch` | `IXP\Models\Switcher` (a switch) |
 
         Under `/member/{cust}/user/{u}` it is also the answer for a user which exists but is not
         linked to the member (`POST`, which creates the link, excepted).
