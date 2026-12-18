@@ -49,9 +49,9 @@ use Tests\TestCase;
  * The rate limit counts the requests of each user - the owner of the key - once the request has
  * authenticated, whatever address it comes from.
  *
- * Regression tests. The `throttle` middleware was sorted ahead of the authentication by the
- * kernel's middleware priority, where no user is known, and so counted per source address:
- * callers behind one address shared the limit, and requests with an invalid key used it up.
+ * Laravel's `throttle` middleware would be sorted ahead of the authentication by the kernel's
+ * middleware priority, where no user is known, and so count per source address: callers
+ * behind one address would share the limit, and requests with an invalid key would use it up.
  *
  * @author     KleyReX
  * @category   IXP

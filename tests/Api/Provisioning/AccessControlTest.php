@@ -101,7 +101,8 @@ class AccessControlTest extends TestCase
     }
 
     /**
-     * The guard can be switched off for an installation which wants the old behaviour.
+     * The guard can be switched off for an installation which accepts a browser session in
+     * place of a key, as the rest of API v4 does.
      */
     public function test_the_key_requirement_can_be_disabled(): void
     {
@@ -116,9 +117,9 @@ class AccessControlTest extends TestCase
     /**
      * A session must not vouch for a key which is worthless.
      *
-     * Regression test. ApiAuthenticate never validates the key while Auth::check() is true, so
-     * RequireApiKey used to let a session plus any value in the header through - the key never
-     * checked, and its allow-list never applied.
+     * ApiAuthenticate never validates the key while Auth::check() is true, so a session plus
+     * any value in the header would get through unless RequireApiKey discards the session - the
+     * key never checked, and its allow-list never applied.
      */
     public function test_a_browser_session_does_not_vouch_for_a_bogus_key(): void
     {
@@ -258,8 +259,8 @@ class AccessControlTest extends TestCase
 
     /**
      * A prefix length which is not a plain number must not be read as `/0` - that would admit
-     * every address of the family. Regression test: the prefix length used to be cast to an
-     * integer, so '192.0.2.10/' or '10.0.0.0/x' let every IPv4 address through.
+     * every address of the family. Cast to an integer, the prefix length of '192.0.2.10/' or
+     * '10.0.0.0/x' would be 0 and let every IPv4 address through.
      */
     public function test_a_malformed_prefix_length_does_not_admit_the_whole_family(): void
     {
@@ -281,9 +282,9 @@ class AccessControlTest extends TestCase
     }
 
     /**
-     * `0` is a malformed entry like any other, not a blank one. Regression test: blank entries
-     * used to be dropped by truthiness, which dropped `0` as well, so a list of `0` was taken
-     * for an empty list and admitted everybody, without anything being logged.
+     * `0` is a malformed entry like any other, not a blank one. Dropping blank entries by
+     * truthiness would drop `0` as well, and a list of `0` would be taken for an empty list and
+     * admit everybody, without anything being logged.
      */
     public function test_a_zero_entry_is_malformed_not_blank(): void
     {
@@ -339,10 +340,9 @@ class AccessControlTest extends TestCase
     /**
      * The global allow-list refuses a source address before anything else is looked at.
      *
-     * Regression test. It used to run after `api/v4`, so a caller from an address it excludes
-     * could tell an unknown id (404) from an existing one (401) and a valid key from an invalid
-     * one, and a valid key used from there had its last_seen_at and last_seen_from overwritten
-     * before the 403.
+     * Run after `api/v4`, it would let a caller from an address it excludes tell an unknown id
+     * (404) from an existing one (401) and a valid key from an invalid one, and a valid key used
+     * from there would have its last_seen_at and last_seen_from overwritten before the 403.
      */
     public function test_the_global_allow_list_is_applied_before_the_key_and_the_ids(): void
     {
@@ -451,10 +451,9 @@ class AccessControlTest extends TestCase
     }
 
     /**
-     * The allow-list of a legacy key is enforced as well.
-     *
-     * Regression test. Only keys with the `ixpm_` prefix used to be looked up, so a legacy
-     * key - the oldest and least rotated kind - authenticated with its allow-list ignored.
+     * The allow-list of a legacy key is enforced as well: were only keys with the `ixpm_`
+     * prefix looked up, a legacy key - the oldest and least rotated kind - would authenticate
+     * with its allow-list ignored.
      */
     public function test_the_allow_list_of_a_legacy_key_is_enforced(): void
     {

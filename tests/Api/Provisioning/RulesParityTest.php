@@ -216,10 +216,10 @@ class RulesParityTest extends TestCase
     /**
      * An overridden address rule must keep the wizard's conditional requirement.
      *
-     * Regression test. The override initially replaced the whole rule with a flat `nullable`,
-     * which let a caller create a VLAN interface with ipv4enabled=1 and no address. Such a row
-     * renders as `neighbor  as 65551;` in the route server config - a parse error which
-     * invalidates the generated configuration for the entire VLAN, not just that peer.
+     * Replacing the whole rule with a flat `nullable` would let a caller create a VLAN
+     * interface with ipv4enabled=1 and no address. Such a row renders as `neighbor  as 65551;`
+     * in the route server config - a parse error which invalidates the generated configuration
+     * for the entire VLAN, not just that peer.
      */
     public function testEnabledAddressFamilyStillRequiresAnAddress(): void
     {

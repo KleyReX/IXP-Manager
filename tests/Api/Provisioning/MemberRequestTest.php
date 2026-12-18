@@ -31,10 +31,10 @@ use Tests\TestCase;
  * POST member and PATCH member/{cust}: what the requests accept beyond the original release.
  *
  *   - `peeringdb_oauth` on creation. The web forms post it, but no web rule names it, so
- *     validated() used to drop it.
+ *     validated() would drop it.
  *   - A body key `cust` (or `id`). The inherited web rules read `$this->cust` as the route
- *     member, and Request::__get() prefers input of the same name - the request ended in a
- *     500. Both JSON and form bodies are covered, because the two are held in different bags.
+ *     member, and Request::__get() prefers input of the same name - the request would end in
+ *     a 500. Both JSON and form bodies are covered, because the two are held in different bags.
  *
  * @author     KleyReX
  * @category   IXP
@@ -153,9 +153,8 @@ class MemberRequestTest extends TestCase
     }
 
     /**
-     * A new shortname is lower-case letters and digits only - the web rule since #1205, which
-     * used to accept anything containing one such character. POST member and the member section
-     * of an onboarding order refuse anything else.
+     * A new shortname is lower-case letters and digits only, as the web rule has it (#1205).
+     * POST member and the member section of an onboarding order refuse anything else.
      */
     public function testANewShortnameIsLowerCaseLettersAndDigitsOnly(): void
     {
@@ -171,8 +170,8 @@ class MemberRequestTest extends TestCase
     }
 
     /**
-     * Regression: `cust` in the body of a create ended in a 500 - the inherited unique rule
-     * dereferenced it as the route member. An `id` is ignored as well.
+     * `cust` in the body of a create is not taken for the route member - the inherited unique
+     * rule would dereference it as one and end in a 500. An `id` is ignored as well.
      */
     public function testACustOrIdKeyDoesNotBreakCreation(): void
     {

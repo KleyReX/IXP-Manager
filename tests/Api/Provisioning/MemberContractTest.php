@@ -308,9 +308,9 @@ class MemberContractTest extends TestCase
     }
 
     /**
-     * The web rules for an associate member cover the common fields only, and validated()
-     * dropped the AS number, the peering and the NOC fields of one without a word. Sent with a
-     * value, they are refused now; null or empty is no value and is accepted.
+     * The web rules for an associate member cover the common fields only, so validated() would
+     * drop the AS number, the peering and the NOC fields of one without a word. Sent with a
+     * value, they are refused instead; null or empty is no value and is accepted.
      */
     public function testFieldsWhichDoNotApplyToAnAssociateAreRefused(): void
     {
@@ -426,10 +426,8 @@ class MemberContractTest extends TestCase
 
     /**
      * The password a user is created with is a placeholder nobody knows, made as the web makes
-     * it: UserController@store takes Str::password(32).
-     *
-     * Regression test: the API made it with Str::random(16), which the web no longer uses - so a
-     * predictable Str::random() made a predictable password here, and only here.
+     * it: UserController@store takes Str::password(32). Made with Str::random(16) instead, a
+     * predictable Str::random() would make a predictable password here, and only here.
      */
     public function testThePlaceholderPasswordIsMadeAsTheWebMakesIt(): void
     {
@@ -528,9 +526,7 @@ class MemberContractTest extends TestCase
      * user the other has not committed yet, and the unique index refuses whichever writes
      * second. That is a race lost to another request - a 409 - and nothing is created: no user,
      * no link, no mail. Here the other request's user is written between validation and write.
-     *
-     * Regression test: the index's exception reached the exception handler, and the answer was a
-     * 500.
+     * Left to the exception handler, the index's exception would be a 500.
      */
     public function testAUsernameTakenWhileTheUserIsBeingCreatedIs409(): void
     {
@@ -571,11 +567,9 @@ class MemberContractTest extends TestCase
     }
 
     /**
-     * Reading a member back must work and must not leak unrelated columns.
-     *
-     * `creator` used to serve as the example of an unlisted column; it is part of the
-     * representation now (see MemberPresenterTest), so the internal foreign keys and the
-     * unmanaged legacy fax column stand in for it.
+     * Reading a member back must work and must not leak unrelated columns - here the internal
+     * foreign keys and the unmanaged legacy fax column. (`creator` is part of the
+     * representation, see MemberPresenterTest.)
      */
     public function testShowMember(): void
     {

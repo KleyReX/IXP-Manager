@@ -227,8 +227,6 @@ class OnboardingTest extends TestCase
     /**
      * The user's placeholder password is made as UserController@store and POST
      * member/{cust}/user make it, with Str::password(32).
-     *
-     * Regression test: it was made with Str::random(16).
      */
     public function testTheUsersPlaceholderPasswordIsMadeAsTheWebMakesIt(): void
     {
@@ -270,10 +268,8 @@ class OnboardingTest extends TestCase
 
     /**
      * A section sent as null is a section left out, as the specification allows - a generated
-     * client may serialise an unset optional field that way.
-     *
-     * Regression test: a null section was validated with the rules of the section, as if it
-     * were an empty one, and the order was refused with a 422.
+     * client may serialise an unset optional field that way. Validated with the rules of the
+     * section, as if it were an empty one, it would get the order refused with a 422.
      */
     public function testNullSectionsAreLeftOut(): void
     {
@@ -388,12 +384,10 @@ class OnboardingTest extends TestCase
 
     /**
      * A known reference sent with a different order is refused, not answered with the member of
-     * the order which recorded it.
-     *
-     * Regression test: the payload of a repeat was not compared, so an ordering system which
-     * reused an order number - after a counter reset, from a test system - was told another
-     * order's member was its own, and nothing was created. Refused by the middleware and, for
-     * the window between two simultaneous requests, by the controller.
+     * the order which recorded it: an ordering system which reuses an order number - after a
+     * counter reset, from a test system - would otherwise be told another order's member was
+     * its own, and nothing would be created. Refused by the middleware and, for the window
+     * between two simultaneous requests, by the controller.
      */
     #[DataProvider( 'encodings' )]
     public function testAKnownReferenceWithADifferentOrderIsRefused( string $post ): void
@@ -532,9 +526,9 @@ class OnboardingTest extends TestCase
     /**
      * "0" is a reference like any other: it is recorded, and a repeat is answered from it.
      *
-     * Regression test: the controller tested the reference for truthiness, and "0" is false in
-     * PHP - nothing was recorded, the 201 still echoed the reference, and the retry ended on a
-     * 422 for the shortname the first call had taken.
+     * "0" is false in PHP. Tested for truthiness, it would be recorded nowhere while the 201
+     * still echoed it, and the retry would end on a 422 for the shortname the first call had
+     * taken.
      */
     public function testReferenceZeroIsAReference(): void
     {
@@ -555,11 +549,8 @@ class OnboardingTest extends TestCase
 
     /**
      * References are compared exactly: two which differ only in case or in accents are two
-     * orders.
-     *
-     * Regression test: the column had the connection's case- and accent-insensitive collation,
-     * so the second of these orders was answered with the member of the first, and nothing was
-     * created for it.
+     * orders. Under the connection's case- and accent-insensitive collation the second of these
+     * orders would be answered with the member of the first, and nothing would be created for it.
      */
     public function testReferencesDifferingInCaseOrAccentsAreDifferentOrders(): void
     {
@@ -679,8 +670,8 @@ class OnboardingTest extends TestCase
      * request's row is written here just before the order's own, in the same transaction, so it
      * is rolled back with the order.
      *
-     * Regression test: every such case was answered "most likely the switch port ... choose a
-     * different port", and a caller which followed the advice gave up a free port.
+     * Answered "most likely the switch port ... choose a different port" in every such case, a
+     * caller which follows the advice would give up a free port.
      */
     public function testARaceLostForTheShortnameNamesTheShortname(): void
     {
@@ -958,8 +949,8 @@ class OnboardingTest extends TestCase
      * the same transaction, so it is rolled back with the retry.
      *
      * Without a reference the other request may have been an earlier attempt of the same order,
-     * so the 409 sends the caller to look for the member. Regression test: it advised a
-     * different shortname, with which the retry would have created a second member.
+     * so the 409 sends the caller to look for the member - not to a different shortname, with
+     * which the retry would create a second member.
      */
     public function testARetryWithoutReferenceWhileTheFirstCallRunsIsAConflict(): void
     {
@@ -989,11 +980,11 @@ class OnboardingTest extends TestCase
      * Onboarding must not grant IXP Manager superuser rights that the dedicated endpoint
      * refuses.
      *
-     * Regression test. Collecting rules() from the sub-requests does not carry their
-     * withValidator() hooks across, and User\Store's hook is the only thing preventing
-     * AUTH_SUPERUSER on a non-internal customer. Without it an order could create a full
-     * administrator on an arbitrary member company - and the welcome email would deliver the
-     * password-reset link to whoever ordered it.
+     * Collecting rules() from the sub-requests does not carry their withValidator() hooks
+     * across, and User\Store's hook is the only thing preventing AUTH_SUPERUSER on a
+     * non-internal customer. Without it an order could create a full administrator on an
+     * arbitrary member company - and the welcome email would deliver the password-reset link
+     * to whoever ordered it.
      */
     public function testOnboardingRefusesSuperuserPrivilegesOnANormalMember(): void
     {
@@ -1199,10 +1190,9 @@ class OnboardingTest extends TestCase
     }
 
     /**
-     * Unvalidated fields must not reach the models.
-     *
-     * Regression test: the onboarding path used the raw request array, so any fillable column
-     * without a rule - lastupdatedby, channelgroup, notes - was writable by the caller.
+     * Unvalidated fields must not reach the models: from the raw request array, any fillable
+     * column without a rule - lastupdatedby, channelgroup, notes - would be writable by the
+     * caller.
      */
     public function testOnboardingIgnoresUnvalidatedFields(): void
     {
@@ -1223,10 +1213,8 @@ class OnboardingTest extends TestCase
     }
 
     /**
-     * A connection with an enabled address family but no address must be refused.
-     *
-     * Regression test for the same defect as in ConnectionTest: such a row breaks the whole
-     * route server configuration for the VLAN.
+     * A connection with an enabled address family but no address must be refused, as in
+     * ConnectionTest: such a row breaks the whole route server configuration for the VLAN.
      */
     public function testOnboardingRefusesEnabledFamilyWithoutAddress(): void
     {
@@ -1276,8 +1264,8 @@ class OnboardingTest extends TestCase
 
     /**
      * Keys which would shadow a route model inside the inherited web rules are ignored in
-     * every section. 'member.cust' ended in a 500; 'user.id' exempted an existing username
-     * from the unique rule and ended on the database constraint.
+     * every section. 'member.cust' would end in a 500; 'user.id' would exempt an existing
+     * username from the unique rule and end on the database constraint.
      */
     public function testShadowingKeysInTheSectionsAreIgnored(): void
     {

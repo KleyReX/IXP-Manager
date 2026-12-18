@@ -74,7 +74,7 @@ class AutoAddressPolicyTest extends TestCase
 
     /**
      * A pool the web UI built from a /24 holds its network and its broadcast address; "auto"
-     * hands out neither. Regression test: it handed out the network address first.
+     * hands out neither - the network address would otherwise be the first it takes.
      */
     public function testTheNetworkAndBroadcastAddressOfAWebPoolAreNeverHandedOut(): void
     {
@@ -108,8 +108,8 @@ class AutoAddressPolicyTest extends TestCase
     }
 
     /**
-     * An IPv6 pool from the web UI starts at the subnet-router anycast address. Regression
-     * test: "auto" handed it out first.
+     * An IPv6 pool from the web UI starts at the subnet-router anycast address, which "auto"
+     * never hands out - it would otherwise be the first it takes.
      */
     public function testTheSubnetRouterAnycastAddressIsNeverHandedOut(): void
     {
@@ -203,8 +203,7 @@ class AutoAddressPolicyTest extends TestCase
     }
 
     /**
-     * An address stored twice, in different notations, is handed out in neither. Regression
-     * test: one of the two was handed out.
+     * An address stored twice, in different notations, is handed out in neither notation.
      */
     public function testAnAddressStoredTwiceIsNeverHandedOut(): void
     {
@@ -217,8 +216,8 @@ class AutoAddressPolicyTest extends TestCase
 
     /**
      * The case that matters: the web assigned one notation of an address - setIp() adds a row
-     * for the notation an operator types - and the other one looks free. Regression test: it
-     * was handed out, giving the address to a second member.
+     * for the notation an operator types - and the other one looks free. Handing it out would
+     * give the address to a second member.
      */
     public function testTheFreeTwinOfAnAddressInUseIsNeverHandedOut(): void
     {

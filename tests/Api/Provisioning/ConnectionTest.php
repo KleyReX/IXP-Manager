@@ -236,7 +236,7 @@ class ConnectionTest extends TestCase
     /**
      * An explicit address is found in the pool in whatever notation the pool stores it, and is
      * assigned as stored: setIp(), which looks the row up by its text, gets the stored form and
-     * adds no second row of the address. Regression test: it was "not in the address pool".
+     * adds no second row of the address, rather than calling it "not in the address pool".
      */
     public function testAnExplicitAddressStoredInAnotherNotationIsAssignedAsStored(): void
     {
@@ -342,9 +342,9 @@ class ConnectionTest extends TestCase
     /**
      * An enabled address family with no address must be refused.
      *
-     * Regression test. Such a row (ipv4enabled=1, ipv4addressid=NULL) survives into the route
-     * server neighbour list and renders as `neighbor  as 65551;` - a parse error which
-     * invalidates the generated configuration for the whole VLAN, not merely that peer.
+     * Such a row (ipv4enabled=1, ipv4addressid=NULL) survives into the route server neighbour
+     * list and renders as `neighbor  as 65551;` - a parse error which invalidates the generated
+     * configuration for the whole VLAN, not merely that peer.
      */
     public function testEnabledFamilyWithoutAddressIsRejected(): void
     {
@@ -520,7 +520,7 @@ class ConnectionTest extends TestCase
      *
      * Note this test makes no superuser call first, deliberately: ApiAuthenticate skips the
      * key check entirely when Auth::check() is already true, and that state survives between
-     * requests within one test. RequireApiKey now forgets any such user before the key is
+     * requests within one test. RequireApiKey forgets any such user before the key is
      * checked, but the test does not lean on that - a superuser call first would make the
      * assertion depend on the very guard it is not here to test.
      */

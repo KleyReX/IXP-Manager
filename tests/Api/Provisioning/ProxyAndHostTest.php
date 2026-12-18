@@ -137,10 +137,8 @@ class ProxyAndHostTest extends TestCase
 
     /**
      * The link to set a password in the welcome email starts with APP_URL - scheme included -
-     * whatever host and scheme the calling system used: the person it is mailed to cannot reach
-     * an internal name.
-     *
-     * Regression test: the link was built from the request, and pointed to the internal name.
+     * whatever host and scheme the calling system used: built from the request, it would point
+     * to an internal name, which the person it is mailed to cannot reach.
      */
     public function test_links_in_mails_start_with_app_url(): void
     {

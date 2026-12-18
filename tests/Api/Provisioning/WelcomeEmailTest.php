@@ -258,10 +258,8 @@ class WelcomeEmailTest extends TestCase
 
     /**
      * A mail server which refuses the mail leaves the user created: the answer is the 201 for
-     * that user, with the failure in `welcome_email` and in the log.
-     *
-     * Regression test: the mail was sent unguarded after the commit, and the answer was a 500 -
-     * whose retry then found the username taken.
+     * that user, with the failure in `welcome_email` and in the log. A 500 would send the
+     * caller to retry, and the retry would find the username taken.
      */
     public function testAMailServerFailureLeavesTheUserCreated(): void
     {
@@ -383,12 +381,9 @@ class WelcomeEmailTest extends TestCase
     }
 
     /**
-     * A mail server which refuses the mail leaves the whole order in place. Its repeat is the
-     * replay: no further mail, and no `welcome_email`, since what became of the mail is not
-     * kept.
-     *
-     * Regression test: the answer was a 500, and the repeat answered with the replay, which said
-     * nothing about the mail that never went out.
+     * A mail server which refuses the mail leaves the whole order in place, and the 201 says so
+     * in `welcome_email` - the only answer which can: its repeat is the replay, with no further
+     * mail and no `welcome_email`, since what became of the mail is not kept.
      */
     public function testAMailServerFailureLeavesTheOrderInPlace(): void
     {

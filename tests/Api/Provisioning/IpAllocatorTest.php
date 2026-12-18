@@ -144,8 +144,8 @@ class IpAllocatorTest extends TestCase
 
     /**
      * A row which does not hold a readable address of its family is never handed out.
-     * Regression test: INET_ATON() reads such a row as NULL, which sorts first, or - `10.1` -
-     * as an address it does not hold, and "auto" handed it out before any other.
+     * INET_ATON() reads such a row as NULL, which sorts first, or - `10.1` - as an address it
+     * does not hold, so ordered by that alone "auto" would hand it out before any other.
      */
     public function testUnreadableStoredAddressIsNeverHandedOut(): void
     {
@@ -267,8 +267,8 @@ class IpAllocatorTest extends TestCase
 
     /**
      * The converse: a pool row stored in another notation than the canonical one is found by
-     * the canonical form, and returned as stored - setIp() looks it up by its text. Regression
-     * test: it was "not in the address pool".
+     * the canonical form, and returned as stored - setIp() looks it up by its text - rather
+     * than reported "not in the address pool".
      */
     public function testExplicitClaimFindsANonCanonicalStoredRow(): void
     {
@@ -285,8 +285,8 @@ class IpAllocatorTest extends TestCase
 
     /**
      * An address stored twice, in two notations, is taken when either row is held: asking for
-     * it in the notation of the free row must not hand out the address a second time.
-     * Regression test: the free row was claimed.
+     * it in the notation of the free row must not hand out the address a second time by
+     * claiming the free row.
      */
     public function testExplicitClaimRefusesATwinHeldBySomeoneElse(): void
     {

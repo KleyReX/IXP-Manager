@@ -106,9 +106,9 @@ class MemberPresenterTest extends TestCase
     }
 
     /**
-     * The response to POST member is the row as stored. It used to be built from the model the
-     * insert returned, which holds only what was sent - peeringdb_oauth, left to its database
-     * default of 1, came back as false.
+     * The response to POST member is the row as stored, not the model the insert returned,
+     * which holds only what was sent - peeringdb_oauth, left to its database default of 1, would
+     * come back as false.
      */
     public function testTheCreateResponseIsTheStoredMember(): void
     {
