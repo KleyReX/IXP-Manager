@@ -111,21 +111,27 @@ class ChangeLogHiddenAttributesTest extends TestCase
         $this->assertStringNotContainsString( '$2y$', $log->message );
     }
 
-    public function test_a_new_app_password_is_logged_without_the_hash(): void
+    public function test_a_new_app_password_is_logged_without_the_hash_and_the_salt(): void
     {
         $this->logChangesOf( AppPassword::class );
 
+        // as AppPasswordController::doStore() creates a sha256 app password
         $ap = new AppPassword();
         $ap->user_id     = $this->getCustUser()->id;
-        $ap->password    = Hash::make( 'an app password for the change log test' );
+        $ap->salt        = bin2hex( random_bytes( 32 ) );
+        $ap->password    = hash( 'sha256', 'an app password for the change log test' . $ap->salt );
         $ap->expires     = now()->addMonth();
         $ap->description = 'Change log test';
         $ap->save();
 
         $models = $this->lastLog()->models;
 
-        $this->assertSame( Log::HIDDEN, $models[ 'new' ][ 'password' ] );
-        $this->assertStringNotContainsString( '$2y$', json_encode( $models ) );
-        $this->assertArrayNotHasKey( 'password', $ap->toArray() );
+        foreach( [ 'password', 'salt' ] as $attribute ) {
+            $this->assertSame( Log::HIDDEN, $models[ 'new' ][ $attribute ], $attribute );
+            $this->assertStringNotContainsString( $ap->$attribute, json_encode( $models ), $attribute );
+            $this->assertArrayNotHasKey( $attribute, $ap->toArray(), $attribute );
+        }
+
+        $this->assertSame( 'Change log test', $models[ 'new' ][ 'description' ] );
     }
 }
