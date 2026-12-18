@@ -195,7 +195,7 @@ class StoreCustomer extends Store
      * A `reseller` which is sent must be a member with `isReseller` set, other than the member
      * itself, and needs `isResold`. The inherited rule for it - `exists` - applies to all but
      * associate members and accepts any member; the web form offers resellers only. For an
-     * associate member it was not checked at all, and an unknown id ended on the foreign key.
+     * associate member no inherited rule checks it, and an unknown id would end on the foreign key.
      *
      * A field which does not apply to an associate member is refused for one when it is sent
      * with a value which would not be stored - see wouldChange().

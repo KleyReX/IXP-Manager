@@ -729,8 +729,8 @@ paths:
         a contract with the caller and should not change because a column was added.
 
         `datejoin` and `dateleave` are normalised to `Y-m-d`. `Customer` declares them in
-        `$dates`, which Laravel no longer honours, so they arrive as raw strings; the presenter
-        accepts either form so this keeps working if `Customer` moves them to `$casts`.
+        `$dates`, which Laravel ignores, so they arrive as raw strings; the presenter accepts
+        either form so this keeps working if `Customer` moves them to `$casts`.
       responses:
         '200':
           description: The member.
@@ -6462,8 +6462,9 @@ paths:
         allocates in between.
 
         `total` counts the whole matching set, after `free`, `auto` and `network`; `truncated`
-        says whether `limit` cut it short. Everything since the first release - `assigned_to`,
-        `network`, `auto`, the VLAN flags in the header - is additive.
+        says whether `limit` cut it short. Every filter is optional, and a caller may ignore
+        what it has no use for - `assigned_to`, the VLAN flags in the header - without the rest
+        of the answer changing its meaning.
       parameters:
         - $ref: '#/components/parameters/VlanId'
         - name: protocol
@@ -9747,9 +9748,7 @@ components:
       description: |
         A portal user as one member's user - `UserPresenter::forMember()`: the person fields of
         `PortalUser`, plus the privilege on and the link to *that* member. Other members do not
-        appear. Every endpoint under `/member/{cust}/user` answers with it, `POST` included -
-        a superset of the `id`, `name`, `username`, `email`, `custid`, `privs` and `enabled`
-        that endpoint answered with before.
+        appear. Every endpoint under `/member/{cust}/user` answers with it, `POST` included.
       required:
         - id
         - username

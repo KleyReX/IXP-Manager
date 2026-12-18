@@ -251,8 +251,8 @@ class StoreOnboarding extends FormRequest
      * requests do at their dedicated endpoints has to happen here. The inherited web rules read
      * $this->cust (Customer\Store: the unique shortname exemption and checkReseller) and
      * $this->id (User\Store: the unique username exemption), and a body value of that name wins
-     * over a route parameter: 'member.cust' ended in a 500, 'user.id' exempted another user's
-     * username and ended on the database constraint. The `id` of a user section which links an
+     * over a route parameter: 'member.cust' would end in a 500, 'user.id' would exempt another
+     * user's username and end on the database constraint. The `id` of a user section which links an
      * existing user is kept: that section is validated with the rules of the link, which have
      * no such exemption.
      *

@@ -236,8 +236,8 @@ return [
         |
         |   - this list applies to every provisioning request, and is checked
         |     before the API key is
-        |   - api_keys.allowed_ips applies per key (a column which has existed for
-        |     years but was never enforced anywhere; these endpoints honour it).
+        |   - api_keys.allowed_ips applies per key (a column nothing else in IXP
+        |     Manager enforces; these endpoints honour it).
         |     The key management UI does not show it: set it in the database.
         |
         | Comma-separated addresses or CIDR ranges, IPv4 and IPv6:

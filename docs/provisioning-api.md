@@ -221,9 +221,9 @@ see *Validation* below.
 ```
 
 `shortname` is lower-case letters and digits only (`^[a-z0-9]+$`), at most 30 characters, and
-unique. The web rule enforces the format in full since #1205; before, a shortname only
-had to contain one such character, so existing members may hold others — see *Changing a
-member* for how those are treated. `datejoin` and `dateleave` are `Y-m-d`.
+unique. The web rule enforces the format in full (#1205); an older rule only required one
+such character, so existing members may hold others — see *Changing a member* for how those
+are treated. `datejoin` and `dateleave` are `Y-m-d`.
 
 `peeringdb_oauth` — whether the member's users may log in with their PeeringDB account — is
 accepted on creation as well as on change. Left out, it takes the database default, which is
@@ -3188,14 +3188,14 @@ digits pasted from a word processor. MariaDB does the same where its `old_mode` 
 reads `utf8` as `utf8mb4` without it. `latin1` is Windows-1252 on both. The tables Laravel's
 migrations created - `log`, the webhook tables, `provisioning_references` - are `utf8mb4`.
 
-Such text used to end differently by database. MySQL 8 refuses a statement with a character its
-column cannot hold - error 3988, whatever the `sql_mode`, as the parameters of the prepared
-statements are converted to the column's character set - and the API answered `500`: a caller
-retrying on `5xx` sent it again and again, and the log got the statement with all its values,
-BGP MD5 secrets and password hashes included. MariaDB outside strict mode, as IXP Manager
-connects, stored `?` for it and answered `201`.
+Unchecked, such text ends differently by database. MySQL 8 refuses a statement with a character
+its column cannot hold - error 3988, whatever the `sql_mode`, as the parameters of the prepared
+statements are converted to the column's character set - which would be a `500`: a caller
+retrying on `5xx` would send it again and again, and the log would get the statement with all its
+values, BGP MD5 secrets and password hashes included. MariaDB outside strict mode, as IXP Manager
+connects, stores `?` for it and reports success.
 
-Now every write request checks its text fields against the character sets of the columns they go
+So every write request checks its text fields against the character sets of the columns they go
 to - once the request is authorised, and before any rule runs, so before a `unique` or `exists`
 compares the text with a column which cannot hold it. Text a column cannot store is `422`, every
 such field named with the column, its character set and the characters as code points:
@@ -3236,12 +3236,13 @@ or allow ten minutes.
 - The filters of the lists - `q` and `shortname` of `GET /member`, `q`, `username` and `email` of
   `GET /user` - are not checked. What such a term matches in a `utf8mb3` column, and whether
   MySQL 8 refuses the query instead, has not been verified.
-- The web UI is unchanged: it refuses such text with an error, or stores `?`, as before.
+- The web UI does not check: depending on the database it refuses such text with an error, or
+  stores `?`.
 
 **For operators: the lasting fix is converting the tables to `utf8mb4`** - with
 `ALTER TABLE ... CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`, table by table,
-after a backup and in a maintenance window, then `php artisan cache:clear`. The API takes what it
-refused before without a change of code, and the web UI stores it as well. That collation is the
+after a backup and in a maintenance window, then `php artisan cache:clear`. The API then takes
+such text without a change of code, and the web UI stores it as well. That collation is the
 connection's and that of the tables Laravel created, so comparisons across tables keep working;
 under it all characters outside the Basic Multilingual Plane compare as equal, for a `unique`
 index as well. An index over several long text columns can exceed the 3072 bytes InnoDB allows

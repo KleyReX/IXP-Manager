@@ -216,7 +216,7 @@ final class UnsupportedCharacters
      * The safety net's report of a refusal on a provisioning route: a line in the log with
      * the route and the fields, without the statement and its values; false, so that the
      * handler does not log them as well. Null for anything else, which the handler reports
-     * as before.
+     * as it reports any exception.
      *
      * @param  QueryException  $e
      *
