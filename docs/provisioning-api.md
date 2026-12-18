@@ -314,8 +314,8 @@ Under `allow`, and for a member without an AS number, there is no check and no l
 of an AS number: another AS number, and coming back after it has left (see *A member who comes
 back*). The refusal reads "Nothing was changed", and nothing is.
 
-The rule is this API's. The web UI neither checks nor takes the lock, and creates duplicates as
-before. AS numbers above 2147483647 do not fit `cust.autsys`: MySQL, which IXP Manager runs
+The rule is this API's. The web UI neither checks nor takes the lock, and creates duplicates.
+AS numbers above 2147483647 do not fit `cust.autsys`: MySQL, which IXP Manager runs
 without strict mode, stores 2147483647 instead, and the check does not find a duplicate among
 such members.
 

@@ -496,10 +496,9 @@ class DuplicateAsnTest extends TestCase
 
     /**
      * A repeat of an order is answered with its result whatever `duplicate_asn` it carries: it
-     * says what to do about an AS number in use, not what was ordered.
-     *
-     * Regression test: the value was part of the order's fingerprint, so a repeat which said
-     * `refuse` where the first call had said `allow` was refused as "a different order".
+     * says what to do about an AS number in use, not what was ordered. Were the value part of
+     * the order's fingerprint, a repeat which said `refuse` where the first call had said
+     * `allow` would be refused as "a different order".
      */
     public function testARepeatIsAnsweredWhateverDuplicateAsnItCarries(): void
     {
@@ -752,7 +751,7 @@ class DuplicateAsnTest extends TestCase
 
     /**
      * The check of a change runs under the AS number's lock too - and the refusal which keeps
-     * the API key's own member active is answered as before, without a `reason`.
+     * the API key's own member active is answered without a `reason`.
      */
     public function testAChangeIsCheckedUnderTheLock(): void
     {

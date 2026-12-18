@@ -100,8 +100,8 @@ final class AsnGuard
      * either; only those which have not left do.
      *
      * Any other change - the leave date of a member which is still here, the status, a field
-     * unrelated to the AS number - is no new duplicate: it is written as before, without a
-     * check, a lock or a reading of the configuration, also where the member is one of several
+     * unrelated to the AS number - is no new duplicate: it is written as any other change, without
+     * a check, a lock or a reading of the configuration, also where the member is one of several
      * with its AS number already.
      *
      * @param  Customer             $cust          the member, as stored

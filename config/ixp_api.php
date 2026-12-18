@@ -318,8 +318,7 @@ return [
         | A request's own `duplicate_asn` wins over this, in both directions.
         | A value which is none of the three is read as refuse, and logged as an
         | error. PATCH member applies it to another AS number and to a member
-        | coming back. The web UI is not affected: it creates duplicates as
-        | before.
+        | coming back. The web UI does not check: it creates duplicates.
         */
         'duplicate_asn' => env( 'IXP_API_PROVISIONING_DUPLICATE_ASN', 'allow' ),
         /*
