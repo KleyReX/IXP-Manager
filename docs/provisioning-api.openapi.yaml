@@ -12014,8 +12014,9 @@ components:
           type: array
           description: |
             What is worth a look but stopped nothing: addresses added outside every network of
-            the VLAN's network information, those `"auto"` never hands out and why, and a broken
-            `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`. Each names at most five addresses.
+            the VLAN's network information, those `"auto"` never hands out and why, a broken
+            `IXP_API_PROVISIONING_AUTO_IP_EXCLUDE`, and the decimal last address of the network
+            which `decimal` without `overflow` leaves out. Each names at most five addresses.
           items:
             type: string
 
