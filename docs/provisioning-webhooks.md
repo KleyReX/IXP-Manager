@@ -52,7 +52,7 @@ All keys are read by `config/ixp_api.php` (`ixp_api.webhooks`).
 | `IXP_WEBHOOKS_TIMEOUT` | `10` | Seconds a request may take in total. |
 | `IXP_WEBHOOKS_CONNECT_TIMEOUT` | `3` | Seconds to establish the connection. |
 | `IXP_WEBHOOKS_RETENTION_DAYS` | `30` | Days an event is kept once all its deliveries are finished. |
-| `IXP_WEBHOOKS_DELIVER_AFTER_RESPONSE` | `auto` | Whether the request or command that made a change also makes the first delivery attempt, after its response has been sent. `auto`: for commands, and for requests under PHP-FPM or LiteSpeed, which release the client before. Not under Apache's mod_php - the setup of IXP Manager's installer - where the browser would wait for the attempt; the scheduler delivers there, within a minute. `true` / `false` force either way. |
+| `IXP_WEBHOOKS_DELIVER_AFTER_RESPONSE` | `auto` | Whether the request or command that made a change also attempts delivery after its response has been sent - of what is due, its own events and due retries alike. `auto`: for commands, and for requests under PHP-FPM or LiteSpeed, which release the client before. Not under Apache's mod_php - the setup of IXP Manager's installer - where the browser would wait for the attempt; the scheduler delivers there, within a minute. `true` / `false` force either way. |
 | `IXP_WEBHOOKS_INCLUDE_CONSOLE` | `true` | Also record changes made by artisan commands, the scheduler and queue workers (ports discovered by `switch:snmp-poll`, `user:create`, ...). |
 | `IXP_WEBHOOKS_INCLUDE_PRIVATE_NOTES` | `false` | Also send notes marked private, which IXP Manager shows to superusers only. While false a private note does not exist for the receiver: one made private is reported as `note.deleted`, one made public as `note.created`. Changing the setting sends nothing for the notes there are: switched off, the private notes already sent stay with the receiver and their later changes, deletion included, are not reported; switched on, an existing private note is first reported with its next change, as `note.updated` or `note.deleted`. |
 | `IXP_WEBHOOKS_INCLUDE_LOGIN_IP` | `false` | Also send the address of a user's last login (`last_login_from` of each member link in `user.*` events). |
@@ -500,8 +500,9 @@ other event, answer `2xx`, change nothing.
 
 ## Delivery, retries and order
 
-- The first attempt is made at the end of the request or command that made the change (see
-  `IXP_WEBHOOKS_DELIVER_AFTER_RESPONSE`), retries by `webhooks:deliver`, every minute.
+- Where `IXP_WEBHOOKS_DELIVER_AFTER_RESPONSE` lets it, the end of the request or command that
+  made the change attempts what is due - first attempts and due retries alike;
+  `webhooks:deliver`, every minute, makes every other attempt.
 - After a failed attempt, the next comes after 1, 5 and 15 minutes, 1, 2, 4, 8 and 12 hours, then
   24 hours, each give or take 10 %. A `429` or `503` with `Retry-After` can make the wait longer,
   up to an hour, but not shorter: a receiver answering `Retry-After: 60` during a long maintenance

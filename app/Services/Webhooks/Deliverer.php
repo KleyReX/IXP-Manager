@@ -102,7 +102,7 @@ final class Deliverer
     public const int REJECTION_STREAK = 3;
 
     /**
-     * Seconds a claim outlives the request timeout.
+     * Seconds a claim outlives the request and connect timeouts.
      */
     private const int CLAIM_GRACE = 30;
 
