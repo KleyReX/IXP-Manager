@@ -362,8 +362,7 @@ class MemberContractTest extends TestCase
      * The other request may have been an earlier attempt of this one, so the answer sends the
      * caller to look for the member before choosing another shortname.
      *
-     * Regression test: the index's exception reached the exception handler, and the answer was a
-     * 500.
+     * Left to the exception handler, the index's exception would be a 500.
      */
     public function testAShortnameTakenWhileTheMemberIsBeingCreatedIs409(): void
     {
