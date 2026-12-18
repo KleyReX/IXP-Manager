@@ -408,7 +408,7 @@ class OriginTest extends TestCase
     }
 
     /**
-     * A key without the privilege is refused as before, and nothing is recorded for it.
+     * A key without the privilege is refused, and nothing is recorded for it.
      */
     public function testACustomerKeyIsStillRefused(): void
     {

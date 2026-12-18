@@ -59,10 +59,9 @@ class OpenApiTest extends TestCase
     /**
      * Every route is described, and so is every answer the guards in front of every route can
      * give: 401 and 403 from the key and the allow-lists, 422 for an invalid X-Correlation-Id,
-     * 429 from the rate limit - and the X-Correlation-Id header itself.
-     *
-     * Regression test: the 422 for an invalid X-Correlation-Id, which RecordWebhookOrigin gives
-     * on every route, was missing from 28 operations.
+     * 429 from the rate limit - and the X-Correlation-Id header itself. The guards answer on
+     * every route, whatever the operation does itself, so their answers are easily left out of
+     * an operation's description.
      */
     public function test_every_route_and_the_answers_of_its_guards_are_described(): void
     {

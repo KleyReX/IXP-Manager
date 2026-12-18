@@ -302,9 +302,9 @@ class WebUiTest extends TestCase
      * the session's user - is the origin. Otherwise it is a web change, and a key skipped for
      * the endpoint does not withhold it.
      *
-     * Regression test. The key used to be found by its token identifier alone, which is no
-     * secret: a session plus `ixpm_<identifier>` recorded that key as the origin, and the change
-     * was withheld from an endpoint which skips the key.
+     * The token identifier alone is no secret: found by it, a session plus `ixpm_<identifier>`
+     * would record that key as the origin, and the change would be withheld from an endpoint
+     * which skips the key.
      */
     public function testASessionCannotNameAKeyAsTheOrigin(): void
     {
