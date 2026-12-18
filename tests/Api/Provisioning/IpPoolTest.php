@@ -331,8 +331,8 @@ class IpPoolTest extends TestCase
     /**
      * What the pool holds is what the database reads as an address, and nothing else decides
      * it. The database reads an IPv4 address with leading zeros, which PHP's inet_pton() reads
-     * or not depending on the C library - glibc refuses it. Regression test: where PHP refused
-     * it, the row was reported as preexisting and its address was added a second time.
+     * or not depending on the C library - glibc refuses it. Left to PHP, such a row would be
+     * reported as preexisting where PHP refuses it, and its address added a second time.
      */
     public function testARowTheDatabaseReadsIsHeldWhateverPhpMakesOfIt(): void
     {
