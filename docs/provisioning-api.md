@@ -2390,8 +2390,8 @@ if set:
 - `503` with `reason` `no_response`: the switch did not answer a request within the timeout and
   its retries - it cannot be reached, does not accept the community, or a filter drops the
   requests. That includes a request the scheduled poll would go on without, for a MIB it takes
-  as unsupported (MAU, LAG): a switch which answers those with an error is polled as before, one
-  which leaves them unanswered cannot be polled here.
+  as unsupported (MAU, LAG): a switch which answers those with an error is polled all the same,
+  one which leaves them unanswered cannot be polled here.
 - `503` with `reason` `deadline`: the deadline passed. A request sent before it can take its
   timeouts beyond it.
 - `503` with `reason` `snmp_error`: a request the poll cannot do without failed otherwise - the
