@@ -65,7 +65,9 @@ info:
     7. `RestrictKeySourceAddress` — `403` when the key presented has an `allowed_ips` column
        which does not cover the source address — modern (`ixpm_…`) and legacy keys alike.
     8. `RecordWebhookOrigin` — `422` for an invalid `X-Correlation-Id`; otherwise stamps the
-       request's origin on the webhook events it causes.
+       request's origin on the webhook events it causes, and sets a valid `X-Correlation-Id`
+       on the answer: every answer from here on carries it, an error included, and none of
+       the steps before.
     9. `ThrottleByKeyOwner` — `429` once the user has made `ixp_api.provisioning.rate_limit`
        requests in a minute. Default 60 **per user** — the owner of the key, so several keys of
        one user share the limit; `0` disables throttling. It counts only requests which got this
@@ -8193,9 +8195,9 @@ components:
         `A-Z a-z 0-9 . _ : -`; a UUID fits. Anything else, including an over-long value, is
         answered with `422` before the request is processed, whether webhooks are enabled or not:
         a value that was silently dropped would leave the caller unable to recognise its change.
-        A header with an empty value counts as not sent - no echo, and `origin.correlation_id` is
-        `null`: it names no command, and web servers and proxies need not pass an empty header
-        on.
+        A valid value comes back in the answer (`#/components/headers/CorrelationId`). A header
+        with an empty value counts as not sent - no echo, and `origin.correlation_id` is `null`:
+        it names no command, and web servers and proxies need not pass an empty header on.
       schema:
         type: string
         minLength: 1
@@ -8208,7 +8210,11 @@ components:
     CorrelationId:
       description: |
         The request's `X-Correlation-Id`, unchanged; absent when the request had none, or an
-        empty one.
+        empty one. Set by `RecordWebhookOrigin` on every answer which passes it: the endpoint's
+        own, whatever its status, and the `429` of the rate limit. The answers of the steps
+        before it do not carry it - the `400` of an unknown host name, `401`, `403`, the `404` of
+        an unknown id or of a path no route matches, and the `422` of an invalid
+        `X-Correlation-Id`.
       schema:
         type: string
       example: orders-cmd-88f1
@@ -8320,6 +8326,8 @@ components:
         carries `X-RateLimit-Limit` and `X-RateLimit-Remaining` as well; a request refused before
         the limit gets neither, and with `0` no answer does.
       headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
         Retry-After:
           description: Seconds until the limit resets.
           schema:

@@ -23,6 +23,11 @@ declare(strict_types=1);
 
 namespace Tests\Api\Provisioning\Webhooks;
 
+use Illuminate\Cache\{
+    ArrayStore,
+    RateLimiter,
+    Repository
+};
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -337,6 +342,40 @@ class OriginTest extends TestCase
 
         $this->provisioningWith( 'GET', 'member/2', [], [ 'X-Correlation-Id' => '' ] )
             ->assertOk()
+            ->assertHeaderMissing( 'X-Correlation-Id' );
+    }
+
+    /**
+     * The header comes back on every answer which has passed RecordWebhookOrigin - the
+     * endpoint's own, a refusal included, and the 429 of the rate limit behind it - and on none
+     * of the guards in front of it, as the OpenAPI file's CorrelationId header says.
+     */
+    public function testTheCorrelationIdIsEchoedOnceTheRequestHasPassedTheGuards(): void
+    {
+        $this->app->instance( RateLimiter::class, new RateLimiter( new Repository( new ArrayStore() ) ) );
+        config( [ 'ixp_api.provisioning.rate_limit' => 2 ] );
+
+        $id = [ 'X-Correlation-Id' => 'orders-cmd-0002' ];
+
+        $this->provisioningWith( 'GET', 'ping', [], $id )
+            ->assertOk()
+            ->assertHeader( 'X-Correlation-Id', 'orders-cmd-0002' );
+
+        $this->provisioningWith( 'POST', 'member', [], $id )
+            ->assertStatus( 422 )
+            ->assertHeader( 'X-Correlation-Id', 'orders-cmd-0002' );
+
+        $this->provisioningWith( 'GET', 'ping', [], $id )
+            ->assertStatus( 429 )
+            ->assertHeader( 'X-Correlation-Id', 'orders-cmd-0002' );
+
+        // refused before the header is read: an unknown id, a missing key
+        $this->provisioningWith( 'GET', 'member/99999999', [], $id )
+            ->assertNotFound()
+            ->assertHeaderMissing( 'X-Correlation-Id' );
+
+        $this->flushHeaders()->withHeaders( $id )->getJson( '/admin/api/v4/provisioning/ping' )
+            ->assertUnauthorized()
             ->assertHeaderMissing( 'X-Correlation-Id' );
     }
 

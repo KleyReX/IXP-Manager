@@ -116,6 +116,33 @@ class OpenApiTest extends TestCase
     }
 
     /**
+     * Every component is referenced: one which nothing references describes nothing a client
+     * generated from the file would see.
+     */
+    public function test_every_component_is_referenced(): void
+    {
+        $spec = $this->spec();
+        $refs = [];
+
+        array_walk_recursive( $spec, function( mixed $value, int|string $key ) use ( &$refs ): void {
+            if( $key === '$ref' && is_string( $value ) ) {
+                $refs[ $value ] = true;
+            }
+        } );
+
+        foreach( $spec[ 'components' ] as $kind => $components ) {
+            // referenced by `security`, not by `$ref`
+            if( $kind === 'securitySchemes' ) {
+                continue;
+            }
+
+            foreach( array_keys( $components ) as $name ) {
+                $this->assertArrayHasKey( "#/components/{$kind}/{$name}", $refs, "{$kind}/{$name} is referenced nowhere" );
+            }
+        }
+    }
+
+    /**
      * The pattern of the peering macros accepts what the web rule accepts. That rule is
      * case-insensitive; a JSON schema pattern has no flags, so the pattern spells both cases out.
      */
