@@ -3373,10 +3373,11 @@ hour should the process holding them die. That needs a cache which can lock acro
 directory), `redis` or `memcached` across several; without one the refresh is a `503`.
 
 **SNMP polls.** `POST /switch/{switch}/snmp-poll` holds a named database lock per switch
-(`GET_LOCK`, `ixpm_snmp_poll_<id>`) while it polls: a second poll of the same switch through
-this API is refused at once with `409` (`reason: poll_in_progress`) rather than kept waiting for
-the switch; polls of different switches run side by side. It holds no row lock: each port is
-saved in turn, outside a transaction, so that nothing waits for the switch. The scheduled
+(`GET_LOCK`, `ixpm_snmp_poll_<id>_<hash>`, `<hash>` the first 16 hex digits of the SHA-1 of the
+database name, as for AS numbers) while it polls: a second poll of the same switch through this
+API is refused at once with `409` (`reason: poll_in_progress`) rather than kept waiting for the
+switch; polls of different switches run side by side. It holds no row lock: each port is saved
+in turn, outside a transaction, so that nothing waits for the switch. The scheduled
 `switch:snmp-poll` and the web UI's poll take no lock. Where one of them polls the same switch
 at the same moment, both write the same ports from what the switch answered each - and an
 interface new to both can be added twice; the next poll through this API reports the second port
