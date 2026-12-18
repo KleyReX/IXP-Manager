@@ -109,7 +109,8 @@ final class ApiKeyResolver
     }
 
     /**
-     * Find the key a token authenticates as - in full, as ApiAuthenticate checks it.
+     * Find the key a token authenticates as - in full, as ApiAuthenticate checks it, its expiry
+     * included.
      *
      * @param  string  $token
      *
@@ -119,11 +120,13 @@ final class ApiKeyResolver
     {
         if( str_starts_with( $token, ApiKey::PREFIX ) ) {
             $key = ApiKeyAggregator::authenticate( $token );
-
-            return $key instanceof ApiKey ? $key : null;
+            $key = $key instanceof ApiKey ? $key : null;
+        } else {
+            // Legacy keys: ApiAuthenticate matches these on the stored value itself.
+            $key = ApiKey::where( 'api_key', $token )->first();
         }
 
-        // Legacy keys: ApiAuthenticate matches these on the stored value itself.
-        return ApiKey::where( 'api_key', $token )->first();
+        // an expired key authenticates nothing - ApiAuthenticate answers it with 401:
+        return $key !== null && $key->expires->isPast() ? null : $key;
     }
 }

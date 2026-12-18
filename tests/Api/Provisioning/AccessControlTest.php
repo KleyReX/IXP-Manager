@@ -412,6 +412,30 @@ class AccessControlTest extends TestCase
     }
 
     /**
+     * Nor does it take on a key which has expired: ApiAuthenticate refuses such a key, so it
+     * cannot be the key the request authenticated with, in full as it is named.
+     */
+    public function test_a_session_does_not_take_on_an_expired_key(): void
+    {
+        config( [ 'ixp_api.provisioning.require_api_key' => false ] );
+
+        DB::table( 'api_keys' )->where( 'token_identifier', $this->superuserKeyIdentifier() )
+            ->update( [ 'allowed_ips' => '192.0.2.1', 'expires' => now()->subMinute() ] );
+
+        $this->actingAs( $this->getSuperUser() );
+
+        $this->getJson( self::URL, [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )
+            ->assertOk();
+
+        // until it expires, the same key is the key of the request:
+        DB::table( 'api_keys' )->where( 'token_identifier', $this->superuserKeyIdentifier() )
+            ->update( [ 'expires' => now()->addDay() ] );
+
+        $this->getJson( self::URL, [ 'X-IXP-Manager-API-Key' => self::API_KEY_SUPERUSER ] )
+            ->assertForbidden();
+    }
+
+    /**
      * The guards run in the order the provider gives them. None of them may be moved by the
      * kernel's middleware priority: the global allow-list ahead of the key and the route model
      * binding, the key's own allow-list behind the authentication.
