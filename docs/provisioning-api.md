@@ -3305,6 +3305,13 @@ deleted in the web UI after validation found it is a `422` rather than a databas
 UI takes no lock: a tag it sets on the same member at the same moment collides with the one this
 API inserts, which is what a `409` from this endpoint means.
 
+**Members.** A shortname taken by another request between validation and write is a `409` from
+`POST /member`, and nothing is created - the uniqueness check cannot see a member which has not
+been committed yet, so two requests for the same shortname both pass it, and the unique index
+refuses whichever writes second. That request may have been an earlier attempt of the same one -
+a retry after a timeout - so the message sends the caller to `GET /member?shortname=` before it
+chooses another shortname, as `POST /onboarding` does for an order without a reference.
+
 **Users.** Deleting a user and removing a link lock the user's row, then the user's links, and
 decide on what they find under those locks: two requests cannot each remove one of the last two
 links, a second delete of the same user is a `404`, and a user made a superuser in the meantime is
@@ -3495,9 +3502,10 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   shortname and the username can be taken too, and the message names which), adding or moving a
   physical interface and the VLAN interface endpoints; a duplicate VLAN interface or MAC; a
   contact group link (no `reason`) or a member tag (`reason: concurrent_change`, at
-  `PATCH /member/{cust}/tag`) written by the web UI at the same moment; a username or a member
-  link taken in the meantime; another request for the same AS number which held its lock for too
-  long (`reason: asn_locked`, at `POST /member`, `/onboarding` and `PATCH /member/{cust}`); an
+  `PATCH /member/{cust}/tag`) written by the web UI at the same moment; a shortname at
+  `POST /member`, a username or a member link taken in the meantime; another request for the same
+  AS number which held its lock for too long (`reason: asn_locked`, at `POST /member`,
+  `/onboarding` and `PATCH /member/{cust}`); an
   address added to a pool by the web UI at the same moment (`reason: concurrent_insert`); an
   IRRDB refresh of a member whose data another process is updating already
   (`reason: update_in_progress`), or which has a refresh through this API queued or running

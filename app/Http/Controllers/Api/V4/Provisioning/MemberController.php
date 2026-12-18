@@ -165,6 +165,13 @@ class MemberController extends Controller
      * installation's default - says so; the check and the transaction run under the AS number's
      * lock (AsnGuard).
      *
+     * A shortname another request took between validation and write is a 409 as well, and
+     * nothing is created: the uniqueness rule cannot see a member which has not been committed
+     * yet, so two requests for the same shortname both pass it, and the unique index refuses
+     * whichever writes second. That request may have been an earlier attempt of this one - a
+     * retry after a timeout - so the answer sends the caller to look for the member first, as
+     * POST onboarding does for an order without a reference.
+     *
      * @param  StoreCustomer  $r
      *
      * @return JsonResponse
@@ -185,6 +192,16 @@ class MemberController extends Controller
             } ) );
         } catch( AsnConflict $e ) {
             return response()->json( $e->toArray(), 409 );
+        } catch( UniqueConstraintViolationException $e ) {
+            if( !UniqueIndex::violated( $e, 'cust', [ 'shortname' ] ) ) {
+                throw $e;
+            }
+
+            return response()->json( [
+                'message' => 'Another request created a member with this shortname while the member was being created. '
+                    . 'Nothing was created. That request may have been an earlier attempt of this one: look for the member '
+                    . 'with GET /member?shortname= first, and choose a different shortname only if it is another member.',
+            ], 409 );
         }
 
         Cache::forget( 'admin_home_customers' );

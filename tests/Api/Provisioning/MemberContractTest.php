@@ -353,6 +353,38 @@ class MemberContractTest extends TestCase
     }
 
     /**
+     * Two requests for the same new shortname both pass the uniqueness rule, which cannot see a
+     * member the other has not committed yet, and the unique index refuses whichever writes
+     * second. That is a race lost to another request - a 409 - and nothing is created, the
+     * detail records included. The other request's member is written here just before this
+     * one's, in the same transaction, so it is rolled back with it.
+     *
+     * The other request may have been an earlier attempt of this one, so the answer sends the
+     * caller to look for the member before choosing another shortname.
+     *
+     * Regression test: the index's exception reached the exception handler, and the answer was a
+     * 500.
+     */
+    public function testAShortnameTakenWhileTheMemberIsBeingCreatedIs409(): void
+    {
+        $details = fn() => [ DB::table( 'company_billing_detail' )->count(), DB::table( 'company_registration_detail' )->count() ];
+        $before  = $details();
+
+        Customer::creating( fn( Customer $c ) => DB::table( 'cust' )->insert( [
+            'shortname' => $c->shortname, 'name' => 'Provisioning Test Other Request', 'created_at' => now(),
+        ] ) );
+
+        $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
+            ->postJson( '/admin/api/v4/provisioning/member', $this->customerPayload( 'provtestshortrace' ) )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'Another request created a member with this shortname' )
+                && str_contains( $m, 'Nothing was created' ) && str_contains( $m, 'GET /member?shortname=' ) );
+
+        $this->assertNull( $this->fetchCustomer( 'provtestshortrace' ) );
+        $this->assertSame( $before, $details() );
+    }
+
+    /**
      * Creating a user must persist the user, the customer link and fire the event which
      * sends the welcome email, unless the caller asked for none (see WelcomeEmailTest).
      */

@@ -514,6 +514,13 @@ paths:
         named lock on the AS number, taken before the transaction and released after its commit,
         so the second of two requests for one AS number sees the first one's member. Validation
         comes first: a taken `shortname` is a `422` before the AS number is looked at.
+
+        **A shortname another request takes meanwhile** is a `409`, and nothing is created: the
+        uniqueness rule cannot see a member which has not been committed yet, so two requests
+        for the same shortname both pass it, and the unique index refuses whichever writes
+        second. That request may have been an earlier attempt of this one - a retry after a
+        timeout - so look for the member with `GET /member?shortname=` before choosing another
+        shortname.
       requestBody:
         required: true
         content:
@@ -627,10 +634,16 @@ paths:
 
             Or another request for the same AS number held its lock for more than five seconds
             (`AsnLocked`): send the request again.
+
+            Or another request created a member with the shortname after this one was validated
+            (`Error`): look for the member with `GET /member?shortname=` - it may be this
+            request's own earlier attempt - and choose a different shortname only if it is
+            another member.
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
+                  - $ref: '#/components/schemas/Error'
                   - $ref: '#/components/schemas/AsnInUse'
                   - $ref: '#/components/schemas/AsnLocked'
               examples:
@@ -661,6 +674,14 @@ paths:
                       Another request for AS64500 is being processed. Nothing was created. Retry
                       the request.
                     reason: asn_locked
+                shortnameRaced:
+                  summary: another request created a member with the shortname first
+                  value:
+                    message: >-
+                      Another request created a member with this shortname while the member was
+                      being created. Nothing was created. That request may have been an earlier
+                      attempt of this one: look for the member with GET /member?shortname=
+                      first, and choose a different shortname only if it is another member.
         '422':
           description: |
             The payload failed validation — most commonly a `shortname` which is already taken
