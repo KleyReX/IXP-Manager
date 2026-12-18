@@ -133,9 +133,10 @@ class User extends Model implements AuthenticatableContract, CanResetPasswordCon
      * The attributes hidden from array and JSON representations - toArray(), toJson(), a
      * user in a JSON response - and recorded as hidden in the change log (Observable).
      *
-     * Direct access still works, which matters: the console server and RADIUS templates under
-     * resources/views/api/v4/user/formatted/ read $user->password deliberately, and
-     * authentication reads it through getAuthPassword(). Neither goes through toArray().
+     * Direct access works, which matters: the TACACS+ template under
+     * resources/views/api/v4/user/formatted/ (and any an installation adds there) reads
+     * $user->password deliberately, and authentication reads it through getAuthPassword().
+     * Neither goes through toArray().
      *
      * @var array
      */

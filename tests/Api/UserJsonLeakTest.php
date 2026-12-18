@@ -35,7 +35,7 @@ use Tests\TestCase;
 
 /**
  * What the user endpoints of API v4 return: `user/json` the users without their password hash,
- * `user/formatted` the hash its templates exist to hand to console servers and RADIUS.
+ * `user/formatted` the hash its TACACS+ template exists to hand out.
  *
  * @author     KleyReX
  * @category   IXP
@@ -132,11 +132,11 @@ class UserJsonLeakTest extends TestCase
     }
 
     /**
-     * Direct access must keep working: authentication reads it through getAuthPassword(), and
-     * the console server and RADIUS templates under resources/views/api/v4/user/formatted/
-     * emit it deliberately. $hidden affects serialisation only - this asserts that boundary.
+     * Direct access works: authentication reads it through getAuthPassword(), and the TACACS+
+     * template under resources/views/api/v4/user/formatted/ emits it deliberately. $hidden
+     * affects serialisation only - this asserts that boundary.
      */
-    public function test_direct_access_to_the_password_still_works(): void
+    public function test_direct_access_to_the_password_works(): void
     {
         $user = User::firstOrFail();
 
@@ -145,10 +145,10 @@ class UserJsonLeakTest extends TestCase
     }
 
     /**
-     * The formatted endpoint exists to hand password hashes to console servers. It must not
-     * have been broken by hiding the attribute: each user's entry carries that user's hash.
+     * The formatted endpoint exists to hand password hashes to TACACS+: each user's entry
+     * carries that user's hash, although the model hides the attribute from serialisation.
      */
-    public function test_the_formatted_endpoint_still_emits_what_it_is_for(): void
+    public function test_the_formatted_endpoint_emits_what_it_is_for(): void
     {
         $user = $this->getSuperUser();
 
