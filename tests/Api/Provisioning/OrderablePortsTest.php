@@ -349,10 +349,10 @@ class OrderablePortsTest extends TestCase
     // ---- patch panel ports -------------------------------------------------------------------
 
     /**
-     * Regression test. An offboarding releases a member's ports and leaves its cross-connects
-     * allocated until somebody ceases them. The port was offered at once and accepted for the
-     * next member, whose connection would have been configured on a port whose cable still
-     * leads to the old member's router.
+     * An offboarding releases a member's ports and leaves its cross-connects allocated until
+     * somebody ceases them. Offered at once and accepted for the next member, such a port would
+     * get that member's connection configured on a cable which still leads to the old member's
+     * router.
      */
     public function testAPortCabledToAnotherMembersCrossConnectIsNeitherOfferedNorAccepted(): void
     {
