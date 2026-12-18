@@ -131,7 +131,7 @@ final class Signer
      * Verify a request the way a receiver must: over the raw body, against the timestamp in the
      * headers, with a constant-time comparison, and only within the tolerance of its own clock.
      *
-     * Used by the tests and by webhooks:ping; it is also the reference for the ordering system's side.
+     * Used by the tests; it is also the reference for the ordering system's side.
      *
      * @param  string    $secret     the `whsec_...` secret
      * @param  string    $id         the webhook-id header

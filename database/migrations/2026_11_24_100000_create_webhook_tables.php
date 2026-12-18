@@ -34,7 +34,8 @@ use Illuminate\Support\Facades\Schema;
  *   - `webhook_pending` holds the state of a resource as it was before the first change of a
  *     unit of work (a request, a command, a job). The row is written inside the transaction that
  *     makes the change, so a rollback takes it away with the change, and it survives a process
- *     that dies after the commit - the next webhooks:deliver run picks it up.
+ *     that dies after the commit - webhooks:deliver turns it into an event once it is five
+ *     minutes old and its unit of work has ended (Recorder::sweep()).
  *   - `webhook_events` holds one event per changed resource and unit of work, with the exact body
  *     that is sent, so that every retry is byte-identical. Its id is the event's `sequence`.
  *   - `webhook_deliveries` holds one row per event and receiving endpoint: status, attempts,

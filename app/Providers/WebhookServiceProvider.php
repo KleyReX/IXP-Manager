@@ -48,8 +48,9 @@ use IXP\Services\Webhooks\{
 /**
  * WebhookServiceProvider
  *
- * Wires up the outgoing webhooks, so that no other file needs to change for them beyond the
- * registration of this provider in config/app.php:
+ * Wires up the outgoing webhooks, so that the models, the console kernel and the rest of IXP
+ * Manager's own code need no change for them - besides their settings in config/ixp_api.php,
+ * only the registration of this provider in config/app.php is added:
  *
  *   - WebhookObserver on every model in ResourceMap, and MassDeleteWatcher on the default
  *     database connection, to record changes - whatever makes them;
@@ -58,9 +59,11 @@ use IXP\Services\Webhooks\{
  *     (JobProcessing ... JobProcessed). Jobs on the `sync` queue run inside the request or
  *     command which dispatched them and belong to it;
  *   - the end of the unit of work - a terminating callback, after the response has been sent -
- *     which turns the recorded changes into events and makes a first delivery attempt;
- *   - webhooks:deliver every minute, which also owns the retries, and webhooks:prune daily, added
- *     to the scheduler from here rather than in app/Console/Kernel.php.
+ *     which turns the recorded changes into events and, where
+ *     ixp_api.webhooks.deliver_after_response lets it, attempts what is due;
+ *   - webhooks:deliver every minute, which makes every attempt the end of a unit of work does
+ *     not, and webhooks:prune daily, added to the scheduler from here rather than in
+ *     app/Console/Kernel.php.
  *
  * Everything is registered whether webhooks are on or not, and checks the switch when it fires:
  * that costs a config lookup per model event, and lets tests switch webhooks on per test.

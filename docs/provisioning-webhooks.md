@@ -623,8 +623,9 @@ What is **not** reported, or not completely:
   fanout port made a peering port when the link to it is removed, for one -, and a patch panel
   port allocated, released or set to another state does not send the switch port cabled to it
   (`free`).
-- **Values computed from the date** - `is_current`, `has_left` - change at midnight without a
-  write and so without an event.
+- **Values computed from the date** - `is_current` - change at midnight without a write and so
+  without an event. (`has_left` changes only with the leave date itself, which is a write and
+  sends `member.updated`.)
 - **Deliveries to an endpoint removed from the configuration** stay pending until they are older
   than `IXP_WEBHOOKS_MAX_AGE_HOURS`; then `webhooks:prune` gives them up. `webhooks:status` lists
   them.

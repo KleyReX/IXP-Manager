@@ -38,8 +38,9 @@ use IXP\Services\Webhooks\{
 /**
  * Deliver due webhook events, and record the events of units of work which never finished.
  *
- * Scheduled every minute by WebhookServiceProvider. It is the retry engine: the end of a request
- * makes the first attempt, everything after that happens here. The default budget keeps a run
+ * Scheduled every minute by WebhookServiceProvider. Where ixp_api.webhooks.deliver_after_response
+ * lets it, the end of a unit of work which recorded events - a request, a command - attempts what
+ * is due as well; every attempt it does not make happens here. The default budget keeps a run
  * inside its minute.
  *
  * @author     KleyReX

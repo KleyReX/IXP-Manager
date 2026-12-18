@@ -41,10 +41,11 @@ use IXP\Models\{
  * Sends recorded webhook events to their endpoints.
  *
  * One engine for every trigger: the end of the unit of work that recorded an event (after the
- * response), and the scheduler's webhooks:deliver every minute, which also owns the retries. No
- * queue is involved. IXP Manager's default queue is `sync`, which would run a job inside the
- * user's request, make the browser wait out the receiver's timeouts, and turn a receiver's error
- * into a 500 for a change that has already been committed.
+ * response), and the scheduler's webhooks:deliver every minute, which makes every attempt the
+ * end of a unit of work does not. No queue is involved. IXP Manager's default queue is `sync`,
+ * which would run a job inside the user's request, make the browser wait out the receiver's
+ * timeouts, and turn a receiver's error into a 500 for a change that has already been
+ * committed.
  *
  * Per endpoint, strictly oldest first: the oldest unfinished delivery is the head, and nothing
  * younger is sent while the head waits for its next attempt. A receiver therefore sees events in
@@ -53,8 +54,8 @@ use IXP\Models\{
  *
  * A delivery is claimed with a conditional UPDATE before it is sent, so two deliverers running at
  * the same time - the scheduler and the end of a request, say - never send it twice. A claim
- * expires after the request timeout plus half a minute, so a deliverer that dies mid-request does
- * not block the endpoint for longer than that.
+ * expires after the request and connect timeouts plus half a minute, so a deliverer that dies
+ * mid-request does not block the endpoint for longer than that.
  *
  * Outcomes:
  *
