@@ -2779,7 +2779,6 @@ member stays what it was. The user is sent the mail of the link — they can now
 no password link — unless `user.send_welcome_email` is `false`, and `welcome_email` says what
 became of it. `user` in the answer, and in a replay, is the user linked.
 
-
 **`reference` makes retries safe.** It is the caller's own order identifier, any non-empty
 string of up to 191 characters. Apart from surrounding whitespace, which is trimmed, references
 are compared exactly: two which differ only in case or in accents are two references. A caller
