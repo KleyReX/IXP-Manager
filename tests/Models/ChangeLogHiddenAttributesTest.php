@@ -124,11 +124,13 @@ class ChangeLogHiddenAttributesTest extends TestCase
         $ap->description = 'Change log test';
         $ap->save();
 
-        $models = $this->lastLog()->models;
+        $log    = $this->lastLog();
+        $models = $log->models;
 
         foreach( [ 'password', 'salt' ] as $attribute ) {
             $this->assertSame( Log::HIDDEN, $models[ 'new' ][ $attribute ], $attribute );
             $this->assertStringNotContainsString( $ap->$attribute, json_encode( $models ), $attribute );
+            $this->assertStringNotContainsString( $ap->$attribute, (string) $log->message, $attribute );
             $this->assertArrayNotHasKey( $attribute, $ap->toArray(), $attribute );
         }
 
