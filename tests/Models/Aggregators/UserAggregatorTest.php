@@ -31,6 +31,7 @@ use IXP\Events\User\UserAddedToCustomer;
 use IXP\Events\User\UserCreated;
 use IXP\Models\Aggregators\UserAggregator;
 use IXP\Models\Customer;
+use IXP\Models\CustomerToUser;
 use IXP\Models\User;
 
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -140,6 +141,67 @@ class UserAggregatorTest extends TestCase
         Event::assertNotDispatched( UserCreated::class );
     }
 
+    /**
+     * A PeeringDB user can already be linked to the record of a member from before
+     * it left and rejoined, by an earlier PeeringDB login or by hand.
+     *
+     * @return array<string, array{bool}>
+     */
+    public static function existingLinkProvider(): array
+    {
+        return [
+            'linked by PeeringDB' => [ true ],
+            'linked by hand'      => [ false ],
+        ];
+    }
+
+    #[DataProvider( 'existingLinkProvider' )]
+    public function testPeeringDbLoginLinksCurrentCustomerWhenLinkedToOneThatHasLeft( bool $linkedByPeeringDb ): void
+    {
+        Event::fake( [ UserCreated::class, UserAddedToCustomer::class ] );
+
+        $left    = $this->createCustomer( 'pdbtestleft', '2020-01-01', '2023-12-31' );
+        $current = $this->createCustomer( 'pdbtestcurrent', '2024-06-01', null );
+        $user    = $this->createPdbUserLinkedTo( $left, $linkedByPeeringDb );
+
+        $result = UserAggregator::findOrCreateFromPeeringDb( $this->pdbUser() );
+
+        $this->assertInstanceOf( User::class, $result[ 'user' ] );
+        $this->assertSame( $user->id, $result[ 'user' ]->id );
+        $this->assertSame( [ $left->id, $current->id ], $result[ 'user' ]->customers()->pluck( 'cust.id' )->all() );
+        $this->assertSame( [ $current->id ], array_map( fn( Customer $c ) => $c->id, $result[ 'added_to' ] ) );
+        $this->assertSame( [], $result[ 'removed_from' ] );
+
+        Event::assertNotDispatched( UserCreated::class );
+        Event::assertDispatched( UserAddedToCustomer::class, fn( UserAddedToCustomer $e ) => $e->c2u->customer_id === $current->id );
+
+        // the next login finds both links and changes nothing
+        $result = UserAggregator::findOrCreateFromPeeringDb( $this->pdbUser() );
+
+        $this->assertInstanceOf( User::class, $result[ 'user' ] );
+        $this->assertSame( [ $left->id, $current->id ], $result[ 'user' ]->customers()->pluck( 'cust.id' )->all() );
+        $this->assertSame( [], $result[ 'added_to' ] );
+        $this->assertSame( [], $result[ 'removed_from' ] );
+    }
+
+    public function testPeeringDbLoginKeepsLinkToCustomerThatHasLeftWhenThereIsNoCurrentOne(): void
+    {
+        Event::fake( [ UserCreated::class, UserAddedToCustomer::class ] );
+
+        $left = $this->createCustomer( 'pdbtestleft', '2020-01-01', '2023-12-31' );
+        $user = $this->createPdbUserLinkedTo( $left, true );
+
+        $result = UserAggregator::findOrCreateFromPeeringDb( $this->pdbUser() );
+
+        $this->assertInstanceOf( User::class, $result[ 'user' ] );
+        $this->assertSame( $user->id, $result[ 'user' ]->id );
+        $this->assertSame( [ $left->id ], $result[ 'user' ]->customers()->pluck( 'cust.id' )->all() );
+        $this->assertSame( [], $result[ 'added_to' ] );
+        $this->assertSame( [], $result[ 'removed_from' ] );
+
+        Event::assertNotDispatched( UserAddedToCustomer::class );
+    }
+
     private function createCustomer( string $shortname, string $datejoin, ?string $dateleave ): Customer
     {
         return Customer::create( [
@@ -152,6 +214,28 @@ class UserAggregatorTest extends TestCase
             'dateleave'       => $dateleave,
             'peeringdb_oauth' => true,
         ] );
+    }
+
+    /**
+     * The user of the PeeringDB account from pdbUser() as an earlier login left it.
+     */
+    private function createPdbUserLinkedTo( Customer $cust, bool $linkedByPeeringDb ): User
+    {
+        $user = new User();
+        $user->peeringdb_id = 4242;
+        $user->username     = 'joe.bloggs';
+        $user->creator      = 'OAuth-PeeringDB';
+        $user->custid       = $cust->id;
+        $user->save();
+
+        $c2u = new CustomerToUser();
+        $c2u->customer_id      = $cust->id;
+        $c2u->user_id          = $user->id;
+        $c2u->privs            = User::AUTH_CUSTUSER;
+        $c2u->extra_attributes = $linkedByPeeringDb ? [ 'created_by' => [ 'type' => 'PeeringDB' ] ] : null;
+        $c2u->save();
+
+        return $user;
     }
 
     /**

@@ -238,6 +238,12 @@ class UserAggregator extends User
                     Log::info( 'PeeringDB OAuth: removing user ' . $user->id . '/' . $user->username . ' from ' . $cust->getFormattedName() );
                     $c2u->delete();
                 }
+            } else if( $cust->hasLeft() ) {
+                // a link to a customer that has left (e.g. the record of a member from before it rejoined)
+                // does not cover the ASN: keep the link but leave the ASN in the array so that a current
+                // customer with it is looked for below
+                Log::info( 'PeeringDB OAuth: user ' . $user->id . '/' . $user->username . ' is linked to ' . $cust->getFormattedName()
+                    . ' (AS' . $asns[ $key ] . ') which has left, looking for a current customer with this ASN' );
             } else {
                 // we already have a link so take it out of the array
                 Log::info( 'PeeringDB OAuth: user ' . $user->id . '/' . $user->username . ' already linked to AS' . $asns[ $key ] );
