@@ -837,6 +837,41 @@ class IrrdbRefreshTest extends TestCase
         $this->irrdbApi( 'GET', "member/{$c->id}/irrdb" )
             ->assertJsonPath( 'irrdb.refresh.state', 'failed' )
             ->assertJsonPath( 'irrdb.refresh.error.kind', 'internal' );
+
+        // it did not start, so it does not count - and leaves no window behind:
+        $this->assertSame( 0, RateLimiter::attempts( $this->limitKey( $c ) ) );
+        $this->assertSame( 0, RateLimiter::availableIn( $this->limitKey( $c ) ) );
+    }
+
+    /**
+     * A refresh the queue refuses is taken back from the count - also with refreshes counted
+     * before it, which keep counting.
+     */
+    public function test_a_refresh_the_queue_refuses_does_not_count(): void
+    {
+        $c = $this->irrdbMember( [ 'ipv6enabled' => false ] );
+
+        $this->mockQuerier()->shouldReceive( 'getPrefixList' )->andReturn( [ '192.0.2.0/24' ] );
+
+        for( $i = 1; $i < MemberIrrdbController::REFRESH_LIMIT; $i++ ) {
+            $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertOk();
+        }
+
+        $queue = config( 'queue.default' );
+
+        // QUEUE_CONNECTION=database without the jobs table, which IXP Manager does not create:
+        config( [ 'queue.default' => 'database', 'queue.connections.database.table' => 'irrdb_no_such_jobs_table' ] );
+
+        $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertStatus( 500 );
+
+        $this->assertSame( MemberIrrdbController::REFRESH_LIMIT - 1, RateLimiter::attempts( $this->limitKey( $c ) ) );
+        $this->assertGreaterThan( 0, RateLimiter::availableIn( $this->limitKey( $c ) ) );
+
+        config( [ 'queue.default' => $queue ] );
+
+        // the last refresh within the limit is still to be had, and then no more:
+        $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertOk();
+        $this->refresh( $c, [ 'type' => 'prefix', 'protocol' => 4 ] )->assertStatus( 429 );
     }
 
     // ------------------------------------------------------------- the job in a worker

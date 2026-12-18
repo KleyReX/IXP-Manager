@@ -29,6 +29,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\{
     Auth,
     Bus,
+    Cache,
     Log,
     RateLimiter
 };
@@ -99,7 +100,10 @@ class MemberIrrdbController extends Controller
      * member's refresh lock - another refresh through this API, of whatever type - and its
      * update locks - the scheduled update, the web UI (409). The locks are then held for the
      * refresh, from here until it ends (RefreshMemberIrrdb). Only a refresh which was started
-     * counts against the limit.
+     * counts against the limit: it is counted under the locks, before it is handed to the queue -
+     * with QUEUE_CONNECTION=sync it runs and gives the locks back inside the dispatch, so a count
+     * after it would let a request which finds the locks free miss it - and should the queue
+     * refuse it, the count is taken back under the locks as well (uncount()).
      *
      * Then the refresh is handed to the queue - deliberately not inside a transaction: with
      * QUEUE_CONNECTION=sync it runs right there, and its transactions would become savepoints of
@@ -176,6 +180,7 @@ class MemberIrrdbController extends Controller
                 . get_class( $e ) . ': ' . $e->getMessage() );
 
             IrrdbRefreshRuns::failed( $cust->id, $runId, 'internal', 'The refresh could not be handed to the queue - see the application log.' );
+            $this->uncount( $key );
             $job->releaseLocks();
 
             return response()->json( [
@@ -196,6 +201,26 @@ class MemberIrrdbController extends Controller
         return response()->json( [ 'irrdb' => IrrdbPresenter::summary( $cust ) ], 202 )
             ->header( 'Location', route( 'api-v4-provisioning@member-irrdb-show', [ 'cust' => $cust->id ] ) )
             ->header( 'Retry-After', '10' );
+    }
+
+    /**
+     * Take back the count of a refresh which did not start.
+     *
+     * Through the limiter's cache store rather than RateLimiter::decrement(), which increments by
+     * -1 - an amount the memcached store refuses. A count of none left is cleared together with
+     * its window, so that a refresh which did not start leaves nothing behind.
+     *
+     * @param  string  $key
+     *
+     * @return void
+     */
+    private function uncount( string $key ): void
+    {
+        $hits = Cache::store( config( 'cache.limiter' ) )->decrement( $key );
+
+        if( !is_int( $hits ) || $hits < 1 ) {
+            RateLimiter::clear( $key );
+        }
     }
 
     /**

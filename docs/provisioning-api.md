@@ -2191,7 +2191,8 @@ Run in the request, a refresh which fails is `503` with `reason` `irr_query_fail
 `querier_unavailable`, should bgpq3 / bgpq4 have become unusable in between), or `500` for an
 internal error; the message says what failed, `GET /member/{cust}/irrdb` what was done before.
 A queue which refuses the job - `QUEUE_CONNECTION=database` without the `jobs` table, which
-IXP Manager does not create - is a `500` as well, and nothing was started.
+IXP Manager does not create - is a `500` as well, and nothing was started: it does not count
+against the limit.
 
 **Large members.** Run in the request, a refresh takes as long as the update takes from the
 scheduler - for an AS-SET with hundreds of thousands of prefixes, minutes, and as much memory. A

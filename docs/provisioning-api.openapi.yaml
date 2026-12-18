@@ -5739,8 +5739,9 @@ paths:
           description: |
             The refresh ran in the request and failed on an internal error - described in the
             application log only - or the queue refused the job (`QUEUE_CONNECTION=database`
-            without the `jobs` table), in which case nothing was started. What a failed refresh
-            completed before stays; `GET /member/{cust}/irrdb` shows it.
+            without the `jobs` table), in which case nothing was started and the limit does not
+            count it. What a failed refresh completed before stays; `GET /member/{cust}/irrdb`
+            shows it.
           content:
             application/json:
               schema:
