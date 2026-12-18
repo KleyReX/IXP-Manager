@@ -248,16 +248,19 @@ class UserAggregator extends User
         // what's left in $asns is potential new customers:
         foreach( $asns as $asn ) {
             // an ASN can be on more than one customer record (e.g. a member that left and rejoined).
-            // Prefer current customers and, if there are several, the one with the lowest id. Fall
-            // back to a customer that has left so it is logged and skipped below.
-            $currentCusts = Customer::where( 'autsys', $asn )->notDeleted()->orderBy( 'id' )->get();
+            // Prefer customers that have not left and, if there are several, the one with the lowest
+            // id. "Left" is what hasLeft() says, as in the check below, so a customer with a leave
+            // date today or in the future is never preferred to one without. Fall back to a customer
+            // that has left so it is logged and skipped below.
+            $custs        = Customer::where( 'autsys', $asn )->orderBy( 'id' )->get();
+            $currentCusts = $custs->reject( fn( Customer $c ) => $c->hasLeft() );
 
             if( $currentCusts->count() > 1 ) {
                 Log::warning( 'PeeringDB OAuth: AS' . $asn . ' is used by more than one current customer (ids: '
                     . $currentCusts->pluck( 'id' )->implode( ', ' ) . '), using the one with the lowest id' );
             }
 
-            if( $cust = $currentCusts->first() ?? Customer::where( 'autsys', $asn )->orderBy( 'id' )->first() ) {
+            if( $cust = $currentCusts->first() ?? $custs->first() ) {
                 Log::info( 'PeeringDB OAuth: user ' . $user->id . '/' . $user->username . ' has PeeringDB affiliation with ' . $cust->getFormattedName() );
 
                 // is this a valid customer?

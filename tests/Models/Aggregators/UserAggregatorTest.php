@@ -43,31 +43,53 @@ class UserAggregatorTest extends TestCase
     private const int ASN = 64496;
 
     /**
-     * The same ASN can be on more than one customer record, e.g. a member that
-     * left and later rejoined as a new customer. The order in which the records
-     * were created must not matter.
+     * Customer::hasLeft() decides whether a customer is linked and treats any
+     * leave date as having left, including today and a date in the future.
      *
-     * @return array<string, array{bool}>
+     * @return array<string, array{int}>
      */
-    public static function creationOrderProvider(): array
+    public static function leaveDateProvider(): array
     {
         return [
-            'left customer created first'    => [ true ],
-            'current customer created first' => [ false ],
+            'left in the past'     => [ -365 ],
+            'leaves today'         => [ 0 ],
+            'leaves in the future' => [ 30 ],
         ];
     }
 
-    #[DataProvider( 'creationOrderProvider' )]
-    public function testPeeringDbLoginPrefersCurrentCustomerOverOneThatHasLeft( bool $leftFirst ): void
+    /**
+     * The same ASN can be on more than one customer record, e.g. a member that
+     * left and later rejoined as a new customer. Neither the order in which the
+     * records were created nor the leave date of the old record must matter.
+     *
+     * @return array<string, array{bool, int}>
+     */
+    public static function leftAndCurrentCustomerProvider(): array
+    {
+        $cases = [];
+
+        foreach( self::leaveDateProvider() as $name => [ $leavesInDays ] ) {
+            $cases[ $name . ', created first' ] = [ true, $leavesInDays ];
+            $cases[ $name . ', created last' ]  = [ false, $leavesInDays ];
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider( 'leftAndCurrentCustomerProvider' )]
+    public function testPeeringDbLoginPrefersCurrentCustomerOverOneThatHasLeft( bool $leftFirst, int $leavesInDays ): void
     {
         Event::fake( [ UserCreated::class, UserAddedToCustomer::class ] );
+        Log::spy();
+
+        $dateleave = now()->addDays( $leavesInDays )->toDateString();
 
         if( $leftFirst ) {
-            $this->createCustomer( 'pdbtestleft', '2020-01-01', '2023-12-31' );
+            $this->createCustomer( 'pdbtestleft', '2020-01-01', $dateleave );
             $current = $this->createCustomer( 'pdbtestcurrent', '2024-06-01', null );
         } else {
             $current = $this->createCustomer( 'pdbtestcurrent', '2024-06-01', null );
-            $this->createCustomer( 'pdbtestleft', '2020-01-01', '2023-12-31' );
+            $this->createCustomer( 'pdbtestleft', '2020-01-01', $dateleave );
         }
 
         $result = UserAggregator::findOrCreateFromPeeringDb( $this->pdbUser() );
@@ -78,6 +100,9 @@ class UserAggregatorTest extends TestCase
         $this->assertSame( [ $current->id ], array_map( fn( Customer $c ) => $c->id, $result[ 'added_to' ] ) );
 
         Event::assertDispatched( UserCreated::class );
+
+        // only one of the two customers is current, so there is nothing to warn about
+        Log::shouldNotHaveReceived( 'warning' );
     }
 
     public function testPeeringDbLoginPicksLowestIdOfSeveralCurrentCustomers(): void
@@ -99,11 +124,12 @@ class UserAggregatorTest extends TestCase
         );
     }
 
-    public function testPeeringDbLoginSkipsCustomerThatHasLeft(): void
+    #[DataProvider( 'leaveDateProvider' )]
+    public function testPeeringDbLoginSkipsCustomerThatHasLeft( int $leavesInDays ): void
     {
         Event::fake( [ UserCreated::class, UserAddedToCustomer::class ] );
 
-        $this->createCustomer( 'pdbtestleft', '2020-01-01', '2023-12-31' );
+        $this->createCustomer( 'pdbtestleft', '2020-01-01', now()->addDays( $leavesInDays )->toDateString() );
 
         $result = UserAggregator::findOrCreateFromPeeringDb( $this->pdbUser() );
 
