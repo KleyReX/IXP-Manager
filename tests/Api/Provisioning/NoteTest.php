@@ -387,7 +387,7 @@ class NoteTest extends TestCase
 
     /**
      * Markdown, HTML and entities are stored and returned as sent - by POST, PATCH and GET -
-     * never escaped on the way in. The web UI's edit used to store them HTML-encoded.
+     * never escaped on the way in, as the web UI stores them too.
      */
     public function testTitleAndTextAreStoredAsSent(): void
     {
