@@ -36,7 +36,8 @@ use IXP\Models\CustomerToUser;
  * contract with the caller and must not change because a column was added. Of
  * `extra_attributes` only `created_by` is exposed - it records who made the link (`api` with
  * the key owner's id for links made here, `user` for the web UI, `PeeringDB` for OAuth
- * logins) and is the one part of that column a caller can act on.
+ * logins, `artisan` for user:create and the setup wizard, `migration-script` for links older
+ * than the table) and is the one part of that column a caller can act on.
  *
  * @author     KleyReX
  * @category   IXP

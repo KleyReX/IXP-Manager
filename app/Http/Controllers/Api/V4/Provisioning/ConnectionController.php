@@ -208,12 +208,13 @@ class ConnectionController extends Common
         } catch( ConnectionConflict $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 409 );
         } catch( UniqueConstraintViolationException $e ) {
-            // The port check above and the address check in claim() run before the inserts, so
-            // a second request for the same port or the same address can pass them while this
-            // one is still in flight. The unique indexes on physicalinterface.switchportid and
-            // vlaninterface.ipv4addressid / ipv6addressid then refuse the loser - which is a
-            // conflict with another order, not a server error. The transaction has been rolled
-            // back, so nothing of this connection exists.
+            // The port check above runs before the transaction, so a second request for the
+            // same port can pass it while this one is still in flight; an address can be taken
+            // meanwhile only by a write which takes no lock on the VLAN - the web UI's. The
+            // unique indexes on physicalinterface.switchportid and vlaninterface.ipv4addressid /
+            // ipv6addressid then refuse the loser - which is a conflict with another order, not
+            // a server error. The transaction has been rolled back, so nothing of this
+            // connection exists.
             return response()->json( [
                 'message' => 'Another request took the switch port or an address of this connection while it was '
                     . 'being created. Nothing was created. Check the port and the addresses and retry.',

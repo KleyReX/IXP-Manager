@@ -72,8 +72,8 @@ use IXP\Support\Provisioning\{
  *      absent, without a CSRF token. Tolerable for the read-only export endpoints this group
  *      is modelled on; not for endpoints which create members.
  *   3. **Source addresses can be restricted**, both globally and per key. The latter honours
- *      `api_keys.allowed_ips`, a column which exists on every key but which nothing in IXP
- *      Manager sets or reads - it is set in the database.
+ *      `api_keys.allowed_ips`, a column which exists on every key but which nothing else in
+ *      IXP Manager sets or reads - it is set in the database.
  *   4. **Rate limited** per user - the owner of the key, so several keys of one user share
  *      the limit - defaulting to 60 requests a minute. Only requests which authenticated and
  *      passed the allow-lists count.
@@ -85,9 +85,9 @@ use IXP\Support\Provisioning\{
  * reproduced: these endpoints write, so they must never be reachable without a key.
  *
  * This is kept as a separate provider - rather than another map*() method on
- * RouteServiceProvider - so that the feature stays additive: registering this class in
- * config/app.php, its settings in config/ixp_api.php and switching it on for the test suite
- * in phpunit.xml are the only changes it needs in pre-existing files.
+ * RouteServiceProvider - so that the routes stay additive: RouteServiceProvider is not
+ * changed; registering this class in config/app.php, its settings in config/ixp_api.php and
+ * switching it on for the test suite in phpunit.xml wire it in.
  *
  * It also registers what the API needs outside its routes: the character sets of the columns
  * (ColumnCharsets), held for a request and forgotten after a migration, and the safety net for

@@ -46,10 +46,10 @@ use IXP\Support\Provisioning\DuplicateAsn;
  *
  * The delta itself covers fillable attributes the web request does not validate. Three of
  * them are worth naming, because they are easy to mistake for typos here rather than there:
- * the columns are `dateleave`, `MD5Support` and `isReseller`, whereas the web rules refer to
- * `dateleft` and `md5support`. Those two rules therefore match nothing and the values reach
- * Customer::create() unvalidated. The web rules are left as they are, but the API validates
- * the names the database actually uses.
+ * the columns are `dateleave`, `MD5Support` and `isReseller`. The web rules refer to
+ * `dateleft` and `md5support`, which match nothing, and have no rule for `isReseller` at all,
+ * so on the web all three values reach Customer::create() unvalidated. The web rules are left
+ * as they are, but the API validates the names the database actually uses.
  *
  * `peeringdb_oauth` belongs to the delta for the same reason: the web create and edit forms
  * both post it and the column is fillable, but no web rule names it. Without a rule here

@@ -3012,10 +3012,10 @@ rules does not block a change to another field.
 ### Members
 
 The customer delta covers fillable attributes the web request does not validate. Three are
-worth naming: the columns are `dateleave`, `MD5Support` and `isReseller`, while the web rules
-refer to `dateleft` and `md5support`. Those two rules match nothing, so the values currently
-reach `Customer::create()` unvalidated. The web rules are left alone; the API validates the
-names the schema actually uses.
+worth naming: the columns are `dateleave`, `MD5Support` and `isReseller`. The web rules refer
+to `dateleft` and `md5support`, which match nothing, and have no rule for `isReseller` at all,
+so on the web all three values reach `Customer::create()` unvalidated. The web rules are left
+alone; the API validates the names the schema actually uses.
 
 `peeringdb_oauth` is in the customer delta: the web create and edit forms post it and the
 column is fillable, but no web rule names it, so `validated()` would drop it. `duplicate_asn` is

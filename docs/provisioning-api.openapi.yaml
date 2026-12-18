@@ -9731,7 +9731,8 @@ components:
             Who made the link, from `extra_attributes.created_by`: `{type: api, user_id}` (the key
             owner) for links made through this API, `{type: user, user_id}` for the web UI (which
             records the linked user, not the actor), `{type: PeeringDB}` for PeeringDB logins,
-            `{type: migration-script}` for links older than the table.
+            `{type: artisan, user_id}` for `artisan user:create` and the setup wizard (the linked
+            user as well), `{type: migration-script}` for links older than the table.
           properties:
             type:
               type: string

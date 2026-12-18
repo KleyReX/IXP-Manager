@@ -202,7 +202,8 @@ class StoreConnection extends StoreVirtualInterfaceWizard
     }
 
     /**
-     * Take the customer from the route, and normalise the address fields.
+     * Take the customer from the route, and default the port's status (connected) and duplex
+     * (full).
      *
      * @return void
      */

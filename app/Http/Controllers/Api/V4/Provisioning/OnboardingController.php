@@ -119,10 +119,11 @@ class OnboardingController extends Common
      * index which then refuses it, and what to tell the caller.
      *
      * The checks before the writes - validation of the shortname and the username, the switch
-     * port gate, the address claim - cannot see what another request has not committed yet, so
-     * two orders can pass them together, and the index refuses whichever writes second. The
-     * advice differs with the resource: telling a caller whose username was taken to choose a
-     * different port would have it give up a free port and fail again.
+     * port gate - cannot see what another request has not committed yet, so two orders can pass
+     * them together, and the index refuses whichever writes second. An address is claimed under
+     * the VLAN's lock, so only a write which takes no such lock - the web UI's - can take one
+     * first. The advice differs with the resource: telling a caller whose username was taken to
+     * choose a different port would have it give up a free port and fail again.
      *
      * @var array<int,array{0:string,1:array<int,string>,2:string}>
      */

@@ -74,7 +74,7 @@ class IpController extends Controller
      * List the addresses of a VLAN, marking each as free or in use.
      *
      * Query parameters:
-     *   protocol  4, 6 or both (default both)
+     *   protocol  4 or 6; left out, both
      *   free      1 to list only unassigned addresses
      *   limit     cap per protocol (default 200, max 2000)
      *   network   only the addresses inside this network, `address/length` or a bare address

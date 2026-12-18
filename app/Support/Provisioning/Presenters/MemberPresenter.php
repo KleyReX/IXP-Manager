@@ -38,7 +38,8 @@ use IXP\Models\Customer;
  * member the API returns - created, read, changed or listed - goes through here, so that an external system
  * can diff any of them against its own records field by field.
  *
- * Two fields are computed, and both exist because IXP Manager has two meanings of "left":
+ * Two fields are computed, for two of IXP Manager's meanings of "left" - a third,
+ * Customer::scopeNotDeleted()'s, a leave date of today or earlier, decides who may log in:
  *
  *   - `is_current` is Customer::SQL_CUST_CURRENT - the definition the switch, route server,
  *     IRRDB and IX-F exports use: joined on or before today and the leave date, if any, not
