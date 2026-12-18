@@ -804,7 +804,8 @@ class IrrdbRefreshTest extends TestCase
     {
         $c = $this->irrdbMember( [ 'ipv6enabled' => false ] );
 
-        // UpdateDb rolls back on an Exception only; an Error left its transaction open:
+        // UpdateDb rolls back on an Exception only; an Error would leave its transaction open
+        // unless the refresh rolled it back:
         IrrdbPrefix::creating( fn() => throw new Error( 'interrupted' ) );
 
         $this->mockQuerier()->expects( 'getPrefixList' )->with( 'as64511', 4 )->andReturn( [ '192.0.2.0/24' ] );
