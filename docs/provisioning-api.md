@@ -3448,8 +3448,8 @@ than deadlocks.
 - **No tags in `POST /member` or `POST /onboarding`.** A new member's tags are set afterwards
   with `PATCH /member/{cust}/tag`, which can be repeated without harm.
 - **No cleanup of older change log rows.** The password hashes and app password salts which rows
-  of the `log` table written before the upgrade hold stay there until an operator removes them;
-  no migration rewrites the table (see *Password hashes in older change log rows*).
+  of the `log` table written by an older IXP Manager hold stay there until an operator removes
+  them; no migration rewrites the table (see *Password hashes in older change log rows*).
 - **No cross-connect is allocated, changed or ceased, and no LoA is issued.** The patch panel
   endpoints only read; allocating a port to a member, its state changes and the LoA stay in the
   web UI, which also sends the emails that go with them. Which port suits an order is the
