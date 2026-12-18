@@ -1,10 +1,4 @@
 
-<?php if( isset( $t->data[ 'rows' ][ 0 ] ) ) : ?>
-    <?php $example_password = config( 'ixp_fe.app_passwords.show_passwords' ) ? $t->data[ 'rows' ][ 0 ][ 'password' ] : Str::limit( $t->data[ 'rows' ][ 0 ][ 'password' ] , 6 ) ?>
-<?php else: ?>
-    <?php $example_password = '$your_app_password' ?>
-<?php endif; ?>
-
 <div class="card mt-4">
     <div class="card-header">
         <h3>Application-Specific Passwords</h3>

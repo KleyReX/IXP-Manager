@@ -32,6 +32,45 @@ use Tests\TestCase;
 
 class AppPasswordTest extends TestCase
 {
+    /**
+     * The list and the view of an app password render for its owner - from rows without the
+     * hash and the salt, as the model hides both from its array form.
+     */
+    public function testListAndViewWithAnAppPassword(): void
+    {
+        $user = $this->getSuperUser();
+
+        $appPassword = new AppPassword();
+        $appPassword->salt        = bin2hex( random_bytes( 32 ) );
+        $appPassword->password    = hash( 'sha256', 'an app password for the list test' . $appPassword->salt );
+        $appPassword->description = 'app password for the list test';
+        $appPassword->expires     = now()->addMonth()->format( 'Y-m-d' );
+        $appPassword->user_id     = $user->id;
+        $appPassword->save();
+
+        $this->actingAs( $user );
+
+        foreach( [ route( 'app-password@list' ), route( 'app-password@view', [ 'id' => $appPassword->id ] ) ] as $url ) {
+            $this->get( $url )
+                ->assertOk()
+                ->assertSee( 'app password for the list test' )
+                ->assertDontSee( $appPassword->password )
+                ->assertDontSee( $appPassword->salt );
+        }
+    }
+
+    /**
+     * App passwords are for superusers only: other users are sent away before the list is built.
+     */
+    public function testListIsForSuperusersOnly(): void
+    {
+        foreach( [ $this->getCustUser(), $this->getCustAdminUser() ] as $user ) {
+            $this->actingAs( $user )
+                ->get( route( 'app-password@list' ) )
+                ->assertRedirect( url( '' ) );
+        }
+    }
+
     public function testUpdate()
     {
         $customer = Customer::create();
