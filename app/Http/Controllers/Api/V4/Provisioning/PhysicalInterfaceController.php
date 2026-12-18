@@ -73,7 +73,8 @@ use IXP\Support\Provisioning\Presenters\PhysicalInterfacePresenter;
  *     before a new interface exists. See LagBookkeeping.
  *
  * The switch port checks the web lacks entirely - free, active, on an active switch, a member
- * port of an orderable type, no other member's cross-connect cabled to it - are
+ * port of an orderable type, cabled to no cross-connect but one allocated to the connection's
+ * member or to no member and available for use - are
  * ConnectionController::switchPortRejection(), the gate POST member/{cust}/connection and
  * onboarding use, given the connection's member.
  *
@@ -114,8 +115,9 @@ class PhysicalInterfaceController extends Common
      *
      *   - a switch port which is taken, inactive, on an inactive switch, not a member port, of
      *     a type this installation does not offer for ordering, or cabled to a cross-connect
-     *     which is another member's or not available for use - 422, the same answer POST
-     *     member/{cust}/connection gives (ConnectionController::switchPortRejection());
+     *     which is allocated to another member, or to none and not available for use - 422,
+     *     the same answer POST member/{cust}/connection gives
+     *     (ConnectionController::switchPortRejection());
      *   - a port on another switch than the connection's other ports - 422, or 409 when they
      *     were moved there while this request waited for the connection's lock;
      *   - a port on another infrastructure than the connection's VLANs - 422
