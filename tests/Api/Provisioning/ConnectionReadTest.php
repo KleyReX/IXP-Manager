@@ -151,7 +151,7 @@ class ConnectionReadTest extends TestCase
      * The same for the response of creating a connection: the connection in the same
      * representation, byte for byte, beside `warnings`.
      */
-    public function testCreatingAConnectionAnswersWithTheMemberScopedRepresentation(): void
+    public function testCreatingAConnectionAnswersWithTheSummaryRepresentation(): void
     {
         $sp       = $this->freePort( 1 );
         $response = $this->provisioning( 'POST', 'member/3/connection', [
