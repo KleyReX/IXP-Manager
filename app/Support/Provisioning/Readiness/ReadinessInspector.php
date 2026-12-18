@@ -73,10 +73,12 @@ use OSS_SNMP\MIBS\Iface;
  * which fails with an exception is reported as unknown, and the exception is logged.
  *
  * What the checks read of the member, its connections, ports and VLAN interfaces is loaded up
- * front (load()); the IRRDB checks add at most one query per type and protocol, and the route
- * server checks one for the route servers and at most one per VLAN and protocol (irrdb(),
- * routeServers()). The number of queries grows with the member's VLANs, not with its
- * connections.
+ * front (load()). The IRRDB checks add a fixed number of queries - the IRRDB and route server
+ * client predicates of Customer, which MemberIrrdb::filtered() calls as well, and whether the
+ * scheduled update takes the member in - and at most one per type and protocol for the stored
+ * data (irrdb()); the route server checks add one for the route servers and at most one per
+ * VLAN and protocol (routeServers()). The number of queries grows with the member's VLANs, not
+ * with its connections.
  *
  * @author     KleyReX
  * @category   IXP
