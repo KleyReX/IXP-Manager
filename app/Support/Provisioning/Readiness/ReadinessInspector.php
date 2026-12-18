@@ -114,6 +114,12 @@ final class ReadinessInspector
     public const string UNEVALUATED = 'This check could not be evaluated - the IXP Manager log says why.';
 
     /**
+     * Name of the computed column load() adds: the member's join date as a Unix timestamp,
+     * converted by the database (joinedAt()).
+     */
+    private const string JOINED_AT_ATTRIBUTE = 'provisioning_joined_at';
+
+    /**
      * The member's readiness.
      *
      * @param  Customer  $cust
@@ -153,8 +159,8 @@ final class ReadinessInspector
     }
 
     /**
-     * The member afresh, with `is_current` evaluated by the database (MemberPresenter) and
-     * everything the checks read.
+     * The member afresh, with `is_current` and the start of its join date evaluated by the
+     * database (MemberPresenter, joinedAt()) and everything the checks read.
      *
      * @param  Customer  $cust
      *
@@ -163,6 +169,7 @@ final class ReadinessInspector
     private function load( Customer $cust ): Customer
     {
         return MemberPresenter::withIsCurrent( Customer::query() )
+            ->selectRaw( 'UNIX_TIMESTAMP( cust.datejoin ) AS ' . self::JOINED_AT_ATTRIBUTE )
             ->with( [
                 'customerToUser.user',
                 'irrdbConfig',
@@ -662,7 +669,7 @@ final class ReadinessInspector
 
         $since = $vlis->filter( fn( VlanInterface $vli ) => $vli->rsclient && $vli->irrdbfilter )
             ->map( fn( VlanInterface $vli ) => $vli->updated_at )
-            ->push( $c->created_at, $c->datejoin ? Carbon::parse( $c->datejoin )->startOfDay() : null )
+            ->push( $c->created_at, self::joinedAt( $c ) )
             ->filter()
             ->max();
 
@@ -825,7 +832,7 @@ final class ReadinessInspector
         }
 
         $since = $vi->physicalInterfaces->map( fn( PhysicalInterface $pi ) => $pi->updated_at )
-            ->push( $vli->updated_at, $c->created_at, $c->datejoin ? Carbon::parse( $c->datejoin )->startOfDay() : null )
+            ->push( $vli->updated_at, $c->created_at, self::joinedAt( $c ) )
             ->filter()
             ->max();
 
@@ -852,6 +859,30 @@ final class ReadinessInspector
     }
 
     // ---- helpers --------------------------------------------------------------------------
+
+    /**
+     * When the member's join date begins as the database counts days: the moment CURRENT_DATE()
+     * reaches `datejoin`, and with it Customer::SQL_CUST_CURRENT - the selection the route server
+     * configuration and the scheduled IRRDB update take members from. In app.timezone, as the
+     * times it is compared with.
+     *
+     * MySQL converts it, UNIX_TIMESTAMP() taking the date as midnight in the session's time zone:
+     * IXP Manager does not align that with app.timezone, and 00:00 of the join date in
+     * app.timezone is then hours before or after the member is taken in - a route server update
+     * in between would count as one with the member.
+     *
+     * Null without a join date and for one MySQL does not convert - 0000-00-00, or before 1970.
+     *
+     * @param  Customer  $c
+     *
+     * @return Carbon|null
+     */
+    private static function joinedAt( Customer $c ): ?Carbon
+    {
+        $ts = $c->getAttributes()[ self::JOINED_AT_ATTRIBUTE ] ?? null;
+
+        return is_numeric( $ts ) && (int)$ts > 0 ? Carbon::createFromTimestamp( (int)$ts, date_default_timezone_get() ) : null;
+    }
 
     /**
      * Run one check. An exception makes it unknown, with every data key null, and is logged.

@@ -12730,7 +12730,10 @@ components:
 
         `is_current` is `GET /member/{cust}`'s (true through the leave date itself), `has_left`
         too (any leave date is set); `left` is true once the leave date is today or earlier.
-        What each status of each check means is in the prose documentation (*Readiness*).
+        `is_current` takes today from the database (`CURRENT_DATE()`), `left` from
+        `app.timezone`; a join date begins at 00:00 of the database's day, which is the moment
+        `eligible_since` and `changed_at` give for it. What each status of each check means is
+        in the prose documentation (*Readiness*).
       required: [ key, id, group, status, source, subject, protocol, router, message, data ]
       properties:
         key:

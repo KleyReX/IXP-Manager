@@ -2917,11 +2917,11 @@ long as that lasts - `member.current` and `member.status` say why - and the refr
 at once. `updated_at` is when an update was last recorded - only an update which
 found something is - and `stored` whether anything is stored now: an indexed lookup, not a
 count; `GET /member/{cust}/irrdb` counts. `eligible_since` is the latest of the member's
-creation, its join date (from 00:00) and the last change of one of its IRRDB filtered route
-server client VLAN interfaces (their `updated_at`): what is not fetched within
-`irrdb_max_age_hours` of it fails - the scheduled update has run several times by then, and
-something stops it. A change of the member's own record does not start the time again - IXP
-Manager saves the records of members listed in PeeringDB or MANRS every day
+creation, its join date (from 00:00 of the database's day, see below) and the last change of one
+of its IRRDB filtered route server client VLAN interfaces (their `updated_at`): what is not
+fetched within `irrdb_max_age_hours` of it fails - the scheduled update has run several times by
+then, and something stops it. A change of the member's own record does not start the time
+again - IXP Manager saves the records of members listed in PeeringDB or MANRS every day
 (`ixp-manager:update-in-peeringdb`, `ixp-manager:update-in-manrs`), so their `updated_at` says
 nothing about IRRDB. After setting the member's IRRDB source or AS macro, or its status to
 normal, refresh its data (`POST /member/{cust}/irrdb/refresh`) rather than wait for the
@@ -2936,13 +2936,14 @@ configuration loaded - `routers.last_updated`, which its update script sets thro
 `POST /api/v4/router/updated/{handle}`, as `last_update_started` through
 `POST /api/v4/router/get-update-lock/{handle}` - with `changed_at`: the last change of the VLAN
 interface or its connection's ports (their `updated_at`), the member's creation or its join date
-(from 00:00), whichever is latest. A change of the member's own record is not among them: IXP
-Manager saves the records of members listed in PeeringDB or MANRS every day
-(`ixp-manager:update-in-peeringdb`, `ixp-manager:update-in-manrs`), which changes nothing in the
-route server configuration - so a member set back from suspended to normal, say, is reported
-deployed before its route servers have next updated. A route server whose update script does not
-report has never updated as far as IXP Manager knows: `unknown`. Whether the BGP session is up
-is not checked - that needs the route server's looking glass, which the web UI asks.
+(from 00:00 of the database's day, see below), whichever is latest. A change of the member's own
+record is not among them: IXP Manager saves the records of members listed in PeeringDB or MANRS
+every day (`ixp-manager:update-in-peeringdb`, `ixp-manager:update-in-manrs`), which changes
+nothing in the route server configuration - so a member set back from suspended to normal, say,
+is reported deployed before its route servers have next updated. A route server whose update
+script does not report has never updated as far as IXP Manager knows: `unknown`. Whether the BGP
+session is up is not checked - that needs the route server's looking glass, which the web UI
+asks.
 
 **Current, has left, left.** `member.current` reports three answers to "is the member still
 here?", and they differ:
@@ -2958,6 +2959,13 @@ here?", and they differ:
 On its leave date a member has `left` and is still current; with a leave date ahead it
 `has_left` and has not `left`. The check fails once the member has `left`, and warns while a
 leave date lies ahead.
+
+`is_current` takes today from the database - `CURRENT_DATE()`, in the time zone of the MySQL
+session, as the exports do - and `left` from the application, in `app.timezone`, as the login
+does. IXP Manager does not align the two time zones; where they differ, the two answers have a
+different today for the hours between the two midnights. A join date therefore begins at 00:00
+of the database's day: that is when the route server configuration and the scheduled IRRDB update
+take the member in, and `eligible_since` and `changed_at` give that moment in `app.timezone`.
 
 The checks call the logic IXP Manager decides these things with: the member's type, status and
 dates through `Customer` and `GET /member/{cust}`'s `is_current`, the configuration of a

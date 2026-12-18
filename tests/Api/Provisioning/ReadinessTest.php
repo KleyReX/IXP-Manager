@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace Tests\Api\Provisioning;
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\{
     DB,
     Log
@@ -1022,6 +1023,54 @@ class ReadinessTest extends TestCase
         $this->assertSame( now()->startOfDay()->toIso8601String(), $check[ 'data' ][ 'changed_at' ] );
 
         $this->routeServersUpdated( now()->startOfDay()->addSecond() );
+        $this->assertSame( 'pass', $this->checkOf( $this->readiness( $c ), $key )[ 'status' ] );
+    }
+
+    /**
+     * A join date begins when the database's today reaches it: the route server configuration and
+     * the scheduled IRRDB update take a member in by CURRENT_DATE(), in the database session's
+     * time zone, which need not be app.timezone. A route server update between the two
+     * midnights is no update with the member.
+     */
+    public function test_a_join_date_begins_at_the_database_s_midnight(): void
+    {
+        // before any test data, so that its TIMESTAMP columns read back what was written: the
+        // local times at +13:00 and -12:00 are 25 hours apart, so one of them is on another day
+        $offset = now()->setTimezone( '+13:00' )->format( 'Y-m-d' ) !== now()->format( 'Y-m-d' ) ? '+13:00' : '-12:00';
+        DB::statement( "SET time_zone = '{$offset}'" );
+
+        $today  = (string)DB::scalar( 'SELECT CURRENT_DATE()' );
+        $joined = Carbon::parse( "{$today} 00:00:00", $offset )->setTimezone( date_default_timezone_get() );
+
+        $this->assertNotSame( now()->format( 'Y-m-d' ), $today );
+
+        $c   = $this->readyMember( 'readydbday' );
+        $vli = $this->onlyVlanInterface( $this->onlyConnection( $c ) );
+        $key = "route_server.deployed:vlan_interface={$vli->id}:ipv4:router=5";
+
+        $this->filterByIrrdb( $c, null, false, $joined->copy()->subDays( 2 ) );
+        DB::table( 'physicalinterface' )->where( 'virtualinterfaceid', $vli->virtualinterfaceid )->update( [ 'updated_at' => $joined->copy()->subDays( 2 ) ] );
+        DB::table( 'cust' )->where( 'id', $c->id )->update( [ 'datejoin' => $today ] );
+
+        $this->routeServersUpdated( $joined->copy()->subMinute() );
+
+        $r = $this->readiness( $c );
+
+        $current = $this->checkOf( $r, 'member.current' );
+        $this->assertSame( 'pass', $current[ 'status' ] );
+        $this->assertTrue( $current[ 'data' ][ 'is_current' ] );
+
+        $this->assertSame( 'pass', $this->checkOf( $r, "route_server.configured:vlan_interface={$vli->id}:ipv4" )[ 'status' ] );
+
+        $check = $this->checkOf( $r, $key );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertSame( $joined->toIso8601String(), $check[ 'data' ][ 'changed_at' ] );
+
+        $check = $this->checkOf( $r, 'irrdb.prefixes:ipv4' );
+        $this->assertSame( 'pending', $check[ 'status' ] );
+        $this->assertSame( $joined->toIso8601String(), $check[ 'data' ][ 'eligible_since' ] );
+
+        $this->routeServersUpdated( $joined->copy()->addSecond() );
         $this->assertSame( 'pass', $this->checkOf( $this->readiness( $c ), $key )[ 'status' ] );
     }
 
