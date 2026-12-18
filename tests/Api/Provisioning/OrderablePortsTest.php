@@ -44,9 +44,11 @@ use Tests\TestCase;
  * `free` of a port's representation answer the same.
  *
  * An inactive port - taken out of service, or gone from the switch while the SNMP poll left
- * it in the database - is neither offered nor accepted; and an installation which classifies its
- * member ports as peering had no way to keep the unset ports the poll adds from being sold. A
- * port cabled to another member's cross-connect was offered and accepted as well.
+ * it in the database - is neither offered nor accepted; an installation which classifies its
+ * member ports as peering can keep the unset ports the poll adds from being sold
+ * (IXP_API_PROVISIONING_ORDERABLE_PORT_TYPES); and a port cabled to another member's
+ * cross-connect, or to one which is not available for use, is neither offered nor accepted
+ * either.
  *
  * @author     KleyReX
  * @category   IXP
