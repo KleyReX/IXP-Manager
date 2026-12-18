@@ -45,7 +45,7 @@ use IXP\Models\Customer;
  *     IRRDB and IX-F exports use: joined on or before today and the leave date, if any, not
  *     yet passed. A member is therefore still current on its leave date itself.
  *   - `has_left` is Customer::hasLeft(): true as soon as any leave date is set, a future one
- *     included. Login via PeeringDB OAuth, for one, is refused on that basis.
+ *     included. A login via PeeringDB OAuth, for one, links no member on that basis.
  *
  * They disagree for a member whose leave date lies in the future or is today (has_left true,
  * is_current true), so a caller must pick the one matching the question it is asking.

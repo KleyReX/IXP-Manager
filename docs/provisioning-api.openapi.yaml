@@ -8649,7 +8649,7 @@ components:
           type: boolean
           description: |
             `Customer::hasLeft()`: true as soon as any leave date is set, a future one
-            included. PeeringDB OAuth logins, for one, are refused on that basis.
+            included. A PeeringDB OAuth login, for one, links no member on that basis.
         creator:
           type: [ string, 'null' ]
           description: |

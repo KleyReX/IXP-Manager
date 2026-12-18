@@ -329,7 +329,7 @@ can be diffed against the caller's records whichever way it was fetched. The fie
 | --- | --- |
 | `id` | `cust.id` |
 | `is_current` | Joined on or before today and the leave date, if any, not yet passed — `Customer::SQL_CUST_CURRENT`, the definition the switch, route server, IRRDB and IX-F exports use. **True through the leave date itself.** |
-| `has_left` | A leave date is set — any leave date, a future one included (`Customer::hasLeft()`). PeeringDB OAuth logins, for one, are refused on that basis. |
+| `has_left` | A leave date is set — any leave date, a future one included (`Customer::hasLeft()`). A PeeringDB OAuth login, for one, links no member on that basis. |
 | `in_manrs`, `in_peeringdb` | Maintained by the scheduled MANRS and PeeringDB jobs. Read-only. |
 | `tags` | The member's tags, `[{id, tag, display_as, internal_only}]` ordered by `id`, internal ones included; `[]` for none. Set with `PATCH /member/{cust}/tag` - see *Member tags*. |
 | `creator` | Who created the member, as a string: the user id for members created through the web UI or this API, a username on older rows. |
