@@ -8755,8 +8755,8 @@ components:
           format: date
           description: |
             **Accepted but ignored.** The web rules use this spelling, which matches no column
-            and is not fillable. Use `dateleave`. Documented only so a caller which has been
-            sending it knows it has never had an effect.
+            and is not fillable. Use `dateleave`. Documented so that a caller which sends it
+            knows it has no effect.
           deprecated: true
         corpwww:
           type: [ string, 'null' ]
