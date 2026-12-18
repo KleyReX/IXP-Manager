@@ -3336,11 +3336,13 @@ deleted in the meantime is a `422`, and nothing of the order is created.
 **AS numbers.** Where `duplicate_asn` is `allow_if_left` or `refuse`, creating a member -
 `POST /member` and the member of `POST /onboarding` - checks for other members with its AS number
 and creates it under a named database lock per AS number (`GET_LOCK`,
-`ixpm_provisioning_asn_<asn>`); so does `PATCH /member/{cust}` for another AS number or a member
-coming back. The lock is taken before the transaction begins and released after it has committed,
-so the second of two requests for one AS number waits and then sees the first one's member. A row
-lock would not do: `cust.autsys` has no index, so a locking read would lock every member and wait
-for every transaction which holds one, the IRRDB updates among them. A request which waits longer
+`ixpm_provisioning_asn_<asn>_<hash>`, `<hash>` being the first 16 hex digits of the SHA-1 of the
+database name, so that installations sharing a database server do not wait for each other); so
+does `PATCH /member/{cust}` for another AS number or a member coming back. The lock is taken
+before the transaction begins and released after it has committed, so the second of two requests
+for one AS number waits and then sees the first one's member. A row lock would not do:
+`cust.autsys` has no index, so a locking read would lock every member and wait for every
+transaction which holds one, the IRRDB updates among them. A request which waits longer
 than five seconds is refused with `409` (`asn_locked`). Two repeats of one onboarding order which
 race each other are told apart by their reference: the second finds the first's member, and is
 answered with the first one's result. The web UI does not take the lock, and a named lock holds
