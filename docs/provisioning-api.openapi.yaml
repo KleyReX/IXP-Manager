@@ -6800,8 +6800,9 @@ paths:
         - The match ignores case - host names are case-insensitive, and so are IRR source names
           to bgpq3/bgpq4 - but is otherwise literal: `RADB,RIPE` and `RIPE,RADB` are different
           sources, since the order of a source list is the order of preference.
-        - There is no `protocol`: the column was dropped in 2021
-          (`2021_09_17_144421_modernise_irrdb_conf_table`).
+        - There is no `protocol`: `irrdbconfig` has no such column
+          (`2021_09_17_144421_modernise_irrdb_conf_table` removed it), so host and source are
+          all there is.
         - Neither the web UI nor the schema keeps sources unique. The look-up is a locking read
           in the same transaction as the insert, so two simultaneous requests for the same new
           source do not both create it: under MySQL's default isolation level (REPEATABLE READ)
