@@ -1439,7 +1439,7 @@ IXP_API_PROVISIONING_MANAGE_SUPERUSERS=true
   `POST /user/{u}/welcome-email`, and `POST`, `PATCH` and `DELETE /member/{cust}/user/{u}` answer
   `409`, whichever member the request names, as does `POST /onboarding` whose `user` section links
   such a user (`"reason": "superuser"`, and nothing is created). Reading and finding such a user
-  (`GET /user?privs=3`) work as before.
+  (`GET /user?privs=3`) work as for any other user.
 
 Without this, whoever holds the key — the calling system, or anybody who got hold of the key —
 could create an administrator account of their own, or take one over by changing its address
@@ -2769,7 +2769,7 @@ transaction:
 ```
 
 A user section links when it has an `id` and no `username`; with a `username` it creates a user,
-its `id` ignored as before. It takes the rules of the link: `privs` 1 to 3 (`3` only on an internal
+ignoring its `id`. It takes the rules of the link: `privs` 1 to 3 (`3` only on an internal
 member, and only where the API manages superusers), `send_welcome_email`, and nothing only a new
 user has — `name`, `email`, `authorisedMobile`, `enabled` or `existing_email` is a `422`, as is a
 user who does not exist or was deleted while the order was processed. A user who holds superuser

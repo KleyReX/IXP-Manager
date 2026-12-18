@@ -181,8 +181,6 @@ class WelcomeEmailTest extends TestCase
     /**
      * A user created disabled is not sent the welcome email - whose link would lead to an
      * account which cannot log in - not even when it is asked for. The answer says why.
-     *
-     * Regression test: the mail was sent to every new user, disabled or not.
      */
     public function testADisabledUserIsNotSentTheWelcomeEmail(): void
     {
@@ -333,7 +331,7 @@ class WelcomeEmailTest extends TestCase
     }
 
     /**
-     * Regression test: an order whose user was disabled sent that user the welcome email.
+     * An order whose user is created disabled sends that user no welcome email either.
      */
     public function testAnOrderWithADisabledUserSendsNoWelcomeEmail(): void
     {

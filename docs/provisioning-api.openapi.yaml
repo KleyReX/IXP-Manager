@@ -7417,7 +7417,7 @@ paths:
         Instead of creating a user, the order can give an existing one access to the member it
         creates: `user: {id, privs}` (`OnboardingUserLink`), as `POST /member/{cust}/user/{u}`
         does, in the same transaction. A user section links when it has an `id` and no
-        `username`; one with a `username` creates a user, its `id` ignored as before. The
+        `username`; one with a `username` creates a user and ignores its `id`. The
         section takes the rules of the link: `privs` 1-3, `send_welcome_email`, and nothing
         only a new user has - `name`, `email`, `authorisedMobile`, `enabled` and
         `existing_email` are refused with `422`. The link records the key owner as its creator;
