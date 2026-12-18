@@ -498,11 +498,11 @@ who logs in through PeeringDB and is linked to no member with the AS number whic
 leave date - not linked yet, or linked to the old record only - is linked to the member with the
 AS number which has none, the one with the lowest id if there are several, provided that member
 takes PeeringDB logins: full or pro-bono, not suspended, `peeringdb_oauth` set; otherwise the
-login links none. A leave date there is any leave date, one in the future included - not "has
-left" as defined above (`Customer::hasLeft()`). A link to the old record stays - a PeeringDB login
-removes only links it made itself, and only to a member whose network PeeringDB does not list for
-the user or which has `peeringdb_oauth` off - so such a user is linked to both records. A user
-who does not log in through PeeringDB stays with the old record only.
+login links none. A leave date there is any leave date, one in the future included
+(`Customer::hasLeft()`) - not "has left" as defined above. A link to the old record stays - a
+PeeringDB login removes only links it made itself, and only to a member whose network PeeringDB
+does not list for the user or which has `peeringdb_oauth` off - so such a user is linked to both
+records. A user who does not log in through PeeringDB stays with the old record only.
 
 The order of the two steps matters for the check, not for the result: a member brought back
 while a second one with the AS number has not left is refused under either rule; a second member
