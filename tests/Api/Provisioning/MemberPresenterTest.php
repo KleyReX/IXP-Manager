@@ -52,7 +52,7 @@ class MemberPresenterTest extends TestCase
      * Every field of the representation. The first block is the member's record, under the
      * names of its columns; the second is what IXP Manager keeps or computes about the member -
      * the flags of the scheduled jobs, is_current and has_left, who created and last changed it
-     * and when it was created; the third with the member tag endpoints.
+     * and when it was created; the third is its tags, set with PATCH member/{cust}/tag.
      */
     private const array FIELDS = [
         'id', 'name', 'shortname', 'abbreviatedName', 'type', 'status', 'autsys', 'maxprefixes',
