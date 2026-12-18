@@ -2773,9 +2773,11 @@ paths:
         `DELETE /connection/{vi}`); a new connection is refused only from the day after the leave
         date - `POST /member/{cust}/connection` then answers `409` unless `ignore_member_state` is
         sent, for a member which stays *Suspended* already from the offboarding on - and the web
-        wizard refuses none; no quarantine - the released addresses and ports can be given out
-        again at once, and `"auto"` takes the lowest free address of the VLAN, which may be one
-        just released.
+        wizard refuses none; no quarantine - the released addresses can be given out again at
+        once, and `"auto"` takes the lowest free address of the VLAN, which may be one just
+        released. So can a released port, unless a cross-connect still allocated to the member
+        is cabled to it: this API then offers and accepts it for no other member until the
+        cross-connect is ceased (see `warnings`).
       requestBody:
         required: false
         content:

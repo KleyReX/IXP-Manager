@@ -41,8 +41,8 @@ use IXP\Models\{
  * POST member/{cust}/offboard removes the member's connections and closes the member record,
  * and nothing else: the member, its portal users and its contacts stay as history, by design.
  * Several other things stay with them which somebody will want to deal with - a cross-connect
- * still patched to a switch port that is now free for the next order, route server filters,
- * users who can no longer log in. The endpoint reports them and changes none of them; these
+ * still patched to a switch port the offboarding released, route server filters, users who
+ * can no longer log in. The endpoint reports them and changes none of them; these
  * are the checks, in the order the warnings appear.
  *
  * Run inside the offboarding's transaction, after the teardown, so that a dry run reports what
