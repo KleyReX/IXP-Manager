@@ -8195,12 +8195,13 @@ components:
       description: |
         The caller's identifier for the command this request belongs to - a fresh value per
         command, recorded by the caller before it calls. 1 to 100 characters from
-        `A-Z a-z 0-9 . _ : -`; a UUID fits. Anything else, including an over-long value, is
-        answered with `422` before the request is processed, whether webhooks are enabled or not:
-        a value that was silently dropped would leave the caller unable to recognise its change.
-        A valid value comes back in the answer (`#/components/headers/CorrelationId`). A header
-        with an empty value counts as not sent - no echo, and `origin.correlation_id` is `null`:
-        it names no command, and web servers and proxies need not pass an empty header on.
+        `A-Z a-z 0-9 . _ : -`; a UUID fits. Anything else but an empty value, including an
+        over-long value, is answered with `422` before the request is processed, whether webhooks
+        are enabled or not: a value that was silently dropped would leave the caller unable to
+        recognise its change. A valid value comes back in the answer
+        (`#/components/headers/CorrelationId`). A header with an empty value counts as not sent -
+        no echo, and `origin.correlation_id` is `null`: it names no command, and web servers and
+        proxies need not pass an empty header on.
       schema:
         type: string
         minLength: 1
@@ -8380,8 +8381,8 @@ components:
 
     InvalidCorrelationId:
       description: |
-        The `X-Correlation-Id` header is not 1 to 100 characters from `A-Z a-z 0-9 . _ : -`.
-        Nothing was processed.
+        The `X-Correlation-Id` header is neither empty nor 1 to 100 characters from
+        `A-Z a-z 0-9 . _ : -`. Nothing was processed.
       content:
         application/json:
           schema:

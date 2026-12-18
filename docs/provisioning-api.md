@@ -127,14 +127,14 @@ Four operational points:
 
 - Base path: `/admin/api/v4/provisioning`
 - **`X-Correlation-Id`** (optional, every endpoint): 1 to 100 characters from
-  `A-Z a-z 0-9 . _ : -`; anything else is `422` before anything is written, whether webhooks
-  are on or off. Stamped on every webhook event the request causes, so that a caller which
-  also receives the webhooks recognises the echo of its own commands - see
-  [provisioning-webhooks.md](provisioning-webhooks.md) - and echoed in the `X-Correlation-Id`
-  header of every answer once the request has passed the allow-lists, the key and its
-  privilege and the ids in the path: the endpoint's own answers, errors included, and the
-  `429` of the rate limit carry it; a `401`, a `403`, the `404` of an unknown id and the `422`
-  of an invalid value do not. A header with an empty value counts as not sent - no echo, no
+  `A-Z a-z 0-9 . _ : -`; an empty value counts as not sent (see below), anything else is `422`
+  before anything is written, whether webhooks are on or off. Stamped on every webhook event
+  the request causes, so that a caller which also receives the webhooks recognises the echo of
+  its own commands - see [provisioning-webhooks.md](provisioning-webhooks.md) - and echoed in
+  the `X-Correlation-Id` header of every answer once the request has passed the allow-lists,
+  the key and its privilege and the ids in the path: the endpoint's own answers, errors
+  included, and the `429` of the rate limit carry it; a `401`, a `403`, the `404` of an unknown
+  id and the `422` of an invalid value do not. An empty value gets neither an echo nor a
   correlation id: it names no command, and web servers and proxies need not pass an empty
   header on.
 - Anything which creates, changes or removes state uses `POST`, `PATCH` or `DELETE` — never

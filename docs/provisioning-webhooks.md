@@ -537,13 +537,13 @@ Without care it would act on the echo of its own writes. The contract:
 
 1. **The ordering system sends `X-Correlation-Id`** with every provisioning request: a fresh
    value per command, recorded on the ordering system's side before the call. 1 to 100 characters
-   from `A-Z a-z 0-9 . _ : -` (a UUID fits); anything else is answered with `422` before anything
-   is written. The header is echoed in the response - in every answer of the endpoint itself,
-   errors included, and in the `429` of the rate limit, but not in one refused before the header
-   is read: a `401`, a `403` or the `404` of an unknown id. A header with an empty value counts
-   as not sent: it is not echoed, and the events carry `origin.correlation_id` `null`. It names
-   no command, and web servers and proxies need not pass an empty header on - the answer does
-   not depend on whether they do.
+   from `A-Z a-z 0-9 . _ : -` (a UUID fits); an empty value counts as not sent (see below),
+   anything else is answered with `422` before anything is written. The header is echoed in the
+   response - in every answer of the endpoint itself, errors included, and in the `429` of the
+   rate limit, but not in one refused before the header is read: a `401`, a `403` or the `404`
+   of an unknown id. A header with an empty value is not echoed, and the events carry
+   `origin.correlation_id` `null`. It names no command, and web servers and proxies need not
+   pass an empty header on - the answer does not depend on whether they do.
 2. **Every event the request causes carries it**, side effects included: `origin.channel` is
    `provisioning_api`, `origin.api_key_id` the key's id, `origin.correlation_id` the header. A
    connection order produces a `connection.created` *and* a `switch_port.updated`, both stamped.
