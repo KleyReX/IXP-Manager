@@ -1471,8 +1471,8 @@ rest. The owner's own member is protected in the same way — see *Changing a me
 ### Password hashes in older change log rows
 
 IXP Manager's change log, the `log` table, records a user's and an app password's attributes on
-every change. It now records the password hash and an app password's salt as `(hidden)`; rows
-written before the upgrade hold them as they were. Deleting a user — here or in the web UI —
+every change. It records the password hash and an app password's salt as `(hidden)`; rows
+written by an older IXP Manager hold them as they were. Deleting a user — here or in the web UI —
 copies the log rows that user wrote into the application log as they are (see *Deleting a user*).
 Nothing changes those rows on its own. To find them:
 
@@ -1488,7 +1488,7 @@ SELECT id, model, model_id, action, created_at
          OR JSON_UNQUOTE( JSON_EXTRACT( models, '$.changed.salt' ) )     <> '(hidden)' );
 ```
 
-and to replace the values as the change log now records them, keeping everything else:
+and to replace the values as the change log records them, keeping everything else:
 
 ```sql
 UPDATE log
