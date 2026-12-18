@@ -57,8 +57,9 @@ use OSS_SNMP\Exception as SnmpException;
  *
  * Reads a switch and its ports by SNMP as the scheduled switch:snmp-poll and the web UI's poll
  * do - by calling the same code, unchanged: Switcher::snmpPoll(), Switcher::snmpPollSwitchPorts()
- * and SwitchPort::snmpUpdate(). An interface found for the first time becomes a port of type
- * unset, which can be ordered at once; a port the switch no longer reports is left as it is.
+ * and SwitchPort::snmpUpdate(). An interface found for the first time becomes an active port of
+ * type unset, which can be ordered at once unless the installation's orderable types leave out
+ * unset ports (OrderablePorts); a port the switch does not report is left as it is.
  *
  * For a reseller, say: an interface added on the switch - a subinterface - is polled in here,
  * and the new port then given to a member with POST member/{cust}/connection.

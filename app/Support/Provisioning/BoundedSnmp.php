@@ -41,7 +41,7 @@ use OSS_SNMP\SNMP;
  *
  * So this host stops at the first request the switch did not answer: every later request fails
  * at once, with an exception, without being sent - and aborted() says `no_response`. That
- * includes what the cache of OSS_SNMP holds, which is no longer read once the host has stopped:
+ * includes what the cache of OSS_SNMP holds, which is not read once the host has stopped:
  * the poll would otherwise go on through the remaining ports from the cache, without the MIBs it
  * goes on without - emptying their columns of every port, and adding the new ones. As it is, the
  * next read of the IF-MIB ends the poll; the port being read when the host stopped is saved with
@@ -49,10 +49,10 @@ use OSS_SNMP\SNMP;
  * a MAU request which fails.
  *
  * A switch which answers with an error - no such object, a MIB it does not support - has
- * answered: that is not a reason to stop, and the poll handles it as it always has. A deadline,
- * optional, stops the host the same way once that many seconds have passed since it was made
- * (`deadline`), at the next request which would be sent; a request sent before it can take its
- * full timeout beyond it.
+ * answered: that is not a reason to stop, and the poll handles it as the scheduled poll does. A
+ * deadline, optional, stops the host the same way once that many seconds have passed since it
+ * was made (`deadline`), at the next request which would be sent; a request sent before it can
+ * take its full timeout beyond it.
  *
  * What did not answer is told from the warning the PHP SNMP extension raises, which OSS_SNMP
  * suppresses: "No response from <host>". It names the host, never the community.
