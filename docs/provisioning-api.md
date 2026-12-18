@@ -1599,7 +1599,9 @@ A member which is an associate, has left (`dateleave` before today) or is suspen
 connection: `409`, unless `"ignore_member_state": true` is sent - for the connection of an
 onboarding too. Its port would be configured on the switch, while the route server
 configuration leaves such a member out; nobody would be told. The web offers associates no
-connection at all. A member whose joining date lies ahead is not refused.
+connection at all. A member whose joining date lies ahead is not refused. Today is the
+database's, `CURRENT_DATE()` in the time zone of the MySQL session, as the route server
+configuration counts it - not necessarily the day in `app.timezone`.
 
 The switch port is checked before anything is written: it must exist, belong to `switch` and be
 one `GET /port/free` offers - no physical interface, the port and its switch active, an orderable

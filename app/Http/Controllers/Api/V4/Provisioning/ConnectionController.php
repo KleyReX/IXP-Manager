@@ -527,6 +527,12 @@ class ConnectionController extends Common
      * joins is ordinary. Whoever does mean to connect one of the others - a port for a member
      * about to be readmitted, say - sends `ignore_member_state`.
      *
+     * Left is what SQL_CUST_CURRENT makes of the leave date: one before MySQL's CURRENT_DATE(),
+     * in the time zone of the database session. IXP Manager does not align that with
+     * app.timezone, and PHP's today would refuse a member the exports still carry, or accept
+     * one they have dropped, for the hours between the two midnights. The database is asked
+     * only for a member with a leave date.
+     *
      * Static for the onboarding endpoint.
      *
      * @param  Customer  $cust
@@ -539,7 +545,8 @@ class ConnectionController extends Common
 
         $state = match( true ) {
             (int)$cust->type === Customer::TYPE_ASSOCIATE   => 'is an associate member',
-            $left !== null && $left < now()->toDateString() => "left on {$left}",
+            $left !== null && $left < (string)DB::scalar( 'SELECT CURRENT_DATE()' )
+                                                             => "left on {$left}",
             (int)$cust->status === Customer::STATUS_SUSPENDED => 'is suspended',
             default                                          => null,
         };

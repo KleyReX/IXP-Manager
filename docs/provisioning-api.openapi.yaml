@@ -3553,6 +3553,8 @@ paths:
           gets no connection: `409`, unless `ignore_member_state` is sent. Its port would be
           configured on the switch, while the route server configuration leaves such a member
           out. The web offers associates no connection at all. A joining date ahead is fine.
+          Today is the database's (`CURRENT_DATE()`), as the route server configuration counts
+          it.
 
         The switch port is checked **before anything is written**. It is rejected with `422`
         when it does not exist, belongs to a different switch than `switch` names, or is not one

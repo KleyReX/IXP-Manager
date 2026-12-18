@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace Tests\Api\Provisioning;
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 use IXP\Models\Customer;
@@ -113,6 +114,15 @@ class ConnectionTest extends TestCase
     private function key(): static
     {
         return $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER );
+    }
+
+    /**
+     * Today as MySQL sees it - the clock SQL_CUST_CURRENT, and therefore the refusal of a member
+     * which has left, uses.
+     */
+    private function today(): Carbon
+    {
+        return Carbon::parse( DB::selectOne( 'SELECT CURRENT_DATE() AS d' )->d );
     }
 
     private function createMember( string $shortname ): Customer
@@ -737,7 +747,7 @@ class ConnectionTest extends TestCase
     {
         $states = [
             'associate' => [ [ 'type' => Customer::TYPE_ASSOCIATE ], 'is an associate member' ],
-            'left'      => [ [ 'dateleave' => now()->subDay()->toDateString() ], 'left on ' . now()->subDay()->toDateString() ],
+            'left'      => [ [ 'dateleave' => $this->today()->subDay()->toDateString() ], 'left on ' . $this->today()->subDay()->toDateString() ],
             'suspended' => [ [ 'status' => Customer::STATUS_SUSPENDED ], 'is suspended' ],
         ];
 
@@ -767,13 +777,38 @@ class ConnectionTest extends TestCase
      */
     public function testAMemberLeavingTodayOrJoiningLaterGetsAConnection(): void
     {
-        foreach( [ 'today' => [ 'dateleave' => now()->toDateString() ], 'later' => [ 'datejoin' => now()->addMonth()->toDateString() ] ] as $suffix => $state ) {
+        foreach( [ 'today' => [ 'dateleave' => $this->today()->toDateString() ], 'later' => [ 'datejoin' => $this->today()->addMonth()->toDateString() ] ] as $suffix => $state ) {
             $cust = $this->createMember( self::PREFIX . $suffix );
             DB::table( 'cust' )->where( 'id', $cust->id )->update( $state );
 
             $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
                 $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort() )
             )->assertStatus( 201 );
+        }
+    }
+
+    /**
+     * Left is counted by the database's today, as the exports count it, not by app.timezone's -
+     * the two differ for the hours between their midnights where the time zones differ.
+     */
+    public function testALeaveDateCountsByTheDatabasesToday(): void
+    {
+        // before any test data, so that its TIMESTAMP columns read back what was written: the
+        // local times at +13:00 and -12:00 are 25 hours apart, so one of them is on another day
+        $offset = now()->setTimezone( '+13:00' )->format( 'Y-m-d' ) !== now()->format( 'Y-m-d' ) ? '+13:00' : '-12:00';
+        DB::statement( "SET time_zone = '{$offset}'" );
+
+        $today = $this->today();
+
+        $this->assertNotSame( now()->toDateString(), $today->toDateString() );
+
+        foreach( [ 'dbtoday' => [ $today, 201 ], 'dbgone' => [ $today->copy()->subDay(), 409 ] ] as $suffix => [ $leave, $status ] ) {
+            $cust = $this->createMember( self::PREFIX . $suffix );
+            DB::table( 'cust' )->where( 'id', $cust->id )->update( [ 'dateleave' => $leave->toDateString() ] );
+
+            $this->key()->postJson( "/admin/api/v4/provisioning/member/{$cust->id}/connection",
+                $this->payload( Vlan::findOrFail( 1 ), $this->freeSwitchPort() )
+            )->assertStatus( $status );
         }
     }
 
