@@ -727,7 +727,7 @@ class OffboardingTest extends TestCase
     /**
      * `expect_shortname` catches a wrong member id: one which does not match is a 422 naming
      * the member's real shortname, and nothing changes - in a dry run as well. One which matches
-     * changes nothing about the request. Without it, the request goes ahead as before.
+     * changes nothing about the request. Without it, nothing is compared.
      */
     public function testAnExpectedShortnameMustMatch(): void
     {

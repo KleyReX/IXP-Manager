@@ -153,7 +153,7 @@ class UpdateVlanInterface extends StoreVlanInterface
 
         foreach( self::FIELDS as $field ) {
             // Nor are the secrets completed: no other rule depends on them, and one stored
-            // before this API checked them (BgpMd5Secret) must not make every PATCH fail.
+            // without BgpMd5Secret's check - by the web UI, say - must not make every PATCH fail.
             if( $this->wasSent( $field ) || in_array( $field, self::SECRETS, true ) ) {
                 continue;
             }

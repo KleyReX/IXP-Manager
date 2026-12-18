@@ -28,7 +28,7 @@ use IXP\Models\Customer;
 use Tests\TestCase;
 
 /**
- * POST member and PATCH member/{cust}: what the requests accept beyond the original release.
+ * POST member and PATCH member/{cust}: input the inherited web rules would drop or fail on.
  *
  *   - `peeringdb_oauth` on creation. The web forms post it, but no web rule names it, so
  *     validated() would drop it.
@@ -188,8 +188,8 @@ class MemberRequestTest extends TestCase
     }
 
     /**
-     * Regression: on a PATCH, a body or query `cust` replaced the route member inside the
-     * inherited rules - the unique-shortname exemption among them - and ended in a 500.
+     * On a PATCH, a body or query `cust` does not replace the route member inside the inherited
+     * rules - the unique-shortname exemption among them - where it would end in a 500.
      */
     public function testACustKeyDoesNotBreakAChange(): void
     {

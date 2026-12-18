@@ -43,7 +43,7 @@ use IXP\Models\{
  *     the route servers; once it has been handed over at provisioning it has no business in
  *     every read of the interface - nor in the logs of whatever system reads it. A caller
  *     which needs it again sets a new one. The legacy single `bgpmd5secret` column, which
- *     nothing reads any more, is not reported at all.
+ *     nothing reads, is not reported at all.
  *   - Addresses are reported as the address string from the pool, not the id of the pool
  *     row, as everywhere else in this API.
  *

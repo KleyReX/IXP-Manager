@@ -637,8 +637,8 @@ class VlanInterfaceTest extends TestCase
 
     /**
      * An interface whose address the pool holds in two notations keeps the row it holds when a
-     * PATCH names the address in the other notation: the same address, so nothing changes.
-     * Regression test: the interface was moved to the other row.
+     * PATCH names the address in the other notation: the same address, so nothing changes -
+     * the interface is not moved to the other row.
      */
     public function testNamingTheCurrentAddressInAnotherNotationKeepsItsRow(): void
     {

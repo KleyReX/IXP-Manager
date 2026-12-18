@@ -32,7 +32,7 @@ use IXP\Models\NetworkInfo;
  * and what the IX-F export publishes, and what an ordering system puts on a welcome letter.
  *
  * Only the four columns the web form maintains are reported. `rs1address`, `rs2address` and
- * `dnsfile` are legacy columns which are no longer fillable and nothing keeps current, so a
+ * `dnsfile` are legacy columns which are not fillable and which nothing keeps current, so a
  * caller must not be invited to rely on them.
  *
  * @author     KleyReX

@@ -252,10 +252,8 @@ class MemberUserLinkTest extends TestCase
 
     /**
      * A mail server which refuses the mail leaves the link made: the answer is the 201 for it,
-     * with the failure in `welcome_email` and in the log.
-     *
-     * Regression test: the mail was sent unguarded after the link was saved, and the answer was
-     * a 500 - whose retry was then refused with 409, the link existing.
+     * with the failure in `welcome_email` and in the log. A 500 would send the caller to retry,
+     * and the retry would be refused with 409, the link existing.
      */
     public function testAMailServerFailureLeavesTheLinkMade(): void
     {
@@ -279,9 +277,7 @@ class MemberUserLinkTest extends TestCase
     /**
      * A legacy user without an email address - the column allows NULL - cannot be mailed: the
      * mailer refuses a message without a recipient, which is no transport failure. Caught all
-     * the same, and the link stays.
-     *
-     * Regression test: that was a 500 after the link had been saved.
+     * the same - rather than a 500 after the link has been saved - and the link stays.
      */
     public function testAUserWithoutAnAddressIsLinkedAllTheSame(): void
     {

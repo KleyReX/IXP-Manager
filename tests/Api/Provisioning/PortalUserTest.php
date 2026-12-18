@@ -862,7 +862,7 @@ class PortalUserTest extends TestCase
      * Everything which hangs off a user goes with it, in one transaction - including the log
      * rows they wrote, which would otherwise block the delete.
      *
-     * Also a regression test for a web bug which is deliberately not copied: the web deletes
+     * It also guards against a web bug which is deliberately not copied: the web deletes
      * app_passwords_last_logins by `id = <app password id>` (UserController@delete), which can
      * hit an unrelated record. Such a record is planted here and must survive.
      */
@@ -1216,10 +1216,8 @@ class PortalUserTest extends TestCase
      * An address the mailer would refuse - stored by an older version, or written to the
      * database directly - is a 409, as no address is: no retry can send the mail until the
      * address is corrected. Refused before the mail is built, so no new token is issued, and
-     * nothing counts against the limit.
-     *
-     * Regression test: it was the 503 of a mail server which is down, which tells a caller to
-     * retry - and every retry issued a new token and logged an error.
+     * nothing counts against the limit. The 503 of a mail server which is down would tell a
+     * caller to retry - and every retry would issue a new token and log an error.
      */
     public function testAnAddressNoMailCanBeSentToIsRefused(): void
     {
@@ -1252,10 +1250,8 @@ class PortalUserTest extends TestCase
 
     /**
      * Any failure of the mail is a 503 and is logged, not only the transport's: a mailer which
-     * is misconfigured fails before the mail server is asked.
-     *
-     * Regression test: only the transport's exceptions were caught, and any other failure of the
-     * mail was a 500.
+     * is misconfigured fails before the mail server is asked. Were only the transport's
+     * exceptions caught, any other failure of the mail would be a 500.
      */
     public function testAnyFailureOfTheMailIs503(): void
     {

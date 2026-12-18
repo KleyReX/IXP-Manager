@@ -118,9 +118,9 @@ class ProvisioningRouteServiceProvider extends ServiceProvider
      * Route parameters which are database ids, and so must be digits.
      *
      * Without the constraint, route model binding hands the value to MySQL, which casts a
-     * string to a number by its leading digits: GET vlan/1abc answered with VLAN 1, and a
-     * PATCH or DELETE of member/2abc would have changed member 2. With it, such a path is a
-     * 404. Applied to the whole group, so a route added later cannot forget it.
+     * string to a number by its leading digits: GET vlan/1abc would answer with VLAN 1, and a
+     * PATCH or DELETE of member/2abc would change member 2. With it, such a path is a 404.
+     * Applied to the whole group, so a route added later cannot forget it.
      *
      * @var array<string,string>
      */

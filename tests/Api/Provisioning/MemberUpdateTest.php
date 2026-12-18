@@ -705,8 +705,8 @@ class MemberUpdateTest extends TestCase
     }
 
     /**
-     * A non-numeric id is a 404, not a number cast by MySQL: PATCH member/{id}abc used to
-     * change member {id}.
+     * A non-numeric id is a 404, not a number cast by MySQL, which would make
+     * PATCH member/{id}abc change member {id}.
      */
     public function testANonNumericIdIsNotCastToANumber(): void
     {

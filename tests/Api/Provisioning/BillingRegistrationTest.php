@@ -437,10 +437,8 @@ class BillingRegistrationTest extends TestCase
 
     /**
      * A notification which fails leaves the change made: the answer is the 200 for it, with a
-     * warning, and the failure is logged with its exception.
-     *
-     * Regression test: the event was fired unguarded after the commit, and the answer was a 500
-     * - whose retry then changed nothing and notified nobody.
+     * warning, and the failure is logged with its exception. A 500 would send the caller to
+     * retry, and the retry would change nothing and notify nobody.
      */
     public function testAFailedNotificationLeavesTheChangeMade(): void
     {

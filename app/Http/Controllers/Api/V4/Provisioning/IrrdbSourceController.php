@@ -102,9 +102,9 @@ class IrrdbSourceController extends Controller
      *
      * The comparison ignores case, because both halves do: host names are case-insensitive,
      * and so are IRR source names to bgpq3/bgpq4. It is otherwise literal - `RADB,RIPE` and
-     * `RIPE,RADB` are different sources, since the order is the order of preference. (Sources
-     * used to have a `protocol` too; the column was dropped in 2021, migration
-     * 2021_09_17_144421_modernise_irrdb_conf_table, so host and source are all there is.)
+     * `RIPE,RADB` are different sources, since the order is the order of preference. (There is
+     * no `protocol`: migration 2021_09_17_144421_modernise_irrdb_conf_table removed the column,
+     * so host and source are all there is.)
      *
      * The look-up and the insert are one transaction, and the look-up is a locking read. With
      * no index to search, InnoDB locks every row it scans and, under the default REPEATABLE

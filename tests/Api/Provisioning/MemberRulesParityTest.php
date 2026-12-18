@@ -127,8 +127,8 @@ class MemberRulesParityTest extends TestCase
     }
 
     /**
-     * `peeringdb_oauth` is validated on creation now - the web forms post it, no web rule
-     * names it. RulesParityTest covers the rest of the customer delta.
+     * `peeringdb_oauth` is validated on creation as an addition - the web forms post it, no web
+     * rule names it. RulesParityTest covers the rest of the customer delta.
      */
     public function testPeeringDbOauthIsAnAdditionOnCreation(): void
     {

@@ -118,7 +118,7 @@ class StoreConnection extends StoreVirtualInterfaceWizard
      *
      * The hostnames keep the wizard's rule with `bail` in front, exactly as StoreVlanInterface
      * does and for the same reason: IdnValidate hands any value to idn_to_ascii(), which throws
-     * a TypeError for a non-string, so `"ipv4hostname": ["x"]` was a 500 here as well. With
+     * a TypeError for a non-string, so `"ipv4hostname": ["x"]` would be a 500 here as well. With
      * `bail`, the inherited `string` rule refuses it first; for a string nothing changes.
      *
      * The BGP MD5 secrets get BgpMd5Secret on top of the wizard's rule, as in StoreVlanInterface.

@@ -2471,7 +2471,7 @@ Filters, which combine: `?infrastructure=<id>`, `?private=1|0`, `?export_to_ixf=
 Both keys are always there; a protocol without network information is `null`. The web UI
 allows one row per VLAN and protocol, the schema does not enforce it; should there be two, the
 newer is reported, which is also the one the member dashboard shows. The legacy columns
-`rs1address`, `rs2address` and `dnsfile` are not reported - nothing maintains them any more.
+`rs1address`, `rs2address` and `dnsfile` are not reported - nothing maintains them.
 
 ### Address pools
 
@@ -2617,8 +2617,8 @@ without looking first, and retry it freely:
 - The match **ignores case** - host names are case-insensitive, and so are IRR source names to
   bgpq3/bgpq4 - but is otherwise literal: `RADB,RIPE` and `RIPE,RADB` are different sources,
   since the order of a source list is the order of preference.
-- There is no `protocol`. Sources used to have one; the column was dropped in 2021
-  (`2021_09_17_144421_modernise_irrdb_conf_table`), so host and source are all there is.
+- There is no `protocol`: `irrdbconfig` has no such column
+  (`2021_09_17_144421_modernise_irrdb_conf_table` removed it), so host and source are all there is.
 - Neither the web UI nor the schema keeps sources unique. Two simultaneous requests for the
   same new source do not both create it (see *Concurrency*). A source created in the web UI at
   the same instant can still slip past - the web UI permits duplicates anyway - and where
