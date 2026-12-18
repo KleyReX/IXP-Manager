@@ -615,8 +615,8 @@ class NoteTest extends TestCase
     }
 
     /**
-     * Only the fields sent are validated: a note from before these rules, with an empty title,
-     * can still be made private.
+     * Only the fields sent are validated: a note stored with an empty title - the web UI's
+     * endpoint validates neither title nor text - can still be made private.
      */
     public function testAStoredValueWhichIsNotSentIsNotValidated(): void
     {

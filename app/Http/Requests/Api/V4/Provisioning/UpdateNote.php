@@ -29,8 +29,8 @@ namespace IXP\Http\Requests\Api\V4\Provisioning;
  * The body of PATCH note/{cn}: any subset of StoreNote's fields, each validated with the rule
  * POST uses for it. A field left out keeps its value and is not validated; null is refused for
  * every field, since none of the columns can be cleared. No rule depends on another field, so
- * the request is not completed with the stored values: a note from before these rules - an
- * empty title written to the database by other means - can still be made private.
+ * the request is not completed with the stored values: a note which does not meet these rules -
+ * an empty title written to the database by other means - can still be made private.
  *
  * The web edit dialog always posts title, text and `public` together, and a missing `public`
  * makes the note private. Here `private` changes only when it is sent.
