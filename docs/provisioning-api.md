@@ -1107,8 +1107,8 @@ a second delete is `404`.
   does, and MariaDB with `UTF8_IS_UTF8MB3` in its `old_mode` — title and text cannot hold
   characters outside the Basic Multilingual Plane, emoji for one. Such a note is refused with
   `422` and `reason: unsupported_characters`, naming `title` or `note`: nothing is written and
-  nobody is notified. (MySQL 8 refused the statement itself, which ended in a `500`; MariaDB
-  stored `?` instead and answered `201`.) A table converted to `utf8mb4` stores them as sent,
+  nobody is notified. (Unchecked, MySQL 8 would refuse the statement itself, a `500`; MariaDB
+  would store `?` and answer `201`.) A table converted to `utf8mb4` stores them as sent,
   without a change of code — see *Text the database cannot store*. The answers of `POST` and
   `PATCH` are read back from the database all the same.
 - **The key's owner keeps its unread notes.** Saving a note in the web UI marks the member's notes

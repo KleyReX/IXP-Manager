@@ -9583,9 +9583,9 @@ components:
             which MySQL - and MariaDB with `UTF8_IS_UTF8MB3` in its `old_mode` - reads as the
             three-byte `utf8mb3`. Such a table cannot hold characters outside the Basic
             Multilingual Plane, emoji for one: a note with them is refused with `422` and
-            `reason: unsupported_characters`, and nothing is written. (MySQL 8 refused the
-            statement itself, a `500`; MariaDB stored `?` instead.) A table converted to
-            `utf8mb4` stores them as sent.
+            `reason: unsupported_characters`, and nothing is written. (Unchecked, MySQL 8 would
+            refuse the statement itself, a `500`; MariaDB would store `?`.) A table converted
+            to `utf8mb4` stores them as sent.
         private:
           type: boolean
           default: true
