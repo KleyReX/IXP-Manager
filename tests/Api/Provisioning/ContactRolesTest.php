@@ -352,7 +352,8 @@ class ContactRolesTest extends TestCase
     }
 
     /**
-     * Without groups configured, roles cannot change - and a PATCH without them works as ever.
+     * Without groups configured, roles cannot change - and a PATCH without roles goes through
+     * as usual.
      */
     public function testRolesCannotChangeWhenGroupsAreNotConfigured(): void
     {

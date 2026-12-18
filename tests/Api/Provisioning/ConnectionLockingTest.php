@@ -506,7 +506,8 @@ class ConnectionLockingTest extends TestCase
 
     /**
      * Adding a VLAN interface locks the connection and the VLAN before the first plain read -
-     * the check for another interface in the VLAN was one, and came before the VLAN's lock.
+     * the check for another interface in the VLAN is one, and would otherwise run before the
+     * VLAN's lock.
      */
     public function testAddingAVlanInterfaceLocksTheVlanBeforeAnyPlainRead(): void
     {
@@ -532,9 +533,9 @@ class ConnectionLockingTest extends TestCase
 
     /**
      * Changing a VLAN interface - in its VLAN, and moving it to another - locks the connection,
-     * the interface and the VLAN before the first plain read. The VLAN was read plainly before
-     * a move locked it, so the check for a MAC already in the target VLAN could miss one
-     * committed while the move waited.
+     * the interface and the VLAN before the first plain read. Were the VLAN read plainly before
+     * a move locks it, the check for a MAC already in the target VLAN could miss one committed
+     * while the move waits.
      */
     public function testChangingAVlanInterfaceLocksTheVlanBeforeAnyPlainRead(): void
     {

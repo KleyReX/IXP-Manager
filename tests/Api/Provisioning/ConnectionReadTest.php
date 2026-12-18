@@ -30,7 +30,8 @@ use Tests\TestCase;
 
 /**
  * Reading connections: GET connection/{vi}, GET connection, and the representation the
- * member-scoped endpoints have returned since before ConnectionPresenter existed.
+ * member-scoped endpoints return (POST and GET member/{cust}/connection,
+ * ConnectionPresenter::summary()).
  *
  * The expectations are built from raw rows (DB::table, not the models), so that they pin the
  * contract rather than restate the presenter.
@@ -54,7 +55,7 @@ class ConnectionReadTest extends TestCase
      * The representation POST and GET member/{cust}/connection return, built from raw rows -
      * key order and types included.
      */
-    private function legacyConnection( int $viId ): array
+    private function summaryConnection( int $viId ): array
     {
         $vi = DB::table( 'virtualinterface' )->where( 'id', $viId )->first();
 
@@ -93,26 +94,26 @@ class ConnectionReadTest extends TestCase
     }
 
     /**
-     * The representation of the connection/{vi} endpoints: the legacy one, plus description,
+     * The representation of the connection/{vi} endpoints: the summary one, plus description,
      * mtu and fastlacp, with the physical interfaces in their fuller shape.
      */
     private function fullConnection( int $viId ): array
     {
-        $legacy = $this->legacyConnection( $viId );
-        $vi     = DB::table( 'virtualinterface' )->where( 'id', $viId )->first();
+        $summary = $this->summaryConnection( $viId );
+        $vi      = DB::table( 'virtualinterface' )->where( 'id', $viId )->first();
 
         return [
-            'id'                    => $legacy[ 'id' ],
-            'custid'                => $legacy[ 'custid' ],
-            'name'                  => $legacy[ 'name' ],
+            'id'                    => $summary[ 'id' ],
+            'custid'                => $summary[ 'custid' ],
+            'name'                  => $summary[ 'name' ],
             'description'           => $vi->description,
             'mtu'                   => $vi->mtu,
-            'trunk'                 => $legacy[ 'trunk' ],
-            'lag_framing'           => $legacy[ 'lag_framing' ],
+            'trunk'                 => $summary[ 'trunk' ],
+            'lag_framing'           => $summary[ 'lag_framing' ],
             'fastlacp'              => (bool)$vi->fastlacp,
-            'channelgroup'          => $legacy[ 'channelgroup' ],
-            'physical_interfaces'   => array_map( fn( array $pi ) => $this->expectedPhysicalInterface( $pi[ 'id' ] ), $legacy[ 'physical_interfaces' ] ),
-            'vlan_interfaces'       => $legacy[ 'vlan_interfaces' ],
+            'channelgroup'          => $summary[ 'channelgroup' ],
+            'physical_interfaces'   => array_map( fn( array $pi ) => $this->expectedPhysicalInterface( $pi[ 'id' ] ), $summary[ 'physical_interfaces' ] ),
+            'vlan_interfaces'       => $summary[ 'vlan_interfaces' ],
         ];
     }
 
@@ -129,10 +130,10 @@ class ConnectionReadTest extends TestCase
     }
 
     /**
-     * Extracting the representation into ConnectionPresenter must not change a byte of what
-     * the member-scoped list returns: callers parse it today.
+     * The member-scoped list returns exactly this representation, key order and types
+     * included: callers parse it.
      */
-    public function testTheMemberConnectionListKeepsItsRepresentation(): void
+    public function testTheMemberConnectionListReturnsTheSummaryRepresentation(): void
     {
         $viIds = DB::table( 'virtualinterface' )->where( 'custid', self::CUST_HEANET )->orderBy( 'id' )->pluck( 'id' );
 
@@ -140,17 +141,17 @@ class ConnectionReadTest extends TestCase
 
         $response = $this->provisioning( 'GET', 'member/' . self::CUST_HEANET . '/connection' )->assertOk();
 
-        $expected = [ 'connections' => $viIds->map( fn( $id ) => $this->legacyConnection( $id ) )->all() ];
+        $expected = [ 'connections' => $viIds->map( fn( $id ) => $this->summaryConnection( $id ) )->all() ];
 
         $this->assertSame( $expected, $response->json() );
-        $this->assertSame( json_encode( $expected ), $response->getContent(), 'the JSON is no longer byte-identical' );
+        $this->assertSame( json_encode( $expected ), $response->getContent(), 'the JSON differs byte for byte' );
     }
 
     /**
-     * The same for the response of creating a connection. `warnings` was added after it; the
-     * connection itself has not changed by a byte.
+     * The same for the response of creating a connection: the connection in the same
+     * representation, byte for byte, beside `warnings`.
      */
-    public function testCreatingAConnectionStillAnswersWithTheLegacyRepresentation(): void
+    public function testCreatingAConnectionAnswersWithTheMemberScopedRepresentation(): void
     {
         $sp       = $this->freePort( 1 );
         $response = $this->provisioning( 'POST', 'member/3/connection', [
@@ -160,17 +161,17 @@ class ConnectionReadTest extends TestCase
             'speed'         => 10000,
             'ipv4enabled'   => true,
             'ipv4address'   => 'auto',
-            'ipv4hostname'  => 'legacy.example.com',
+            'ipv4hostname'  => 'summary.example.com',
         ] )->assertStatus( 201 );
 
-        $expected = [ 'connection' => $this->legacyConnection( $response->json( 'connection.id' ) ), 'warnings' => [] ];
+        $expected = [ 'connection' => $this->summaryConnection( $response->json( 'connection.id' ) ), 'warnings' => [] ];
 
         $this->assertSame( json_encode( $expected ), $response->getContent() );
     }
 
     /**
      * GET connection/{vi} returns everything PATCH connection/{vi} can change, and every
-     * field of the legacy representation with the same value.
+     * field of the summary representation with the same value.
      */
     public function testShowReturnsTheFullRepresentation(): void
     {
@@ -178,10 +179,10 @@ class ConnectionReadTest extends TestCase
 
         $this->assertSame( [ 'connection' => $this->fullConnection( 1 ) ], $response->json() );
 
-        $legacy = $this->legacyConnection( 1 );
-        $full   = $response->json( 'connection' );
+        $summary = $this->summaryConnection( 1 );
+        $full    = $response->json( 'connection' );
 
-        foreach( $legacy as $key => $value ) {
+        foreach( $summary as $key => $value ) {
             if( $key === 'physical_interfaces' ) {
                 foreach( $value as $i => $pi ) {
                     $this->assertSame( $pi, array_intersect_key( $full[ $key ][ $i ], $pi ) );

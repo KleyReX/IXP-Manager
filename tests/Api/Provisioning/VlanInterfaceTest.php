@@ -406,8 +406,9 @@ class VlanInterfaceTest extends TestCase
     }
 
     /**
-     * A secret stored before the API checked secrets - by the web UI, say - does not block a
-     * PATCH which leaves it alone; one which sends it again has it checked.
+     * A stored secret the API would refuse - one the web UI, which does not check it, has
+     * stored, say - does not block a PATCH which leaves it alone; one which sends it again has
+     * it checked.
      */
     public function testAStoredSecretTheRouteServerCannotCarryDoesNotBlockAPatch(): void
     {

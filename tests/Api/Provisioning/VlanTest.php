@@ -34,8 +34,8 @@ use Tests\TestCase;
  * GET vlan and GET vlan/{vlan}.
  *
  * What matters most here is that a private or quarantine VLAN can be told from the public
- * peering LAN - a connection order names its VLAN by id, and before these endpoints existed the
- * API gave a caller nothing to tell them apart with.
+ * peering LAN: a connection order names its VLAN by id, and these endpoints are what a caller
+ * tells them apart with.
  *
  * The CI dataset has no private VLAN, so the tests that need one create it; RefreshDatabase
  * rolls it back.

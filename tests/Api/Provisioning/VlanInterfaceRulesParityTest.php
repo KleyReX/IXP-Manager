@@ -35,7 +35,7 @@ use Tests\TestCase;
 /**
  * Assert that the VLAN interface endpoints validate exactly as the web UI does, plus a declared
  * delta and declared overrides, and nothing else - in the style of RulesParityTest, which
- * covers the requests of the earlier endpoints.
+ * covers the member, connection and user requests.
  *
  * The web uses one request, IXP\Http\Requests\StoreVlanInterface, for creating and for editing
  * a VLAN interface; StoreVlanInterface and UpdateVlanInterface both inherit its rules. The web

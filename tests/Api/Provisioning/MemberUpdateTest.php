@@ -277,9 +277,9 @@ class MemberUpdateTest extends TestCase
     }
 
     /**
-     * The join and leave dates are taken as Y-m-d only. "30.11.2026" passed Laravel's `date`
-     * rule, and MySQL without strict mode stored it as 0000-00-00: the member had left as far as
-     * every export was concerned, and the response still said 200.
+     * The join and leave dates are taken as Y-m-d only. Laravel's `date` rule passes
+     * "30.11.2026", and MySQL without strict mode would store it as 0000-00-00: the member would
+     * have left as far as every export is concerned, with a 200 for an answer.
      */
     public function testDatesMustBeYmd(): void
     {
@@ -520,7 +520,8 @@ class MemberUpdateTest extends TestCase
     /**
      * A reseller which is no single id - a list or an object - is refused for a resold member
      * of any type. Customer\Store's checks look it up with Customer::find(), which answers such
-     * a value with a collection, and compared that with the current reseller.
+     * a value with a collection, and would compare that with the current reseller - a 500
+     * rather than a validation error.
      */
     public function testAResellerWhichIsNoSingleIdIsRefused(): void
     {
