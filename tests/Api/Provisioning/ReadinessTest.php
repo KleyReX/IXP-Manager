@@ -71,6 +71,24 @@ class ReadinessTest extends TestCase
      */
     private const int QUERIES = 29;
 
+    /**
+     * Put the database session in app.timezone's current offset.
+     *
+     * `is_current` and the selections the route server configuration and the scheduled IRRDB
+     * update take members from compare with MySQL's CURRENT_DATE(), in the session's time zone;
+     * the dates of the test data, `left` and the times the checks compare are PHP's, in
+     * app.timezone. With the session in another time zone - MySQL in UTC and app.timezone
+     * Europe/Dublin, as in the CI - the two have a different today for the hours between their
+     * midnights, and the cases either side of a join or leave date would fail then.
+     */
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        DB::statement( "SET time_zone = '" . now()->format( 'P' ) . "'" );
+    }
+
     // ------------------------------------------------------------------------------ helpers
 
     /**
