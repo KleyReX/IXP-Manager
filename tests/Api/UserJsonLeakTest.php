@@ -25,7 +25,12 @@ namespace Tests\Api;
 
 use Illuminate\Support\Facades\Schema;
 
-use IXP\Models\User;
+use IXP\Models\{
+    Customer,
+    CustomerToUser,
+    User
+};
+
 use Tests\TestCase;
 
 /**
@@ -77,10 +82,22 @@ class UserJsonLeakTest extends TestCase
 
     /**
      * user/json returns the columns it names, and only those: not the password hash, nor
-     * lastupdatedby, creator, extra_attributes, prefs or the login lockout state.
+     * lastupdatedby, creator, extra_attributes, prefs or the login lockout state. And every user
+     * once - one linked to two members included, whom the join with customer_to_users finds
+     * twice.
      */
     public function test_the_user_endpoint_returns_the_documented_fields(): void
     {
+        $user = $this->getCustUser();
+
+        $c2u              = new CustomerToUser();
+        $c2u->customer_id = Customer::whereNotIn( 'id', $user->customers()->pluck( 'cust.id' ) )->orderBy( 'id' )->firstOrFail()->id;
+        $c2u->user_id     = $user->id;
+        $c2u->privs       = User::AUTH_CUSTUSER;
+        $c2u->save();
+
+        $this->assertSame( 2, $user->customers()->count() );
+
         $users = $this->withHeader( 'X-IXP-Manager-API-Key', self::API_KEY_SUPERUSER )
             ->get( '/admin/api/v4/user/json' )
             ->assertStatus( 200 )
@@ -92,7 +109,8 @@ class UserJsonLeakTest extends TestCase
             $this->assertEqualsCanonicalizing( self::JSON_FIELDS, array_keys( $user ) );
         }
 
-        $this->assertSame( User::byPrivs()->count(), count( $users ) );
+        $this->assertSame( User::count(), count( $users ) );
+        $this->assertEqualsCanonicalizing( User::pluck( 'id' )->all(), array_column( $users, 'id' ) );
 
         $this->assertEqualsCanonicalizing( array_merge( self::JSON_FIELDS, self::JSON_OMITTED ), Schema::getColumnListing( 'user' ),
             'the user table has changed: decide whether user/json returns the new column, and say so in UserController::json()' );
