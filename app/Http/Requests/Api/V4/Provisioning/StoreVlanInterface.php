@@ -53,7 +53,7 @@ use IXP\Models\{
  * relaxed - an enabled family still requires an address, because a VLAN interface with
  * ipv4enabled=1 and no address renders as `neighbor  as 65551;` in the route server
  * configuration, a parse error which invalidates the generated configuration for the whole
- * VLAN, not just this peer. The syntax check the replaced `ipv4` / `ipv6` rules did is made in
+ * VLAN, not just this peer. The syntax check of the web's `ipv4` / `ipv6` rules is made in
  * withValidator(), with the very function StoreConnection uses. The other two are the web's
  * hostname rules with `bail` in front, which turns a 500 for a hostname that is not a string
  * into the 422 it should be; see overrides(). The last two are the web's rules for the BGP MD5
@@ -211,8 +211,8 @@ class StoreVlanInterface extends WebStoreVlanInterface
     }
 
     /**
-     * Address syntax, which the replaced rules no longer check, and one VLAN interface per VLAN
-     * and connection.
+     * Address syntax, which the rules replacing the web's (overrides()) do not check, and one
+     * VLAN interface per VLAN and connection.
      *
      * Note there is no parent::withValidator() call: the web request does not define one, and
      * Laravel only invokes the hook when it exists. Should it gain one, it has to be

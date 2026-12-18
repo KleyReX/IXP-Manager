@@ -34,8 +34,8 @@ use IXP\Models\PhysicalInterface;
  * Two shapes, one a prefix of the other:
  *
  *   - summary() is the physical interface as it appears inside the connections returned by
- *     POST and GET member/{cust}/connection. Those endpoints predate this class, callers parse
- *     their output, and it is kept byte for byte.
+ *     POST and GET member/{cust}/connection. Callers parse that output, and ConnectionReadTest
+ *     pins it byte for byte.
  *   - toArray() is summary() plus what the physical-interface endpoints can change or need
  *     to explain a refusal: the connection it belongs to, the type of its switch port (core
  *     and fanout ports are refused there) and the notes.

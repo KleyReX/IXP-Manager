@@ -67,10 +67,8 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  *
  * The writes here and in MacAddressController take their locks in one order - the connection,
  * then the interface, then the VLAN, then the addresses - so that two of them queue rather than
- * deadlock. A write elsewhere which takes the same rows in another order (POST
- * member/{cust}/connection claims addresses before its insert share-locks the VLAN, say) can
- * still close a cycle; InnoDB then aborts one of the two, and the transaction is retried
- * (`attempts: 3`).
+ * deadlock. Should a write take some of the same rows in another order, InnoDB aborts one of
+ * the two on the deadlock, and the transaction is retried (`attempts: 3`).
  *
  * @see \IXP\Http\Controllers\Interfaces\VlanInterfaceController  the web equivalent
  *
@@ -211,9 +209,10 @@ class VlanInterfaceController extends Common
         } catch( ConflictHttpException $e ) {
             return response()->json( [ 'message' => $e->getMessage() ], 409 );
         } catch( UniqueConstraintViolationException $e ) {
-            // claim() checks an address under a row lock, but cannot see another request's
-            // uncommitted claim; the unique indexes on vlaninterface.ipv4addressid /
-            // ipv6addressid refuse whichever request loses. A conflict, not a server error.
+            // claim() checks an address under a row lock, after the VLAN's lock, which every
+            // write of this API that assigns an address in the VLAN takes; a web UI write takes
+            // neither, and the unique indexes on vlaninterface.ipv4addressid / ipv6addressid
+            // then refuse whichever request loses. A conflict, not a server error.
             return response()->json( [
                 'message' => 'Another request took an address of this VLAN interface while it was being created. '
                     . 'Nothing was created. Check the addresses and retry.',

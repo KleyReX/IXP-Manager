@@ -72,9 +72,10 @@ use IXP\Support\Provisioning\Presenters\PhysicalInterfacePresenter;
  *   - setBundleDetails() is never run before the change it accounts for. The web runs it
  *     before a new interface exists. See LagBookkeeping.
  *
- * The switch port checks the web lacks entirely - free, on an active switch, a member port, no
- * other member's cross-connect cabled to it - are ConnectionController::switchPortRejection(),
- * the gate POST member/{cust}/connection and onboarding use, given the connection's member.
+ * The switch port checks the web lacks entirely - free, active, on an active switch, a member
+ * port, no other member's cross-connect cabled to it - are
+ * ConnectionController::switchPortRejection(), the gate POST member/{cust}/connection and
+ * onboarding use, given the connection's member.
  *
  * Every write answers `warnings` as well: what setBundleDetails() reported about the LAG, and
  * what a removal did to a reseller fanout link (CollectsAlerts, TearsDownConnections).
@@ -111,8 +112,8 @@ class PhysicalInterfaceController extends Common
      *
      * Refused, where the web accepts:
      *
-     *   - a switch port which is taken, on an inactive switch or not a member port - 422, the
-     *     same answer POST member/{cust}/connection gives;
+     *   - a switch port which is taken, inactive, on an inactive switch or not a member port -
+     *     422, the same answer POST member/{cust}/connection gives;
      *   - a port on another switch than the connection's other ports - 422, or 409 when they
      *     were moved there while this request waited for the connection's lock;
      *   - a port on another infrastructure than the connection's VLANs - 422

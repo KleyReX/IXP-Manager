@@ -41,9 +41,9 @@ use IXP\Support\Provisioning\Presenters\MemberPresenter;
  * and RulesParityTest holds this class to the web rules exactly as it holds StoreCustomer.
  *
  * The rules and the delta are StoreCustomer's, inherited rather than restated. The web uses
- * one form request for creating and editing, and since `peeringdb_oauth` - the one field the
- * edit form offered that creation did not validate - joined the create delta, there is
- * nothing left for this class to add.
+ * one form request for creating and editing, and StoreCustomer's delta covers every field the
+ * edit form posts without a web rule - `peeringdb_oauth` among them - so there is nothing for
+ * this class to add.
  *
  * A stored value the caller does not send is never a reason to refuse the change. Members
  * created before a rule was tightened, or outside the web UI, hold values the rules refuse

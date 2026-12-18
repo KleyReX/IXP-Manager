@@ -634,9 +634,9 @@ codes, `billingFrequency` one of `MONTHLY`, `2MONTHLY`, `QUARTERLY`, `HALFYEARLY
 PATCH semantics are those of `PATCH /member/{cust}`: left out keeps, `null` clears, the
 response carries `changed` (under the field names above), and only the fields sent are written.
 A stored value which is not sent never fails the change — a `billingTelephone` from before the
-phone number rule (at most 25 characters, digits, spaces and `+ - ( ) .`), a `country` or
-`billingCountry` written as a name rather than an ISO code. It keeps its value. What is sent is
-validated in full, a stored value sent back included.
+phone number rule (7 to 25 characters of digits, spaces and `+ - ( ) .`, a `+` only in front,
+at least 7 digits), a `country` or `billingCountry` written as a name rather than an ISO code.
+It keeps its value. What is sent is validated in full, a stored value sent back included.
 
 A record the member lacks — possible for members written to the database directly — reads as
 `null`, and is created when a PATCH has something to store in it, as `POST /member` would have
@@ -877,7 +877,7 @@ it and changes nothing:
   member is cabled to it (see the patch panel warning). A caller which wants a period before an
   address or a port is used again keeps it itself: it has both in `removed`, and can give an
   explicit address instead of `"auto"` meanwhile.
-- **Users, contacts, cross-connects and filters stay** - see the warnings.
+- **Users, cross-connects and filters stay** - see the warnings; contacts stay as well.
 
 Each connection removed is logged as `DELETE /connection/{vi}` logs it, marked "(offboarding)",
 followed by one line for the member naming what changed, how many connections went and the

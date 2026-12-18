@@ -69,7 +69,7 @@ use IXP\Support\Provisioning\{
  *
  * Finds, changes and deletes portal users, and manages their links to members
  * (customer_to_users) - the rows that say which members a user may act for, and with which
- * privilege. Creating a user stays where it was, MemberController::storeUser().
+ * privilege. A user is created by MemberController::storeUser() (POST member/{cust}/user).
  *
  * As elsewhere in this API, the web controllers are mirrored rather than called, because they
  * answer with redirects, flash messages and - for a privilege change - HTTP 200 with

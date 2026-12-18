@@ -79,8 +79,9 @@ class StoreConnection extends StoreVirtualInterfaceWizard
      *
      * The wizard has no form control for the name, the description and the MTU; the web's
      * virtual interface form has, and they take its rules - which PATCH connection/{vi}
-     * (UpdateConnection) validates the whole record against. A value this accepted beyond them,
-     * an MTU of 0 say, made every later PATCH of the connection fail on a field it did not send.
+     * (UpdateConnection) validates the whole record against. A value accepted here beyond them -
+     * an MTU of 0, say - would make every later PATCH of the connection fail on a field it did
+     * not send.
      *
      * @return array<string,mixed>
      */
