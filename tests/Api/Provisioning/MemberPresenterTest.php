@@ -49,9 +49,10 @@ use Tests\TestCase;
 class MemberPresenterTest extends TestCase
 {
     /**
-     * Every field of the representation. The first block predates the presenter and must keep
-     * its names and formats; the second was added with it; the third with the member tag
-     * endpoints.
+     * Every field of the representation. The first block is the member's record, under the
+     * names of its columns; the second is what IXP Manager keeps or computes about the member -
+     * the flags of the scheduled jobs, is_current and has_left, who created and last changed it
+     * and when it was created; the third with the member tag endpoints.
      */
     private const array FIELDS = [
         'id', 'name', 'shortname', 'abbreviatedName', 'type', 'status', 'autsys', 'maxprefixes',

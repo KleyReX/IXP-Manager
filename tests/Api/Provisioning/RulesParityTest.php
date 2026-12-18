@@ -308,8 +308,8 @@ class RulesParityTest extends TestCase
 
     /**
      * The connection hostnames are the wizard's rule with 'bail' in front - exactly, so that
-     * they keep following the web rule. Without 'bail', IdnValidate ran on a non-string value and
-     * turned a validation error into a 500.
+     * they keep following the web rule. Without 'bail', IdnValidate would run on a non-string
+     * value and turn a validation error into a 500.
      */
     public function testConnectionHostnameOverrideIsTheWizardRuleWithBail(): void
     {

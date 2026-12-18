@@ -475,10 +475,10 @@ class OnboardingTest extends TestCase
     }
 
     /**
-     * A reference recorded before fingerprints were kept is still answered - compared by user
-     * only, as there is nothing to compare the order with.
+     * A reference without a fingerprint is answered - compared by user only, as there is
+     * nothing to compare the order with.
      */
-    public function testAReferenceWithoutFingerprintIsStillReplayed(): void
+    public function testAReferenceWithoutFingerprintIsReplayed(): void
     {
         $order = $this->order( 'q' );
         unset( $order[ 'user' ], $order[ 'connection' ] );

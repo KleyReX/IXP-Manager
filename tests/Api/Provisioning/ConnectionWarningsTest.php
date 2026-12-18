@@ -40,8 +40,8 @@ use Tests\TestCase;
  *
  * The inherited web helpers report through AlertContainer, into the session of a page view an
  * API caller never has: an IRRDB filter which will make the route servers block every prefix, a
- * channel group assigned, a LAG left without a bundle name. And a removal which unlinks another
- * member's reseller fanout port did it without a word.
+ * channel group assigned, a LAG left without a bundle name. And a removal can unlink another
+ * member's reseller fanout port. Without `warnings` the caller would learn of none of them.
  *
  * CI data: switch 1's vendor has no bundle name; members 2 to 5 have an IRRDB source.
  *
@@ -109,7 +109,7 @@ class ConnectionWarningsTest extends TestCase
     /**
      * A route server client whose member has no IRRDB source, with IRRDB filtering - the column
      * default when the request leaves it out. The route servers will block every prefix of the
-     * member, and the caller was told nothing.
+     * member, which the caller would not learn without the warning.
      */
     public function testARouteServerClientOfAMemberWithoutIrrdbSourceIsWarnedAbout(): void
     {
@@ -173,8 +173,9 @@ class ConnectionWarningsTest extends TestCase
     }
 
     /**
-     * A switch without a vendor: the web's own warning, which went nowhere - and only that one,
-     * not a second which suggests setting the bundle name of a vendor the switch does not have.
+     * A switch without a vendor: the web's own warning, passed on in `warnings` - and only that
+     * one, not a second which suggests setting the bundle name of a vendor the switch does not
+     * have.
      */
     public function testALagOnASwitchWithoutVendorIsWarnedAbout(): void
     {
@@ -228,7 +229,7 @@ class ConnectionWarningsTest extends TestCase
 
     /**
      * DELETE connection/{vi} unlinks a reseller's fanout port and makes it a peering port - a
-     * port of another member. It computed the warning for that and threw it away.
+     * port of another member - and says so in `warnings`.
      */
     public function testRemovingAConnectionWithAFanoutLinkSaysWhatHappenedToIt(): void
     {

@@ -44,7 +44,7 @@ use Tests\TestCase;
  * `free` of a port's representation answer the same.
  *
  * An inactive port - taken out of service, or gone from the switch while the SNMP poll left
- * it in the database - was offered and accepted; and an installation which classifies its
+ * it in the database - is neither offered nor accepted; and an installation which classifies its
  * member ports as peering had no way to keep the unset ports the poll adds from being sold. A
  * port cabled to another member's cross-connect was offered and accepted as well.
  *

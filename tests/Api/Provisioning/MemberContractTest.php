@@ -263,7 +263,7 @@ class MemberContractTest extends TestCase
     /**
      * The reseller must be a member with isReseller set, and is set only together with
      * isResold - for every type of member. An associate member has no rule for `reseller` in
-     * the web rules, and an unknown id there ended on the foreign key with a 500.
+     * the web rules, and an unknown id there would end on the foreign key with a 500.
      */
     public function testTheResellerIsChecked(): void
     {
@@ -600,9 +600,9 @@ class MemberContractTest extends TestCase
     }
 
     /**
-     * The same as a JSON body. StoreUser removed the id from $this->request only, which a JSON
-     * body never reaches - so a JSON request kept it, exempted the existing username from the
-     * unique rule and ended on the database constraint with a 500.
+     * The same as a JSON body, which $this->request does not reach: were the id removed from
+     * there only, a JSON request would keep it, exempt the existing username from the unique
+     * rule and end on the database constraint with a 500.
      */
     public function testUserCreationIgnoresIdInAJsonBody(): void
     {

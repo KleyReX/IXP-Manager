@@ -34,9 +34,9 @@ use Tests\TestCase;
 /**
  * GET vlan/{vlan}/address: who holds an address, and the ?network= filter.
  *
- * Both are additions to an endpoint with callers; IpAddressListingTest keeps covering the
- * listing as it was. The expectations here are computed from the database in PHP rather than
- * copied from the CI data, so that they test the SQL range comparison instead of repeating it.
+ * IpAddressListingTest covers the listing itself. The expectations here are computed from the
+ * database in PHP rather than copied from the CI data, so that they test the SQL range
+ * comparison instead of repeating it.
  *
  * @author     KleyReX
  * @category   IXP
@@ -150,7 +150,7 @@ class VlanAddressHolderTest extends TestCase
     }
 
     /**
-     * The header describes the VLAN as GET vlan does - the original id, name and number included.
+     * The header describes the VLAN as GET vlan does - id, name and number included.
      */
     public function testTheVlanHeaderIsTheVlanRepresentation(): void
     {

@@ -33,11 +33,11 @@ use IXP\Models\Vlan;
 use Tests\TestCase;
 
 /**
- * GET infrastructure and GET switch: the fields and filters added for reference data.
+ * GET infrastructure and GET switch: their fields for reference data, and the filters of GET
+ * switch.
  *
- * Both endpoints predate this work and have callers, so the first thing each test here checks
- * is that what was there is still there - the same keys, the same values, the same default
- * selection. PortTest keeps covering the original behaviour as it was written.
+ * The tests check the keys, the values and the default selection callers rely on; PortTest
+ * covers both listings among the other port discovery endpoints.
  *
  * @author     KleyReX
  * @category   IXP

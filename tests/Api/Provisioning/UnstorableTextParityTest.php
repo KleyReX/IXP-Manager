@@ -69,8 +69,8 @@ use Tests\TestCase;
 
 /**
  * Every text field of a write request of the API is declared with the columns it goes to, and
- * every write request with text uses RefusesUnstorableText - so that a field added upstream,
- * or a new endpoint, cannot reach a utf8mb3 or latin1 column unchecked.
+ * every write request with text uses RefusesUnstorableText - so that a field added to a web
+ * rule the API inherits, or a new endpoint, cannot reach a utf8mb3 or latin1 column unchecked.
  *
  * A text field is one whose rules take a string: `string`, `email`, `url`, IsPhone or
  * IdnValidate.

@@ -47,9 +47,9 @@ use Tests\TestCase;
  * before anything is written - on MySQL 8 and on MariaDB alike, and whichever character sets
  * the tables have.
  *
- * MySQL 8 refuses such text itself (error 3988), and the API answered 500; MariaDB stores `?`
- * for it, and the API answered 201. Which columns are affected depends on the database: the
- * v5 schema's `utf8` is utf8mb3 on MySQL - the CI - and utf8mb4 on a MariaDB with an empty
+ * Unchecked, MySQL 8 refuses such text itself (error 3988), which would be a 500, and MariaDB
+ * stores `?` for it, which would be a 201. Which columns are affected depends on the database:
+ * the v5 schema's `utf8` is utf8mb3 on MySQL - the CI - and utf8mb4 on a MariaDB with an empty
  * `old_mode`, a developer's machine; company_billing_detail and company_registration_detail are
  * latin1 on both. So the tests come in three kinds:
  *

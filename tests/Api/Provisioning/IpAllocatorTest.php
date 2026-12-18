@@ -240,7 +240,7 @@ class IpAllocatorTest extends TestCase
 
     /**
      * An IPv6 address written in a different but equivalent form must still match the pool
-     * entry: every comparison in the existing code is a raw string comparison.
+     * entry, although the web UI's own comparisons - setIp() included - compare the raw strings.
      */
     public function testIpv6IsMatchedRegardlessOfNotation(): void
     {

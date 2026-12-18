@@ -614,8 +614,9 @@ class ConnectionTest extends TestCase
     }
 
     /**
-     * A hostname which is not a string is a validation error. The inherited wizard rule ran
-     * IdnValidate on it, which passes the value to idn_to_ascii() - a TypeError, and a 500.
+     * A hostname which is not a string is a validation error. The inherited wizard rule runs
+     * IdnValidate on it, which passes the value to idn_to_ascii() - a TypeError, and a 500 -
+     * unless `bail` lets the `string` rule refuse it first.
      */
     public function testANonStringHostnameIsAValidationError(): void
     {
