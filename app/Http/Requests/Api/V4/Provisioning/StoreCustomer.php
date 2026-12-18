@@ -67,8 +67,8 @@ use IXP\Support\Provisioning\DuplicateAsn;
  * skip an associate member; here they run for every type, so that a change of type cannot
  * sidestep them and a reseller sent for an associate member is checked at all.
  *
- * For an associate member the web rules cover the common fields only, so validated() dropped
- * the AS number, the peering and the NOC fields of one without a word. A value for one of
+ * For an associate member the web rules cover the common fields only, so validated() would
+ * drop the AS number, the peering and the NOC fields of one without a word. A value for one of
  * them is refused instead (see notForAssociates()).
  *
  * `duplicate_asn` is no column either: like `isResold` it is validated, not fillable, and never

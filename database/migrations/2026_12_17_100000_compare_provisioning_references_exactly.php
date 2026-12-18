@@ -28,11 +28,11 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Compares the references of the provisioning API byte for byte.
  *
- * The column was created with the collation of the connection, utf8mb4_unicode_ci, under which
- * `ORD-a17` and `ORD-A17`, or `order-ä1` and `order-a1`, are the same value - for the lookup and
- * for the unique index alike. An ordering system whose identifiers tell them apart had its second
- * order answered with the member of the first. A reference is the caller's opaque identifier, so
- * it is compared exactly.
+ * The table's migration gives the column the collation of the connection, utf8mb4_unicode_ci,
+ * under which `ORD-a17` and `ORD-A17`, or `order-ä1` and `order-a1`, are the same value - for the
+ * lookup and for the unique index alike - and an ordering system whose identifiers tell them
+ * apart would have its second order answered with the member of the first. A reference is the
+ * caller's opaque identifier, so it is compared exactly.
  *
  * References which are distinct under the old collation are distinct under the new one, so up()
  * cannot fail on existing rows. down() can: it fails on the unique index once two references

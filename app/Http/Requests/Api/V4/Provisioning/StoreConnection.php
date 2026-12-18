@@ -230,7 +230,8 @@ class StoreConnection extends StoreVirtualInterfaceWizard
     }
 
     /**
-     * Validate the "auto" keyword and address syntax, which the replaced rules no longer cover.
+     * Validate the "auto" keyword and the address syntax, which the rules replacing the wizard's
+     * (overrides()) do not check.
      *
      * Note there is no parent::withValidator() call: StoreVirtualInterfaceWizard does not
      * define one, and Laravel only invokes the hook when it exists. Should it gain one,

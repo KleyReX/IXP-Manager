@@ -159,8 +159,8 @@ class StoreUser extends Store
         // the uniqueness check. This endpoint only creates, so an `id` in the body could only
         // serve to exempt someone else's username - and the request would then fail on the
         // database constraint with a 500 rather than a 422. Removed from every input bag:
-        // a JSON body lives in its own bag, which $this->request->remove() alone never
-        // reached, so a JSON request kept the id:
+        // a JSON body lives in its own bag, which $this->request->remove() alone would not
+        // reach, so a JSON request would keep the id:
         $this->stripInputKeys( 'id' );
 
         if( ( $cust = $this->route( 'cust' ) ) instanceof Customer ) {

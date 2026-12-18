@@ -47,7 +47,7 @@ use Illuminate\Support\Facades\{
  * `php artisan cache:clear`, or the check goes by the old character set until TTL is over.
  *
  * Should the query fail, no column has a known character set and nothing is checked; the
- * database refuses, or replaces, what it cannot store, as it did before - see
+ * database refuses, or replaces, what it cannot store, as it does without the check - see
  * UnsupportedCharacters for what a refusal is answered with then.
  *
  * @see StorableText           which characters a character set holds

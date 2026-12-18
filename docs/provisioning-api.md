@@ -3110,7 +3110,7 @@ For a new connection, `ipv4address` / `ipv6address` are replaced rather than add
 must also accept `"auto"`. Only the address *type* is relaxed - the wizard's conditional
 requirement stays, so an enabled address family still demands an address. `ipv4hostname` /
 `ipv6hostname` are the wizard's rule with `bail` in front: without it a hostname which is not a
-string reached `IdnValidate`, whose `idn_to_ascii()` throws a `TypeError` - a `500` instead of a
+string would reach `IdnValidate`, whose `idn_to_ascii()` throws a `TypeError` - a `500` instead of a
 `422`, for `POST /member/{cust}/connection` and the connection section of `POST /onboarding`
 alike. `RulesParityTest` holds the override to exactly the wizard rule plus `bail`. The MD5
 secrets are the wizard's rule plus the check described for VLAN interfaces below. The delta adds

@@ -39,8 +39,8 @@ use IXP\Models\Vlan;
  * The web UI fills a pool a network at a time (IpAddressController::store()) and adds every
  * address of it: 192.0.2.0/24 becomes 192.0.2.0 to 192.0.2.255, and an IPv6 network includes
  * its first address. An operator picking from the web's list leaves the network's own
- * addresses alone; `"auto"`, which takes the numerically lowest free address, handed the first
- * of them out before any other. None of them is a member's address:
+ * addresses alone; `"auto"`, which takes the numerically lowest free address, would hand the
+ * first of them out before any other. None of them is a member's address:
  *
  *   - the network and the broadcast address of an IPv4 network of /30 or shorter. A /31 has
  *     neither (RFC 3021), a /32 is one host.

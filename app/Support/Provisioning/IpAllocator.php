@@ -107,7 +107,7 @@ class IpAllocator
      * A row which does not hold a readable address of the family is never handed out. The
      * numeric form of such a row is NULL, which an ascending sort puts first, and a short form
      * such as `10.1` is a different address to INET_ATON() than to anybody reading it - either
-     * way "auto" took it before any other.
+     * way "auto" would take it before any other.
      *
      * @param  Vlan  $vlan
      * @param  bool  $ipv6

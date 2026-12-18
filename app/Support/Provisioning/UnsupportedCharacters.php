@@ -41,10 +41,9 @@ use Illuminate\Support\Facades\Log;
  *
  * Most text columns of IXP Manager's schema are utf8mb3 or latin1 (see StorableText). Sent an
  * emoji for one, MySQL 8 refuses the statement - error 3988, whatever the sql_mode, because
- * the native prepared statements convert the parameter to the column's character set - and
- * the API answered `500`; a caller retrying on 5xx sent it again, and again. MariaDB outside
- * strict mode stores `?` instead, silently: the API answered `201` for something it had not
- * stored.
+ * the native prepared statements convert the parameter to the column's character set - which
+ * would be a `500`, and a caller retrying on 5xx would send it again and again. MariaDB outside
+ * strict mode stores `?` instead, silently, and reports success for what it has not stored.
  *
  * Two lines of defence:
  *

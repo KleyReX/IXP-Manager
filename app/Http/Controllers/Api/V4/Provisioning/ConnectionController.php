@@ -486,9 +486,9 @@ class ConnectionController extends Common
     /**
      * Reject a switch port which cannot be given to a member.
      *
-     * Static and parameter-driven so the onboarding endpoint applies the identical gate. When
-     * the two drifted apart, onboarding accepted a port belonging to a different switch. What
-     * makes a port orderable is OrderablePorts, which GET port/free offers by. Given the member
+     * Static and parameter-driven so that the onboarding endpoint applies the identical gate,
+     * the check that the port belongs to the switch named included. What makes a port orderable
+     * is OrderablePorts, which GET port/free offers by. Given the member
      * the port is for, a port cabled to a patch panel port allocated to that member is accepted
      * as well.
      *
