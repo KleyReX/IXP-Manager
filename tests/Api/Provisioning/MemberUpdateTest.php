@@ -217,8 +217,7 @@ class MemberUpdateTest extends TestCase
      * is changed. The other request's member is written here just before the change, in the
      * same transaction, so it is rolled back with it.
      *
-     * Regression test: the index's exception reached the exception handler, and the answer was a
-     * 500.
+     * Left to the exception handler, the index's exception would be a 500.
      */
     public function testAShortnameTakenWhileTheMemberIsBeingChangedIs409(): void
     {
