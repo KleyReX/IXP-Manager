@@ -1482,7 +1482,10 @@ IXP Manager's change log, the `log` table, records a user's and an app password'
 every change. It records the password hash and an app password's salt as `(hidden)`; rows
 written by an older IXP Manager hold them as they were. Deleting a user — here or in the web UI —
 copies the log rows that user wrote into the application log as they are (see *Deleting a user*).
-Nothing changes those rows on its own. To find them:
+The scheduled `utils:expunge-logs` deletes change log rows once they are six months old - every
+night at 03:04, those written before midnight of the day six months back - so where the scheduler
+runs, the last of these rows is gone six months and a day after the upgrade; until then, and
+where the scheduler does not run, they stay. To find them:
 
 ```sql
 SELECT id, model, model_id, action, created_at
@@ -3455,9 +3458,10 @@ than deadlocks.
   and the switch's settings stay with the web UI.
 - **No tags in `POST /member` or `POST /onboarding`.** A new member's tags are set afterwards
   with `PATCH /member/{cust}/tag`, which can be repeated without harm.
-- **No cleanup of older change log rows.** The password hashes and app password salts which rows
+- **No rewrite of older change log rows.** The password hashes and app password salts which rows
   of the `log` table written by an older IXP Manager hold stay there until an operator removes
-  them; no migration rewrites the table (see *Password hashes in older change log rows*).
+  them, or until the scheduled `utils:expunge-logs` deletes the rows six months after they were
+  written; no migration rewrites the table (see *Password hashes in older change log rows*).
 - **No cross-connect is allocated, changed or ceased, and no LoA is issued.** The patch panel
   endpoints only read; allocating a port to a member, its state changes and the LoA stay in the
   web UI, which also sends the emails that go with them. Which port suits an order is the
