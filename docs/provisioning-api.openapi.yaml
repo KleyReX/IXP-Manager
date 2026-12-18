@@ -188,8 +188,9 @@ info:
       welcome email - is refused with `409`. Reading them is not. Otherwise whoever holds the
       key could create or take over an administrator account which outlives the key.
 
-    **Correlation ids.** Every endpoint accepts an optional `X-Correlation-Id` header. It is
-    echoed in the response and stamped, as `origin.correlation_id`, on every outgoing webhook
+    **Correlation ids.** Every endpoint accepts an optional `X-Correlation-Id` header. A valid
+    value comes back in the answer (header `CorrelationId` under components, which also says
+    which answers carry it) and is stamped, as `origin.correlation_id`, on every outgoing webhook
     event the request causes - side effects on other resources included - next to
     `origin.channel: provisioning_api` and `origin.api_key_id`. A caller which also receives the
     webhooks recognises the echo of its own commands by it. See the webhook documentation.
