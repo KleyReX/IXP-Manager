@@ -3311,6 +3311,8 @@ been committed yet, so two requests for the same shortname both pass it, and the
 refuses whichever writes second. That request may have been an earlier attempt of the same one -
 a retry after a timeout - so the message sends the caller to `GET /member?shortname=` before it
 chooses another shortname, as `POST /onboarding` does for an order without a reference.
+`PATCH /member/{cust}` answers a new shortname another request gave another member in the
+meantime with `409` too, and changes nothing.
 
 **Users.** Deleting a user and removing a link lock the user's row, then the user's links, and
 decide on what they find under those locks: two requests cannot each remove one of the last two
@@ -3503,9 +3505,9 @@ arises from two kinds of cause, and the `409` response of each operation says wh
   physical interface and the VLAN interface endpoints; a duplicate VLAN interface or MAC; a
   contact group link (no `reason`) or a member tag (`reason: concurrent_change`, at
   `PATCH /member/{cust}/tag`) written by the web UI at the same moment; a shortname at
-  `POST /member`, a username or a member link taken in the meantime; another request for the same
-  AS number which held its lock for too long (`reason: asn_locked`, at `POST /member`,
-  `/onboarding` and `PATCH /member/{cust}`); an
+  `POST /member` and `PATCH /member/{cust}`, a username or a member link taken in the meantime;
+  another request for the same AS number which held its lock for too long (`reason: asn_locked`,
+  at `POST /member`, `/onboarding` and `PATCH /member/{cust}`); an
   address added to a pool by the web UI at the same moment (`reason: concurrent_insert`); an
   IRRDB refresh of a member whose data another process is updating already
   (`reason: update_in_progress`), or which has a refresh through this API queued or running

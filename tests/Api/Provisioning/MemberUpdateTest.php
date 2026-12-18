@@ -212,6 +212,35 @@ class MemberUpdateTest extends TestCase
     }
 
     /**
+     * A new shortname another request gives a member after validation - which cannot see what
+     * that request has not committed yet - is refused by the unique index: a 409, and nothing
+     * is changed. The other request's member is written here just before the change, in the
+     * same transaction, so it is rolled back with it.
+     *
+     * Regression test: the index's exception reached the exception handler, and the answer was a
+     * 500.
+     */
+    public function testAShortnameTakenWhileTheMemberIsBeingChangedIs409(): void
+    {
+        $cust   = $this->createMember( 'provupdrace' );
+        $before = (array)DB::table( 'cust' )->where( 'id', $cust->id )->first();
+
+        Customer::updating( function( Customer $c ) {
+            if( $c->isDirty( 'shortname' ) ) {
+                DB::table( 'cust' )->insert( [ 'shortname' => $c->shortname, 'name' => 'Another request', 'created_at' => now() ] );
+            }
+        } );
+
+        $this->patchMember( $cust->id, [ 'shortname' => 'provupdraced', 'maxprefixes' => 300 ] )
+            ->assertStatus( 409 )
+            ->assertJsonPath( 'message', fn( string $m ) => str_contains( $m, 'Another request gave another member this shortname' )
+                && str_contains( $m, 'Nothing was changed' ) );
+
+        $this->assertEquals( $before, (array)DB::table( 'cust' )->where( 'id', $cust->id )->first() );
+        $this->assertSame( 0, DB::table( 'cust' )->where( 'shortname', 'provupdraced' )->count() );
+    }
+
+    /**
      * Only fields of the edit form are written; anything else in the body is ignored.
      */
     public function testFieldsOutsideTheFormAreIgnored(): void

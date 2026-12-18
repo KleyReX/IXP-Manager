@@ -919,6 +919,9 @@ paths:
             `duplicate_asn` - sent, or the installation's default - refuses it (`AsnInUse`); or
             another request for the AS number held its lock for more than five seconds
             (`AsnLocked`).
+
+            Or another request gave another member the new shortname after this one was
+            validated (`Error`): choose a different shortname.
           content:
             application/json:
               schema:
@@ -934,6 +937,12 @@ paths:
                       This change would deactivate the member of the API key's own user, after
                       which IXP Manager refuses the key. Nothing was changed. Make this change
                       with a key whose user belongs to another member, or in the web interface.
+                shortnameRaced:
+                  summary: another request gave another member the new shortname first
+                  value:
+                    message: >-
+                      Another request gave another member this shortname while this member was
+                      being changed. Nothing was changed. Choose a different shortname.
                 asnInUse:
                   summary: a member coming back while another one with its AS number is current
                   value:

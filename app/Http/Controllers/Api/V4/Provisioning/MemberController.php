@@ -241,6 +241,10 @@ class MemberController extends Controller
      * the installation's default - says so, as at POST member; the check and the transaction
      * run under the AS number's lock (AsnGuard::update()).
      *
+     * A new shortname another request gave a member between validation and write is a 409 as
+     * well, and nothing is changed - as at POST member, the uniqueness rule cannot see what
+     * another request has not committed yet.
+     *
      * @param  UpdateCustomer  $r
      * @param  Customer        $cust
      *
@@ -275,6 +279,15 @@ class MemberController extends Controller
                 'message' => "This change would deactivate the member of the API key's own user, after which IXP "
                     . 'Manager refuses the key. Nothing was changed. Make this change with a key whose user belongs '
                     . 'to another member, or in the web interface.',
+            ], 409 );
+        } catch( UniqueConstraintViolationException $e ) {
+            if( !UniqueIndex::violated( $e, 'cust', [ 'shortname' ] ) ) {
+                throw $e;
+            }
+
+            return response()->json( [
+                'message' => 'Another request gave another member this shortname while this member was being changed. '
+                    . 'Nothing was changed. Choose a different shortname.',
             ], 409 );
         }
 
