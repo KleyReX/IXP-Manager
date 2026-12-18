@@ -469,36 +469,44 @@ number already: the leave date of a member which is still here, the status, any 
 
 A member which has left and returns under its AS number can be brought back, or created anew.
 Where `duplicate_asn` is `refuse`, `POST /member` refuses the new record with `409` and lists the
-old one; where it is `allow_if_left`, nothing points to the old record at all. Look for it
-first: `GET /member?autsys=64500`.
+old one; where it is `allow_if_left` or `allow`, nothing points to the old record at all. Look
+for it first: `GET /member?autsys=64500`.
 
 **Bringing the old record back** keeps its id, its history, its billing and registration details,
 its contacts and its users:
 
 1. **Review its users and contacts** (`GET /member/{cust}/user`, `GET /member/{cust}/contact`)
-   and remove what should not come back. Its users can log in again the moment the member is
-   current - the accounts of people who have long left the company among them.
+   and remove what should not come back. Its users can log in again the moment step 2 has gone
+   through, whatever the join date - the accounts of people who have long left the company among
+   them.
 2. **`PATCH /member/{cust}`** with `{"dateleave": null, "status": 1}`, and a new `datejoin` if
-   the exchange counts the membership from the return. This is checked: another member with the
-   AS number which has not left makes it a `409` with that member listed. Members which have
-   left do not count here, under `refuse` either - they held the AS number alongside this one
-   before, and bringing it back adds no new holder. Stored values the rules refuse today do not
-   fail the PATCH unless they are sent (see *Changing a member*).
+   the exchange counts the membership from the return. This is checked under `refuse` and
+   `allow_if_left`: another member with the AS number which has not left makes it a `409` with
+   that member listed. Members which have left do not count here, under `refuse` either - they
+   held the AS number alongside this one before, and bringing it back adds no new holder. Stored
+   values the rules refuse today do not fail the PATCH unless they are sent (see *Changing a
+   member*).
 3. **The billing and registration details**, if they have changed:
    `PATCH /member/{cust}/billing-registration`.
-4. **The connection**: `POST /member/{cust}/connection`, which refuses a member which has left -
-   hence the PATCH first.
+4. **The connection**: `POST /member/{cust}/connection`, which refuses a member whose leave date
+   has passed, or which is suspended - hence the PATCH first.
 
 **A new record** - under `allow_if_left`, or with `duplicate_asn: allow_if_left` or `allow` in
 the request - leaves the old one as it is, as history. It needs a shortname of its own: the old
-record keeps its shortname, which is unique (`422`). A user who logs in through PeeringDB and is
-not linked yet is linked to a member with the AS number which has not left - the one with the
-lowest id, if there are several - so new PeeringDB users come to the new record; the old
-record's users stay with the old one.
+record keeps its shortname, which is unique (`422`). The old record keeps its users, too. A user
+who logs in through PeeringDB and is linked to no member with the AS number which is without a
+leave date - not linked yet, or linked to the old record only - is linked to the member with the
+AS number which has none, the one with the lowest id if there are several, provided that member
+takes PeeringDB logins: full or pro-bono, not suspended, `peeringdb_oauth` set; otherwise the
+login links none. A leave date there is any leave date, one in the future included - not "has
+left" as defined above (`Customer::hasLeft()`). A link to the old record stays - a PeeringDB login
+removes only links it made itself, and only to a member whose network PeeringDB does not list for
+the user or which has `peeringdb_oauth` off - so such a user is linked to both records. A user
+who does not log in through PeeringDB stays with the old record only.
 
 The order of the two steps matters for the check, not for the result: a member brought back
-while a second one with the AS number is current is refused under either rule; a second member
-created while the first is current is refused under `allow_if_left` as well.
+while a second one with the AS number has not left is refused under either rule; a second member
+created while the first has not left is refused under `allow_if_left` as well.
 
 `POST /member/{cust}/offboard` with an explicit leave date in the future moves the leave date of
 a member which has left without this check, and its users can log in again until then (see
